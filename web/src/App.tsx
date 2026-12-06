@@ -35,7 +35,18 @@ export function App() {
       const data = await fetchMe(accessToken);
       setMe(data);
     } catch (err) {
-      setMeError(err instanceof Error ? err.message : 'Unable to load account');
+      const baseMsg = err instanceof Error ? err.message : 'Unable to load account';
+      if (baseMsg === 'Failed to fetch') {
+        const isLocalhostOnHttps =
+          window.location.protocol === 'https:' && webEnv.apiUrl.includes('localhost');
+        setMeError(
+          isLocalhostOnHttps
+            ? 'VITE_API_URL is not configured in Vercel (currently defaulting to localhost).'
+            : `Cannot reach server at ${webEnv.apiUrl}. If Render free tier is waking up, wait ~30–50s and tap Retry (otherwise check Vercel VITE_API_URL and Render ALLOWED_ORIGIN).`,
+        );
+      } else {
+        setMeError(baseMsg);
+      }
     }
   }, []);
 
@@ -113,7 +124,10 @@ export function App() {
               <button
                 type="button"
                 className="btn"
-                onClick={() => void loadMe(session.access_token)}
+                onClick={() => {
+                  void loadHealth();
+                  void loadMe(session.access_token);
+                }}
               >
                 Retry
               </button>
