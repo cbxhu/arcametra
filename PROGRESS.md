@@ -62,5 +62,13 @@
 - **Verification:** `web` typecheck, build, and 3/3 tests pass; `server` typecheck and 33/33 tests pass.
 - **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with overlays on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
 
+### Hotfix: Server-side profile trigger, backfill & strict RLS (`002_profile_trigger.sql`)
+- **What was done:**
+  - Added `supabase/migrations/002_profile_trigger.sql` (leaving `001_init.sql` untouched): re-creates `public.handle_new_user()` (`SECURITY DEFINER`) and `on_auth_user_created` trigger on `auth.users` (`plan = 'free'`, 30-day Pro trial), backfills missing `public.profiles` rows for existing `auth.users`, strengthens `protect_profile_plan_fields()`, and restricts browser `authenticated` privileges on `profiles` to `SELECT` (own row) + `UPDATE (telegram_user_id)` only (and `SELECT`-only on `analysis_usage`).
+  - Updated `ensureProfile()` in `server/src/services/plans.ts` to retry reading `profiles` briefly for trigger propagation and fail clearly before attempting an insert if `SUPABASE_SERVICE_ROLE_KEY` is an `anon`/`publishable` key.
+  - Updated `loadMe()` in `web/src/App.tsx` to retry `/api/me` reads briefly on transient `404`/`503` responses (no browser-side `profiles` insert exists).
+  - Added unit tests in `server/src/services/plans.test.ts`.
+  - **Owner SQL step:** Run `supabase/migrations/002_profile_trigger.sql` in the Supabase SQL Editor.
+
 ### Next: Step 6: Crypto invoices and payment watcher
 - Implement `POST /api/invoices`, `GET /api/invoices/:id`, and `GET /api/cron/payments` (BEP20/ERC20 via Etherscan V2, TRC20 via TronGrid) with unique decimal USDT amounts, review queue for mismatches, and checkout UI.

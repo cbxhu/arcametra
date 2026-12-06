@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   buildQuotaSummary,
+  ensureProfile,
   getCurrentMonthUtc,
   resolveEffectivePlan,
 } from './plans.js';
@@ -81,4 +83,88 @@ test('buildQuotaSummary clamps remaining at 0', () => {
     remaining: 0,
     unlimited: false,
   });
+});
+
+test('ensureProfile retries reading briefly when trigger-created profile is not visible on first read', async () => {
+  let selectCalls = 0;
+  let upsertCalls = 0;
+  const triggerRow = {
+    id: 'user-1',
+    email: 'trader@example.com',
+    plan: 'free' as const,
+    plan_expires_at: null,
+    trial_ends_at: FUTURE,
+    telegram_user_id: null,
+    created_at: NOW.toISOString(),
+  };
+
+  const mockSupabase = {
+    from(table: string) {
+      assert.equal(table, 'profiles');
+      return {
+        select() {
+          return {
+            eq() {
+              return {
+                async maybeSingle() {
+                  selectCalls += 1;
+                  return { data: selectCalls >= 2 ? triggerRow : null, error: null };
+                },
+              };
+            },
+          };
+        },
+        upsert() {
+          upsertCalls += 1;
+          throw new Error('upsert should not be called when trigger row appears');
+        },
+      };
+    },
+  } as unknown as SupabaseClient;
+
+  const profile = await ensureProfile(
+    mockSupabase,
+    { id: 'user-1', email: 'trader@example.com' },
+    { readAttempts: 3, retryDelayMs: 0 },
+  );
+
+  assert.equal(profile.id, 'user-1');
+  assert.equal(selectCalls, 2);
+  assert.equal(upsertCalls, 0);
+});
+
+test('ensureProfile fails clearly without inserting when SUPABASE_SERVICE_ROLE_KEY is a publishable/anon key', async () => {
+  let upsertCalls = 0;
+  const mockSupabase = {
+    from() {
+      return {
+        select() {
+          return {
+            eq() {
+              return {
+                async maybeSingle() {
+                  return { data: null, error: null };
+                },
+              };
+            },
+          };
+        },
+        upsert() {
+          upsertCalls += 1;
+          throw new Error('upsert should not run with publishable key');
+        },
+      };
+    },
+  } as unknown as SupabaseClient;
+
+  await assert.rejects(
+    () =>
+      ensureProfile(
+        mockSupabase,
+        { id: 'user-1', email: 'trader@example.com' },
+        { readAttempts: 2, retryDelayMs: 0, serviceRoleKey: 'sb_publishable_demo_key' },
+      ),
+    /002_profile_trigger\.sql/,
+  );
+  assert.equal(upsertCalls, 0);
 });

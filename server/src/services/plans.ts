@@ -1,4 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { env } from '../config/env.js';
+import { inspectServiceRoleKey } from '../lib/supabase.js';
 import type { AuthenticatedUser } from '../middleware/auth.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
@@ -99,24 +101,51 @@ export function buildQuotaSummary(month: string, limit: number | null, used: num
 
 const PROFILE_COLUMNS = 'id, email, plan, plan_expires_at, trial_ends_at, telegram_user_id, created_at';
 
+export interface EnsureProfileOptions {
+  readAttempts?: number;
+  retryDelayMs?: number;
+  serviceRoleKey?: string;
+}
+
 /**
- * Loads the user's profile, creating one with a 30-day Pro trial if missing.
+ * Loads the user's profile (retrying briefly if the auth.users trigger is still committing),
+ * falling back to a server-side service_role insert only if still missing.
  */
 export async function ensureProfile(
   supabase: SupabaseClient,
   user: AuthenticatedUser,
+  options: EnsureProfileOptions = {},
 ): Promise<ProfileRow> {
-  const { data: existing, error: selectError } = await supabase
-    .from('profiles')
-    .select(PROFILE_COLUMNS)
-    .eq('id', user.id)
-    .maybeSingle<ProfileRow>();
+  const readAttempts = options.readAttempts ?? 3;
+  const retryDelayMs = options.retryDelayMs ?? 250;
 
-  if (selectError) {
-    throw new Error(`Failed to fetch profile: ${selectError.message}`);
+  for (let attempt = 0; attempt < readAttempts; attempt += 1) {
+    const { data: existing, error: selectError } = await supabase
+      .from('profiles')
+      .select(PROFILE_COLUMNS)
+      .eq('id', user.id)
+      .maybeSingle<ProfileRow>();
+
+    if (selectError) {
+      throw new Error(`Failed to fetch profile: ${selectError.message}`);
+    }
+    if (existing) {
+      return existing;
+    }
+
+    if (attempt < readAttempts - 1 && retryDelayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
   }
-  if (existing) {
-    return existing;
+
+  const keyToCheck = options.serviceRoleKey ?? env.supabaseServiceRoleKey;
+  if (keyToCheck) {
+    const keyCheck = inspectServiceRoleKey(keyToCheck);
+    if (!keyCheck.valid) {
+      throw new Error(
+        `Profile row missing and ${keyCheck.reason}. Run supabase/migrations/002_profile_trigger.sql and verify Render SUPABASE_SERVICE_ROLE_KEY.`,
+      );
+    }
   }
 
   const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -138,7 +167,7 @@ export async function ensureProfile(
     const msg = insertError?.message ?? 'unknown error';
     if (/row-level security/i.test(msg)) {
       throw new Error(
-        `Failed to initialize profile: ${msg}. Verify Render SUPABASE_SERVICE_ROLE_KEY is the secret/service_role key (not the anon/publishable key).`,
+        `Failed to initialize profile: ${msg}. Run supabase/migrations/002_profile_trigger.sql in Supabase SQL Editor and verify Render SUPABASE_SERVICE_ROLE_KEY is the secret/service_role key (not anon/publishable).`,
       );
     }
     throw new Error(`Failed to initialize profile: ${msg}`);

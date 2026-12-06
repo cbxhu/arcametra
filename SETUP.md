@@ -12,7 +12,7 @@ Follow these steps in order from any web browser. Every service below uses a **f
 
 ## 2. Supabase (Database + Auth)
 1. Go to [supabase.com](https://supabase.com), create a free account, and create a new project (choose a strong database password).
-2. Open **SQL Editor** in the Supabase dashboard, click **New query**, paste the entire contents of `supabase/migrations/001_init.sql`, and click **Run**.
+2. Open **SQL Editor** in the Supabase dashboard, click **New query**, paste the entire contents of `supabase/migrations/001_init.sql`, and click **Run**. Then run `supabase/migrations/002_profile_trigger.sql` in a new query to ensure the `auth.users` profile trigger, existing-user backfill, and strict `profiles`/`analysis_usage` RLS grants are applied.
 3. Go to **Project Settings → API** (or **API Keys**) and copy:
    - **Project URL** → `SUPABASE_URL` / `VITE_SUPABASE_URL`
    - **anon public** / **Publishable** key → `VITE_SUPABASE_ANON_KEY`
