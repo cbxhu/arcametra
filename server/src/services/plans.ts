@@ -135,7 +135,13 @@ export async function ensureProfile(
     .single<ProfileRow>();
 
   if (insertError || !inserted) {
-    throw new Error(`Failed to initialize profile: ${insertError?.message ?? 'unknown error'}`);
+    const msg = insertError?.message ?? 'unknown error';
+    if (/row-level security/i.test(msg)) {
+      throw new Error(
+        `Failed to initialize profile: ${msg}. Verify Render SUPABASE_SERVICE_ROLE_KEY is the secret/service_role key (not the anon/publishable key).`,
+      );
+    }
+    throw new Error(`Failed to initialize profile: ${msg}`);
   }
   return inserted;
 }

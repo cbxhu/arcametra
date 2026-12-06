@@ -3,6 +3,47 @@ import { env } from '../config/env.js';
 
 let cachedClient: SupabaseClient | null = null;
 
+export interface KeyInspection {
+  valid: boolean;
+  reason?: string;
+}
+
+/**
+ * Checks whether a configured Supabase server key appears to be a service_role/secret key
+ * rather than an anon/publishable browser key.
+ */
+export function inspectServiceRoleKey(key: string): KeyInspection {
+  const trimmed = key.trim();
+  if (!trimmed) {
+    return { valid: false, reason: 'Missing SUPABASE_SERVICE_ROLE_KEY' };
+  }
+
+  if (trimmed.startsWith('sb_publishable_')) {
+    return {
+      valid: false,
+      reason: 'SUPABASE_SERVICE_ROLE_KEY is a publishable key; use the service_role / sb_secret key instead',
+    };
+  }
+
+  const parts = trimmed.split('.');
+  if (parts.length === 3) {
+    try {
+      const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
+      const payload = JSON.parse(payloadJson) as { role?: unknown };
+      if (typeof payload.role === 'string' && payload.role !== 'service_role') {
+        return {
+          valid: false,
+          reason: `SUPABASE_SERVICE_ROLE_KEY has JWT role "${payload.role}" instead of "service_role"`,
+        };
+      }
+    } catch {
+      // Non-JSON or opaque token; let Supabase validate it.
+    }
+  }
+
+  return { valid: true };
+}
+
 /**
  * Returns a server-side Supabase client authenticated with the service role key.
  * Returns null if SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing.
@@ -38,6 +79,15 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
       connected: false,
       configured: false,
       error: 'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY',
+    };
+  }
+
+  const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
+  if (!keyCheck.valid) {
+    return {
+      connected: false,
+      configured: true,
+      error: keyCheck.reason,
     };
   }
 

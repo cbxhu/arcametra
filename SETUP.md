@@ -13,10 +13,10 @@ Follow these steps in order from any web browser. Every service below uses a **f
 ## 2. Supabase (Database + Auth)
 1. Go to [supabase.com](https://supabase.com), create a free account, and create a new project (choose a strong database password).
 2. Open **SQL Editor** in the Supabase dashboard, click **New query**, paste the entire contents of `supabase/migrations/001_init.sql`, and click **Run**.
-3. Go to **Project Settings → API** and copy:
+3. Go to **Project Settings → API** (or **API Keys**) and copy:
    - **Project URL** → `SUPABASE_URL` / `VITE_SUPABASE_URL`
-   - **anon public** key → `VITE_SUPABASE_ANON_KEY`
-   - **service_role** key → `SUPABASE_SERVICE_ROLE_KEY` (keep secret; server only)
+   - **anon public** / **Publishable** key → `VITE_SUPABASE_ANON_KEY`
+   - **service_role** (click **Reveal**) / **Secret** key → `SUPABASE_SERVICE_ROLE_KEY` (keep secret; Render server only — do **not** paste the `anon` / publishable key here or profile writes will fail with a row-level security error)
 
 ### 2a. Gmail App Password (for Email OTP Signup)
 1. In your Google Account (**Security → 2-Step Verification → App passwords**), generate an App Password for "Mail".
