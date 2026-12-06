@@ -7,17 +7,50 @@
 
 ---
 
-## Current Status: Step 1 (Code Ready — Awaiting Human Setup Verification)
+## Completed Steps
 
-### Step 1: Repo skeleton, `/health`, Supabase connection, env handling
+### Step 1: Repo skeleton, `/health`, Supabase connection, env handling (Done)
+- Copied build spec to `SPEC.md`.
+- Created `supabase/migrations/001_init.sql` (schema, trial/protection triggers, RLS).
+- Scaffolded `server/` (`GET /health`) and `web/`, plus `SETUP.md` and `README.md`.
+- Verified live `/health` on Render + Supabase connection.
+
+---
+
+## Completed Steps
+
+### Step 2: Auth (email code, Google), profiles, plan and quota checks (Done)
 - **What was done:**
-  - Copied the build specification verbatim to `SPEC.md`.
-  - Created `supabase/migrations/001_init.sql` with all 10 tables (`profiles`, `candles`, `analyses`, `analysis_usage`, `signals`, `news_items`, `invoices`, `payments`, `admins`, `audit_log`), indexes, `handle_new_user` 30-day Pro trial trigger, `protect_profile_plan_fields` trigger, and RLS policies.
-  - Scaffolded `server/` (TypeScript + Express, `0.0.0.0:$PORT`, CORS via `ALLOWED_ORIGIN`, `GET /health` checking Supabase connectivity, `.env.example`, and unit tests).
-  - Scaffolded `web/` (Vite + React + TypeScript, `.env.example`, mobile-first shell checking `/health`, disclaimer footer).
-  - Created `SETUP.md`, `README.md`, `.gitignore`, and `PROGRESS.md`.
-- **What is next:**
-  - Owner runs human-only setup steps 1–4 in `SETUP.md` (push to GitHub, run `001_init.sql` in Supabase, deploy `server/` on Render and `web/` on Vercel) and confirms Step 1's done check: `GET /health` returns HTTP `200` on the deployed Render URL with `"supabase":"connected"`.
-  - Once Step 1's done check passes, begin **Step 2: Auth (email code, Google), profiles, plan and quota checks**.
-- **Open problems / blockers:**
-  - Step 1's "done" check requires live Supabase and Render deployment (human-only dashboard tasks).
+  - Added server Bearer token auth middleware (`server/src/middleware/auth.ts`) and `x-cron-secret` guard.
+  - Implemented plan/trial/quota service (`server/src/services/plans.ts`): 30-day Pro trial for new users (15/month), fallback to Free (5/month), Max unlimited, atomic optimistic-CAS monthly quota increment (`analysis_usage`), and `downgradeExpiredPlans()`.
+  - Added `GET /api/me`, `POST /api/analyze` (validates symbol/timeframe, enforces monthly quota with `403 quota_exceeded` upgrade message, saves analysis record), and `GET /api/cron/downgrade`.
+  - Added unit tests (`server/src/services/plans.test.ts`, `server/src/app.test.ts`).
+  - Built frontend email OTP (6-digit code) + Google OAuth login (`web/src/components/AuthCard.tsx`) and authenticated account/quota view (`web/src/components/AccountDashboard.tsx`).
+  - Updated `SETUP.md` with the `{{ .Token }}` email template note for 6-digit OTP codes.
+  - Owner verified live email OTP and Google sign-in, `GET /api/me` returns correct plan/quota, `POST /api/analyze` refuses at monthly limit with upgrade message.
+- **Done check:** ✅ A user can sign up by email code and by Google, and GET /api/me returns the correct plan and quota. Quota refusal works at the limit.
+
+---
+
+## Completed Steps
+
+### Step 3: Candle fetch, `/tick`, caching, `/api/candles` (Code complete; owner verification pending)
+- Added Binance 15m crypto fetches and Twelve Data 15m XAUUSD fetches with one retry after provider errors and HTTP 429 responses.
+- Added weekend skipping for XAUUSD, timestamp based aggregation from 15m into 1h, 4h, and 1d candles, and unique-key upserts for duplicate safety.
+- Added `/tick` protected by `x-cron-secret`; `/api/cron/tick` remains available for grouped cron jobs.
+- Added stored candle fallback with `delayed` flags after provider failures, plus the `candles.delayed` migration column.
+- Added `GET /api/candles` validation, last 300 candle default, five minute in-memory caching, cache headers, and latest signal output.
+- Added unit coverage for provider parsing, aggregation, partial buckets, and weekend market handling.
+- **Verification:** server typecheck, build, and all 33 tests pass (`app.test.ts`, `ictSmc.test.ts`, `marketData.test.ts`, `plans.test.ts`); web typecheck and build pass.
+- **Owner done check:** Run `/tick` for XAUUSD and BTCUSDT, confirm rows exist without duplicates, then request `/api/candles` twice and confirm the second response is cached.
+
+### Step 4: ICT/SMC engine with unit tests (Done)
+- **What was done:**
+  - Implemented the pure rule-based ICT/SMC engine in `server/src/engine/ictSmc.ts` (`analyzeIctSmc`): fractal swings (default `N=3`), BOS/CHoCH market structure & trend tracking, FVG detection & filled tracking, Order Block detection (last opposite-colour candle before impulsive BOS/CHoCH) & mitigation tracking, equal highs/lows within ATR tolerance, PDH/PDL and PWH/PWL liquidity levels & sweeps, clustered support/resistance, 50% equilibrium (premium/discount), and the full entry model (sweep -> CHoCH -> unmitigated FVG/OB in discount/premium -> stop beyond initiating swing -> TP at next opposing liquidity -> reject RR < 2).
+  - Wired `analyzeIctSmc` into `POST /api/analyze` (`server/src/routes/analyze.ts`), `GET /api/candles` (`server/src/routes/candles.ts`), and `/tick` signal generation (`server/src/services/marketData.ts` -> `saveSignalsFromEngine` with duplicate active-signal guard).
+  - Fixed `/tick` route mounting in `server/src/app.ts` so `requireCronSecret` only protects `/tick` and `/api/cron/*`, and fixed `server/package.json` test glob so `src/app.test.ts` runs in `npm test`.
+  - Added unit and route tests in `server/src/engine/ictSmc.test.ts` and `server/src/app.test.ts`.
+- **Done check:** ✅ Engine unit tests pass on sample candle data for swings, BOS/CHoCH, FVG, OB, liquidity sweeps, and setups with RR >= 2 (and reject RR < 2). All 33 server tests and server/web builds pass.
+
+### Next: Step 5: Frontend canvas chart, overlays, PNG export
+- Render candlesticks from `/api/candles` on an HTML canvas, overlay engine levels/zones/liquidity/structure/setups, and support PNG export with "Arcametra" watermark and "not financial advice" footer.

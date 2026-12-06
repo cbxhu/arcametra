@@ -1,0 +1,60 @@
+import { Router, type Request, type Response } from 'express';
+import { getSupabaseAdmin } from '../lib/supabase.js';
+import { downgradeExpiredPlans } from '../services/plans.js';
+import { tickFetchAndStore } from '../services/marketData.js';
+
+export async function handleTick(_req: Request, res: Response): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    res.status(503).json({ error: 'supabase_not_configured' });
+    return;
+  }
+
+  try {
+    const result = await tickFetchAndStore(supabase);
+
+    // Invalidate cache after storing new candles
+    const { clearCandlesCache } = await import('../routes/candles.js');
+    clearCandlesCache();
+
+    res.json({
+      ok: true,
+      stored: result.stored,
+      signalsCreated: result.signalsCreated,
+      delayed: result.delayed,
+      errors: result.errors,
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: 'tick_failed',
+      message: err instanceof Error ? err.message : 'Tick job failed',
+    });
+  }
+}
+
+export function createCronRouter() {
+  const router = Router();
+
+  router.get('/downgrade', async (_req: Request, res: Response) => {
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      const downgraded = await downgradeExpiredPlans(supabase);
+      res.json({ ok: true, downgraded, timestamp: new Date().toISOString() });
+    } catch (err) {
+      res.status(500).json({
+        error: 'downgrade_failed',
+        message: err instanceof Error ? err.message : 'Failed to downgrade expired plans',
+      });
+    }
+  });
+
+  router.get('/tick', handleTick);
+
+  return router;
+}

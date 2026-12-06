@@ -3,8 +3,25 @@ import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { checkSupabaseConnection } from './lib/supabase.js';
+import {
+  createRequireAuth,
+  createRequireCronSecret,
+  type TokenVerifier,
+} from './middleware/auth.js';
+import { createAnalyzeRouter, type AnalyzeRouteDeps } from './routes/analyze.js';
+import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js';
+import { createCronRouter, handleTick } from './routes/cron.js';
+import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 
-export function createApp() {
+export interface AppOptions {
+  verifyToken?: TokenVerifier;
+  cronSecret?: string;
+  meDeps?: MeRouteDeps;
+  analyzeDeps?: AnalyzeRouteDeps;
+  candlesDeps?: CandlesRouteDeps;
+}
+
+export function createApp(options: AppOptions = {}) {
   const app = express();
 
   app.use(helmet());
@@ -49,6 +66,18 @@ export function createApp() {
       });
     }
   });
+
+  const cronMiddleware = createRequireCronSecret(options.cronSecret);
+  const cronRouter = createCronRouter();
+  app.use('/api/cron', cronMiddleware, cronRouter);
+  // The public cron contract names the market job /tick; mount only /tick here so
+  // other routes are not intercepted by requireCronSecret.
+  app.get('/tick', cronMiddleware, handleTick);
+
+  const authMiddleware = createRequireAuth(options.verifyToken);
+  app.use('/api', authMiddleware, createMeRouter(options.meDeps));
+  app.use('/api', authMiddleware, createAnalyzeRouter(options.analyzeDeps));
+  app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });

@@ -1,0 +1,456 @@
+import { env } from '../config/env.js';
+import type { SupportedSymbol, SupportedTimeframe } from '../config/markets.js';
+import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+export interface RawCandle {
+  ts: Date;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface CandleRow {
+  symbol: string;
+  timeframe: string;
+  ts: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  delayed?: boolean;
+}
+
+export interface FetchResult {
+  candles: RawCandle[];
+  delayed: boolean;
+  error?: string;
+}
+
+/**
+ * Converts Binance klines to RawCandle format.
+ * Binance klines: [openTime, open, high, low, close, volume, closeTime, ...]
+ */
+export function parseBinanceKlines(klines: unknown[][]): RawCandle[] {
+  return klines.map((k) => ({
+    ts: new Date(Number(k[0])),
+    open: Number(k[1]),
+    high: Number(k[2]),
+    low: Number(k[3]),
+    close: Number(k[4]),
+    volume: Number(k[5]),
+  }));
+}
+
+/**
+ * Converts Twelve Data response to RawCandle format.
+ */
+export function parseTwelveDataResponse(data: unknown): RawCandle[] {
+  const values = (data as { values?: unknown[] }).values;
+  if (!Array.isArray(values)) return [];
+
+  return values
+    .map((v) => {
+      const row = v as Record<string, unknown>;
+      return {
+        ts: new Date(row.datetime as string),
+        open: Number(row.open),
+        high: Number(row.high),
+        low: Number(row.low),
+        close: Number(row.close),
+        volume: Number(row.volume ?? 0),
+      };
+    })
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+}
+
+/**
+ * Fetches the latest 15m candles from Binance for a crypto symbol.
+ * Binance public API: https://api.binance.com/api/v3/klines
+ */
+export async function fetchBinance15m(
+  symbol: string,
+  limit = 300
+): Promise<FetchResult> {
+  const url = new URL('https://api.binance.com/api/v3/klines');
+  url.searchParams.set('symbol', symbol);
+  url.searchParams.set('interval', '15m');
+  url.searchParams.set('limit', String(limit));
+
+  let delayed = false;
+  let error: string | undefined;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url.toString(), {
+        headers: { 'User-Agent': 'Arcametra/1.0' },
+      });
+
+      if (res.status === 429) {
+        delayed = true;
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Binance HTTP ${res.status}: ${res.statusText}`);
+      }
+
+      const data = (await res.json()) as unknown[][];
+      return { candles: parseBinanceKlines(data), delayed, error };
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Unknown error';
+      if (attempt === 0) {
+        delayed = true;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  return { candles: [], delayed: true, error };
+}
+
+/**
+ * Fetches 15m candles from Twelve Data for XAUUSD.
+ * Twelve Data API: https://api.twelvedata.com/time_series
+ */
+export async function fetchTwelveData15m(
+  symbol: string,
+  limit = 300
+): Promise<FetchResult> {
+  if (!env.twelveDataApiKey) {
+    return {
+      candles: [],
+      delayed: true,
+      error: 'TWELVEDATA_API_KEY not configured',
+    };
+  }
+
+  const url = new URL('https://api.twelvedata.com/time_series');
+  url.searchParams.set('symbol', symbol);
+  url.searchParams.set('interval', '15min');
+  url.searchParams.set('outputsize', String(limit));
+  url.searchParams.set('apikey', env.twelveDataApiKey);
+  url.searchParams.set('format', 'JSON');
+
+  let delayed = false;
+  let error: string | undefined;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch(url.toString(), {
+        headers: { 'User-Agent': 'Arcametra/1.0' },
+      });
+
+      if (res.status === 429) {
+        delayed = true;
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(`Twelve Data HTTP ${res.status}: ${res.statusText}`);
+      }
+
+      const data = (await res.json()) as Record<string, unknown>;
+
+      const message = typeof data.message === 'string' ? data.message : '';
+      if (data.code === 429 || message.includes('limit')) {
+        delayed = true;
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+
+      return { candles: parseTwelveDataResponse(data), delayed, error };
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Unknown error';
+      if (attempt === 0) {
+        delayed = true;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+
+  return { candles: [], delayed: true, error };
+}
+
+/**
+ * Checks if the gold market (XAUUSD) is closed (weekends).
+ * Forex markets are typically closed Saturday 00:00 UTC to Sunday 22:00 UTC (varies by broker).
+ * We'll approximate: closed if UTC day is Saturday or Sunday.
+ */
+export function isGoldMarketClosed(now: Date = new Date()): boolean {
+  const day = now.getUTCDay();
+  return day === 0 || day === 6; // 0 = Sunday, 6 = Saturday
+}
+
+/**
+ * Fetches 15m candles for a symbol, routing to the correct provider.
+ */
+export async function fetch15mCandles(
+  symbol: SupportedSymbol,
+  limit = 300
+): Promise<FetchResult> {
+  if (symbol === 'XAUUSD') {
+    if (isGoldMarketClosed()) {
+      return { candles: [], delayed: true, error: 'Gold market closed (weekend)' };
+    }
+    return fetchTwelveData15m(symbol, limit);
+  }
+
+  // Crypto symbols on Binance
+  return fetchBinance15m(symbol, limit);
+}
+
+/**
+ * Aggregates 15m candles into higher timeframes (1h, 4h, 1d).
+ * Input candles must be sorted by timestamp ascending.
+ */
+export function aggregateCandles(
+  candles15m: RawCandle[],
+  targetTimeframe: SupportedTimeframe
+): RawCandle[] {
+  if (candles15m.length === 0) return [];
+
+  const minutesPerCandle: Record<SupportedTimeframe, number> = {
+    '15m': 15,
+    '1h': 60,
+    '4h': 240,
+    '1d': 1440,
+  };
+
+  const sorted = [...candles15m].sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  if (targetTimeframe === '15m') return sorted;
+
+  const bucketMs = minutesPerCandle[targetTimeframe] * 60 * 1000;
+  const buckets = new Map<number, RawCandle[]>();
+
+  for (const candle of sorted) {
+    const bucketStart = Math.floor(candle.ts.getTime() / bucketMs) * bucketMs;
+    const bucket = buckets.get(bucketStart) ?? [];
+    bucket.push(candle);
+    buckets.set(bucketStart, bucket);
+  }
+
+  return [...buckets.entries()].sort(([a], [b]) => a - b).map(([bucketStart, slice]) => ({
+    ts: new Date(bucketStart),
+    open: slice[0].open,
+    high: Math.max(...slice.map((c) => c.high)),
+    low: Math.min(...slice.map((c) => c.low)),
+    close: slice[slice.length - 1].close,
+    volume: slice.reduce((sum, c) => sum + c.volume, 0),
+  }));
+}
+
+/**
+ * Upserts candles into the database.
+ * Uses ON CONFLICT (symbol, timeframe, ts) DO UPDATE to handle duplicates.
+ */
+export async function upsertCandles(
+  supabase: SupabaseClient,
+  candles: CandleRow[]
+): Promise<number> {
+  if (candles.length === 0) return 0;
+
+  const { error } = await supabase.from('candles').upsert(candles, {
+    onConflict: 'symbol,timeframe,ts',
+  });
+
+  if (error) {
+    throw new Error(`Failed to upsert candles: ${error.message}`);
+  }
+
+  return candles.length;
+}
+
+/**
+ * Saves new qualified setups from engine output to `signals`, skipping duplicates of the active setup.
+ */
+export async function saveSignalsFromEngine(
+  supabase: SupabaseClient,
+  output: EngineOutput,
+): Promise<number> {
+  if (output.setups.length === 0) return 0;
+
+  const { data: latestActive, error: readError } = await supabase
+    .from('signals')
+    .select('direction, entry, stop_loss, take_profit')
+    .eq('symbol', output.symbol)
+    .eq('timeframe', output.timeframe)
+    .eq('status', 'active')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle<{
+      direction: string;
+      entry: number;
+      stop_loss: number;
+      take_profit: number;
+    }>();
+
+  if (readError) {
+    throw new Error(`Failed to check existing signals: ${readError.message}`);
+  }
+
+  let created = 0;
+  for (const setup of output.setups) {
+    const takeProfit = setup.targets[0];
+    if (takeProfit === undefined) continue;
+
+    const isDuplicate =
+      latestActive &&
+      latestActive.direction === setup.direction &&
+      Number(latestActive.entry) === setup.entry &&
+      Number(latestActive.stop_loss) === setup.stop &&
+      Number(latestActive.take_profit) === takeProfit;
+
+    if (isDuplicate) continue;
+
+    const { error: insertError } = await supabase.from('signals').insert({
+      symbol: output.symbol,
+      timeframe: output.timeframe,
+      direction: setup.direction,
+      entry: setup.entry,
+      stop_loss: setup.stop,
+      take_profit: takeProfit,
+      targets: setup.targets,
+      rr: setup.rr,
+      status: 'active',
+    });
+
+    if (insertError) {
+      throw new Error(`Failed to save signal: ${insertError.message}`);
+    }
+    created += 1;
+  }
+
+  return created;
+}
+
+/**
+ * Fetches and stores candles for all symbols/timeframes, then runs the ICT/SMC engine.
+ * Called by the /tick cron job.
+ */
+export async function tickFetchAndStore(
+  supabase: SupabaseClient
+): Promise<{ stored: number; signalsCreated: number; delayed: string[]; errors: string[] }> {
+  const symbols: SupportedSymbol[] = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'];
+  const timeframes: SupportedTimeframe[] = ['15m', '1h', '4h', '1d'];
+
+  let totalStored = 0;
+  let signalsCreated = 0;
+  const delayed: string[] = [];
+  const errors: string[] = [];
+
+  for (const symbol of symbols) {
+    // Fetch 15m candles (enough to build higher timeframes + buffer)
+    const result = await fetch15mCandles(symbol, 500);
+
+    if (result.error) {
+      errors.push(`${symbol}: ${result.error}`);
+    }
+
+    let candles = result.candles;
+    if (candles.length === 0) {
+      const { data, error } = await supabase
+        .from('candles')
+        .select('ts, open, high, low, close, volume')
+        .eq('symbol', symbol)
+        .eq('timeframe', '15m')
+        .order('ts', { ascending: false })
+        .limit(500);
+
+      if (error) {
+        errors.push(`${symbol} fallback: ${error.message}`);
+        continue;
+      }
+
+      candles = (data ?? []).map((row) => ({
+        ts: new Date(row.ts),
+        open: Number(row.open),
+        high: Number(row.high),
+        low: Number(row.low),
+        close: Number(row.close),
+        volume: Number(row.volume),
+      })).reverse();
+
+      if (candles.length > 0) {
+        delayed.push(symbol);
+      }
+    }
+
+    if (candles.length === 0) {
+      continue;
+    }
+
+    const storedDelayed = result.delayed || result.candles.length === 0;
+    const timeframeSeries: Partial<Record<SupportedTimeframe, EngineCandle[]>> = {
+      '15m': candles,
+    };
+
+    // Store 15m candles
+    const candles15m: CandleRow[] = candles.map((c) => ({
+      symbol,
+      timeframe: '15m',
+      ts: c.ts.toISOString(),
+      open: c.open,
+      high: c.high,
+      low: c.low,
+      close: c.close,
+      volume: c.volume,
+      delayed: storedDelayed,
+    }));
+
+    try {
+      totalStored += await upsertCandles(supabase, candles15m);
+    } catch (err) {
+      errors.push(`${symbol} 15m: ${err instanceof Error ? err.message : 'Unknown error'}`);
+    }
+
+    // Build and store higher timeframes
+    for (const tf of timeframes) {
+      if (tf === '15m') continue;
+
+      const aggregated = aggregateCandles(candles, tf);
+      timeframeSeries[tf] = aggregated;
+
+      const candlesTf: CandleRow[] = aggregated.map((c) => ({
+        symbol,
+        timeframe: tf,
+        ts: c.ts.toISOString(),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+        delayed: storedDelayed,
+      }));
+
+      try {
+        totalStored += await upsertCandles(supabase, candlesTf);
+      } catch (err) {
+        errors.push(`${symbol} ${tf}: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      }
+    }
+
+    // Run ICT/SMC engine and save any new qualified setups
+    for (const tf of timeframes) {
+      const series = timeframeSeries[tf] ?? [];
+      if (series.length === 0) continue;
+      try {
+        const output = analyzeIctSmc(symbol, tf, series);
+        signalsCreated += await saveSignalsFromEngine(supabase, output);
+      } catch (err) {
+        errors.push(`${symbol} ${tf} engine: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      }
+    }
+
+    if (result.delayed && !delayed.includes(symbol)) {
+      delayed.push(symbol);
+    }
+  }
+
+  return { stored: totalStored, signalsCreated, delayed, errors };
+}

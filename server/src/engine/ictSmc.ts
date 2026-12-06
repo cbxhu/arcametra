@@ -1,0 +1,652 @@
+export interface EngineCandle {
+  ts: Date;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export type StructureType = 'BOS' | 'CHoCH';
+export type Direction = 'long' | 'short';
+
+export interface EngineLevel {
+  type: string;
+  price: number;
+}
+
+export interface EngineZone {
+  type: 'fvg' | 'ob';
+  top: number;
+  bottom: number;
+  direction: Direction;
+  mitigated: boolean;
+  startTs: string;
+}
+
+export interface EngineLiquidity {
+  price: number;
+  swept: boolean;
+}
+
+export interface EngineStructure {
+  type: StructureType;
+  price: number;
+  ts: string;
+}
+
+export interface EngineSetup {
+  direction: Direction;
+  entry: number;
+  stop: number;
+  targets: number[];
+  rr: number;
+}
+
+export interface EngineOutput {
+  symbol: string;
+  timeframe: string;
+  trend: 'bullish' | 'bearish' | 'range';
+  levels: EngineLevel[];
+  zones: EngineZone[];
+  liquidity: EngineLiquidity[];
+  structure: EngineStructure[];
+  setups: EngineSetup[];
+}
+
+interface Swing {
+  index: number;
+  price: number;
+  kind: 'high' | 'low';
+}
+
+interface InternalStructure extends EngineStructure {
+  eventIndex: number;
+  direction: Direction;
+  originSwingPrice: number;
+}
+
+interface InternalZone extends EngineZone {
+  formedIndex: number;
+}
+
+interface InternalLiquidity extends EngineLiquidity {
+  side: 'high' | 'low';
+  formedIndex: number;
+  sweptIndex: number | null;
+  source: 'equal' | 'pdh' | 'pdl' | 'pwh' | 'pwl' | 'swing';
+}
+
+function roundPrice(value: number): number {
+  return Number(value.toFixed(8));
+}
+
+function averageTrueRange(candles: EngineCandle[], period = 14): number {
+  if (candles.length < 2) return 0;
+  const ranges = candles.slice(1).map((candle, index) =>
+    Math.max(
+      candle.high - candle.low,
+      Math.abs(candle.high - candles[index].close),
+      Math.abs(candle.low - candles[index].close),
+    ),
+  );
+  const recent = ranges.slice(-period);
+  return recent.reduce((sum, value) => sum + value, 0) / recent.length;
+}
+
+function getTolerance(candles: EngineCandle[]): number {
+  const atr = averageTrueRange(candles);
+  const lastClose = Math.abs(candles.at(-1)?.close ?? 1);
+  return Math.max(atr * 0.25, lastClose * 0.0005);
+}
+
+/**
+ * Detects fractal swing highs and lows with `n` bars on each side.
+ */
+function detectSwings(candles: EngineCandle[], n: number): Swing[] {
+  if (n < 1 || candles.length < n * 2 + 1) return [];
+  const found: Swing[] = [];
+  for (let i = n; i < candles.length - n; i += 1) {
+    const current = candles[i];
+    const left = candles.slice(i - n, i);
+    const right = candles.slice(i + 1, i + n + 1);
+    if (left.every((c) => current.high > c.high) && right.every((c) => current.high >= c.high)) {
+      found.push({ index: i, price: current.high, kind: 'high' });
+    }
+    if (left.every((c) => current.low < c.low) && right.every((c) => current.low <= c.low)) {
+      found.push({ index: i, price: current.low, kind: 'low' });
+    }
+  }
+  return found.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Tracks BOS (break in trend direction) and CHoCH (break against trend).
+ */
+function findStructure(
+  candles: EngineCandle[],
+  points: Swing[],
+): { events: InternalStructure[]; trend: EngineOutput['trend'] } {
+  const events: InternalStructure[] = [];
+  let lastHigh: Swing | undefined;
+  let lastLow: Swing | undefined;
+  let trend: EngineOutput['trend'] = 'range';
+
+  const swingsByIndex = new Map<number, Swing[]>();
+  for (const point of points) {
+    const list = swingsByIndex.get(point.index) ?? [];
+    list.push(point);
+    swingsByIndex.set(point.index, list);
+  }
+
+  for (let i = 0; i < candles.length; i += 1) {
+    const candle = candles[i];
+    if (lastHigh && candle.close > lastHigh.price && i > lastHigh.index) {
+      const type: StructureType = trend === 'bearish' ? 'CHoCH' : 'BOS';
+      const recentLow = [...points]
+        .reverse()
+        .find((p) => p.kind === 'low' && p.index <= i);
+      const originLow =
+        recentLow?.price ??
+        Math.min(...candles.slice(lastHigh.index, i + 1).map((c) => c.low));
+
+      events.push({
+        type,
+        price: roundPrice(lastHigh.price),
+        ts: candle.ts.toISOString(),
+        eventIndex: i,
+        direction: 'long',
+        originSwingPrice: originLow,
+      });
+      trend = 'bullish';
+      lastHigh = undefined;
+    } else if (lastLow && candle.close < lastLow.price && i > lastLow.index) {
+      const type: StructureType = trend === 'bullish' ? 'CHoCH' : 'BOS';
+      const recentHigh = [...points]
+        .reverse()
+        .find((p) => p.kind === 'high' && p.index <= i);
+      const originHigh =
+        recentHigh?.price ??
+        Math.max(...candles.slice(lastLow.index, i + 1).map((c) => c.high));
+
+      events.push({
+        type,
+        price: roundPrice(lastLow.price),
+        ts: candle.ts.toISOString(),
+        eventIndex: i,
+        direction: 'short',
+        originSwingPrice: originHigh,
+      });
+      trend = 'bearish';
+      lastLow = undefined;
+    }
+
+    for (const point of swingsByIndex.get(i) ?? []) {
+      if (point.kind === 'high') lastHigh = point;
+      else lastLow = point;
+    }
+  }
+
+  return { events, trend };
+}
+
+/**
+ * Finds Fair Value Gaps (3-candle imbalances) and Order Blocks before BOS/CHoCH.
+ */
+function findZones(candles: EngineCandle[], structure: InternalStructure[]): InternalZone[] {
+  const zones: InternalZone[] = [];
+
+  for (let i = 0; i < candles.length - 2; i += 1) {
+    const first = candles[i];
+    const third = candles[i + 2];
+    if (first.high < third.low) {
+      zones.push({
+        type: 'fvg',
+        top: roundPrice(third.low),
+        bottom: roundPrice(first.high),
+        direction: 'long',
+        mitigated: false,
+        startTs: first.ts.toISOString(),
+        formedIndex: i + 2,
+      });
+    } else if (first.low > third.high) {
+      zones.push({
+        type: 'fvg',
+        top: roundPrice(first.low),
+        bottom: roundPrice(third.high),
+        direction: 'short',
+        mitigated: false,
+        startTs: first.ts.toISOString(),
+        formedIndex: i + 2,
+      });
+    }
+  }
+
+  const seenObKeys = new Set<string>();
+  for (const event of structure) {
+    const startSearch = event.eventIndex - 1;
+    const minSearch = Math.max(0, event.eventIndex - 12);
+    for (let j = startSearch; j >= minSearch; j -= 1) {
+      const candidate = candles[j];
+      const isOpposite =
+        event.direction === 'long'
+          ? candidate.close < candidate.open
+          : candidate.close > candidate.open;
+      if (!isOpposite) continue;
+
+      const startTs = candidate.ts.toISOString();
+      const key = `${event.direction}:${startTs}`;
+      if (!seenObKeys.has(key)) {
+        seenObKeys.add(key);
+        zones.push({
+          type: 'ob',
+          top: roundPrice(Math.max(candidate.open, candidate.close)),
+          bottom: roundPrice(Math.min(candidate.open, candidate.close)),
+          direction: event.direction,
+          mitigated: false,
+          startTs,
+          formedIndex: event.eventIndex,
+        });
+      }
+      break;
+    }
+  }
+
+  return zones
+    .sort((a, b) => a.formedIndex - b.formedIndex)
+    .slice(-24)
+    .map((zone) => {
+      const later = candles.slice(zone.formedIndex + 1);
+      const mitigated =
+        zone.direction === 'long'
+          ? later.some((c) => c.low <= zone.bottom)
+          : later.some((c) => c.high >= zone.top);
+      return { ...zone, mitigated };
+    });
+}
+
+function clusterSwings(swings: Swing[], tolerance: number): { price: number; count: number; lastIndex: number; kind: 'high' | 'low' }[] {
+  const clusters: { prices: number[]; lastIndex: number; kind: 'high' | 'low' }[] = [];
+
+  for (const swing of swings) {
+    const match = clusters.find(
+      (cluster) =>
+        cluster.kind === swing.kind &&
+        Math.abs(cluster.prices[0] - swing.price) <= tolerance,
+    );
+    if (match) {
+      match.prices.push(swing.price);
+      match.lastIndex = Math.max(match.lastIndex, swing.index);
+    } else {
+      clusters.push({
+        prices: [swing.price],
+        lastIndex: swing.index,
+        kind: swing.kind,
+      });
+    }
+  }
+
+  return clusters.map((cluster) => ({
+    price: roundPrice(
+      cluster.kind === 'high'
+        ? Math.max(...cluster.prices)
+        : Math.min(...cluster.prices),
+    ),
+    count: cluster.prices.length,
+    lastIndex: cluster.lastIndex,
+    kind: cluster.kind,
+  }));
+}
+
+function getIsoWeekKey(ts: Date): string {
+  const utc = new Date(Date.UTC(ts.getUTCFullYear(), ts.getUTCMonth(), ts.getUTCDate()));
+  const day = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() - day + 1);
+  return utc.toISOString().slice(0, 10);
+}
+
+function computePeriodHighLow(
+  candles: EngineCandle[],
+  getKey: (ts: Date) => string,
+): { prevHigh: number; prevLow: number; currentStartIndex: number } | null {
+  if (candles.length === 0) return null;
+
+  const groups: { key: string; startIndex: number; high: number; low: number }[] = [];
+  for (let i = 0; i < candles.length; i += 1) {
+    const c = candles[i];
+    const key = getKey(c.ts);
+    const last = groups.at(-1);
+    if (!last || last.key !== key) {
+      groups.push({ key, startIndex: i, high: c.high, low: c.low });
+    } else {
+      last.high = Math.max(last.high, c.high);
+      last.low = Math.min(last.low, c.low);
+    }
+  }
+
+  if (groups.length < 2) return null;
+  const prev = groups[groups.length - 2];
+  const curr = groups[groups.length - 1];
+  return {
+    prevHigh: roundPrice(prev.high),
+    prevLow: roundPrice(prev.low),
+    currentStartIndex: curr.startIndex,
+  };
+}
+
+/**
+ * Detects equal highs/lows, previous day/week high & low, and liquidity sweeps.
+ */
+function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: number): InternalLiquidity[] {
+  const candidates: InternalLiquidity[] = [];
+
+  const clusters = clusterSwings(points, tolerance);
+  for (const cluster of clusters) {
+    if (cluster.count >= 2) {
+      candidates.push({
+        price: cluster.price,
+        swept: false,
+        side: cluster.kind,
+        formedIndex: cluster.lastIndex,
+        sweptIndex: null,
+        source: 'equal',
+      });
+    }
+  }
+
+  const prevDay = computePeriodHighLow(candles, (ts) => ts.toISOString().slice(0, 10));
+  if (prevDay) {
+    candidates.push(
+      {
+        price: prevDay.prevHigh,
+        swept: false,
+        side: 'high',
+        formedIndex: prevDay.currentStartIndex - 1,
+        sweptIndex: null,
+        source: 'pdh',
+      },
+      {
+        price: prevDay.prevLow,
+        swept: false,
+        side: 'low',
+        formedIndex: prevDay.currentStartIndex - 1,
+        sweptIndex: null,
+        source: 'pdl',
+      },
+    );
+  }
+
+  const prevWeek = computePeriodHighLow(candles, getIsoWeekKey);
+  if (prevWeek) {
+    candidates.push(
+      {
+        price: prevWeek.prevHigh,
+        swept: false,
+        side: 'high',
+        formedIndex: prevWeek.currentStartIndex - 1,
+        sweptIndex: null,
+        source: 'pwh',
+      },
+      {
+        price: prevWeek.prevLow,
+        swept: false,
+        side: 'low',
+        formedIndex: prevWeek.currentStartIndex - 1,
+        sweptIndex: null,
+        source: 'pwl',
+      },
+    );
+  }
+
+  // Include distinct swing highs/lows so short series or single swings remain represented
+  for (const point of points) {
+    const exists = candidates.some(
+      (level) => level.side === point.kind && Math.abs(level.price - point.price) <= tolerance,
+    );
+    if (!exists) {
+      candidates.push({
+        price: roundPrice(point.price),
+        swept: false,
+        side: point.kind,
+        formedIndex: point.index,
+        sweptIndex: null,
+        source: 'swing',
+      });
+    }
+  }
+
+  for (const level of candidates) {
+    for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
+      const c = candles[i];
+      const isSweep =
+        level.side === 'high'
+          ? c.high > level.price && c.close < level.price
+          : c.low < level.price && c.close > level.price;
+      if (isSweep) {
+        level.swept = true;
+        level.sweptIndex = i;
+      }
+    }
+  }
+
+  return candidates.slice(-20);
+}
+
+function computeDealingRange(
+  candles: EngineCandle[],
+  points: Swing[],
+): { high: number; low: number; equilibrium: number } | null {
+  if (candles.length === 0) return null;
+
+  const recentHigh = [...points].reverse().find((p) => p.kind === 'high');
+  const recentLow = [...points].reverse().find((p) => p.kind === 'low');
+
+  const high = recentHigh
+    ? Math.max(recentHigh.price, ...candles.slice(recentHigh.index).map((c) => c.high))
+    : Math.max(...candles.map((c) => c.high));
+  const low = recentLow
+    ? Math.min(recentLow.price, ...candles.slice(recentLow.index).map((c) => c.low))
+    : Math.min(...candles.map((c) => c.low));
+
+  if (high <= low) {
+    const fullHigh = Math.max(...candles.map((c) => c.high));
+    const fullLow = Math.min(...candles.map((c) => c.low));
+    return {
+      high: roundPrice(fullHigh),
+      low: roundPrice(fullLow),
+      equilibrium: roundPrice((fullHigh + fullLow) / 2),
+    };
+  }
+
+  return {
+    high: roundPrice(high),
+    low: roundPrice(low),
+    equilibrium: roundPrice((high + low) / 2),
+  };
+}
+
+/**
+ * Entry model:
+ * 1) Liquidity sweep
+ * 2) CHoCH in the reversing direction
+ * 3) Retracement into unmitigated FVG or OB in discount (long) or premium (short)
+ * 4) Stop beyond the swing that started the move
+ * 5) Take profit at the next opposing liquidity; reject if RR < 2
+ */
+function buildSetup(
+  candles: EngineCandle[],
+  trend: EngineOutput['trend'],
+  points: Swing[],
+  zones: InternalZone[],
+  liquidity: InternalLiquidity[],
+  structure: InternalStructure[],
+  equilibrium: number | null,
+): EngineSetup[] {
+  const last = candles.at(-1);
+  if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
+
+  const direction: Direction = trend === 'bullish' ? 'long' : 'short';
+  const choch = [...structure]
+    .reverse()
+    .find((event) => event.type === 'CHoCH' && event.direction === direction);
+  if (!choch) return [];
+
+  const requiredSweepSide: 'high' | 'low' = direction === 'long' ? 'low' : 'high';
+  const sweep = liquidity.find(
+    (level) =>
+      level.side === requiredSweepSide &&
+      level.swept &&
+      level.sweptIndex !== null &&
+      level.sweptIndex <= choch.eventIndex,
+  );
+  if (!sweep || sweep.sweptIndex === null) return [];
+
+  const candidateZones = [...zones]
+    .reverse()
+    .filter((zone) => {
+      if (zone.direction !== direction || zone.mitigated) return false;
+      if (zone.formedIndex < sweep.sweptIndex!) return false;
+      const inHalf =
+        direction === 'long' ? zone.bottom <= equilibrium : zone.top >= equilibrium;
+      if (!inHalf) return false;
+      // Ensure price has not already invalidated the zone beyond its far boundary
+      return direction === 'long' ? last.close >= zone.bottom : last.close <= zone.top;
+    });
+
+  const zone = candidateZones[0];
+  if (!zone) return [];
+
+  const entry =
+    last.close >= zone.bottom && last.close <= zone.top
+      ? last.close
+      : direction === 'long'
+        ? zone.top
+        : zone.bottom;
+
+  const recentStopSwing = [...points]
+    .reverse()
+    .find(
+      (point) =>
+        point.kind === (direction === 'long' ? 'low' : 'high') &&
+        point.index <= choch.eventIndex,
+    );
+
+  const sweepLow = Math.min(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.low));
+  const sweepHigh = Math.max(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.high));
+
+  const stop =
+    direction === 'long'
+      ? Math.min(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepLow, zone.bottom)
+      : Math.max(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepHigh, zone.top);
+
+  const risk = direction === 'long' ? entry - stop : stop - entry;
+  if (!Number.isFinite(risk) || risk <= 0) return [];
+
+  const opposingSide: 'high' | 'low' = direction === 'long' ? 'high' : 'low';
+  const allOpposing = liquidity.filter((level) => {
+    if (level.side !== opposingSide) return false;
+    if (level.formedIndex > choch.eventIndex) return false;
+    return direction === 'long' ? level.price > entry : level.price < entry;
+  });
+
+  const poolOpposing = allOpposing.filter((level) => level.source !== 'swing');
+  const opposingCandidates = poolOpposing.length > 0 ? poolOpposing : allOpposing;
+
+  const opposingTargets = opposingCandidates.sort((a, b) => {
+    if (a.swept !== b.swept) return a.swept ? 1 : -1;
+    return direction === 'long' ? a.price - b.price : b.price - a.price;
+  });
+
+  const nextTarget = opposingTargets[0];
+  if (!nextTarget) return [];
+
+  const reward = Math.abs(nextTarget.price - entry);
+  const rr = roundPrice(reward / risk);
+  if (!Number.isFinite(rr) || rr < 2) return [];
+
+  return [
+    {
+      direction,
+      entry: roundPrice(entry),
+      stop: roundPrice(stop),
+      targets: [roundPrice(nextTarget.price)],
+      rr,
+    },
+  ];
+}
+
+/**
+ * Pure ICT/SMC analysis engine: candles in, structured analysis JSON out.
+ */
+export function analyzeIctSmc(
+  symbol: string,
+  timeframe: string,
+  input: EngineCandle[],
+  swingSize = 3,
+): EngineOutput {
+  const candles = [...input]
+    .filter(
+      (c) =>
+        Number.isFinite(c.open) &&
+        Number.isFinite(c.high) &&
+        Number.isFinite(c.low) &&
+        Number.isFinite(c.close),
+    )
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+
+  const tolerance = getTolerance(candles);
+  const points = detectSwings(candles, swingSize);
+  const { events: internalStructure, trend } = findStructure(candles, points);
+  const internalZones = findZones(candles, internalStructure);
+  const internalLiquidity = findLiquidity(candles, points, tolerance);
+  const dealingRange = computeDealingRange(candles, points);
+
+  const levels: EngineLevel[] = [];
+
+  for (const cluster of clusterSwings(points, tolerance)) {
+    if (cluster.count >= 2) {
+      levels.push({
+        type: cluster.kind === 'high' ? 'resistance' : 'support',
+        price: cluster.price,
+      });
+    }
+  }
+
+  for (const item of internalLiquidity) {
+    if (item.source === 'pdh' || item.source === 'pdl' || item.source === 'pwh' || item.source === 'pwl') {
+      levels.push({ type: item.source, price: item.price });
+    }
+  }
+
+  for (const point of points.slice(-8)) {
+    levels.push({
+      type: point.kind === 'high' ? 'swing_high' : 'swing_low',
+      price: roundPrice(point.price),
+    });
+  }
+
+  if (dealingRange) {
+    levels.push({ type: 'equilibrium', price: dealingRange.equilibrium });
+  }
+
+  const setups = buildSetup(
+    candles,
+    trend,
+    points,
+    internalZones,
+    internalLiquidity,
+    internalStructure,
+    dealingRange?.equilibrium ?? null,
+  );
+
+  return {
+    symbol,
+    timeframe,
+    trend,
+    levels,
+    zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
+    liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
+    structure: internalStructure.map(({ type, price, ts }) => ({ type, price, ts })),
+    setups,
+  };
+}

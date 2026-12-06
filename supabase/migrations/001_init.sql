@@ -25,8 +25,13 @@ create table if not exists public.candles (
   low numeric not null,
   close numeric not null,
   volume numeric not null default 0,
+  delayed boolean not null default false,
   unique (symbol, timeframe, ts)
 );
+
+-- Safe to run after the original table already exists.
+alter table public.candles
+  add column if not exists delayed boolean not null default false;
 
 create index if not exists candles_symbol_tf_ts_idx
   on public.candles (symbol, timeframe, ts desc);
