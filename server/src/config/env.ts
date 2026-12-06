@@ -1,0 +1,55 @@
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+function parsePort(raw: string | undefined, fallback: number): number {
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed <= 0 || parsed > 65535) {
+    return fallback;
+  }
+  return parsed;
+}
+
+function parsePositiveNumber(raw: string | undefined, fallback: number): number {
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parseOrigins(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+}
+
+export const env = {
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  port: parsePort(process.env.PORT, 3000),
+  allowedOrigins: parseOrigins(process.env.ALLOWED_ORIGIN),
+
+  supabaseUrl: process.env.SUPABASE_URL?.trim() ?? '',
+  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '',
+
+  cronSecret: process.env.CRON_SECRET?.trim() ?? '',
+  twelveDataApiKey: process.env.TWELVEDATA_API_KEY?.trim() ?? '',
+
+  etherscanApiKey: process.env.ETHERSCAN_API_KEY?.trim() ?? '',
+  trongridApiKey: process.env.TRONGRID_API_KEY?.trim() ?? '',
+  walletBep20: process.env.WALLET_BEP20?.trim() ?? '',
+  walletTrc20: process.env.WALLET_TRC20?.trim() ?? '',
+  walletErc20: process.env.WALLET_ERC20?.trim() ?? '',
+
+  priceProUsd: parsePositiveNumber(process.env.PRICE_PRO_USD, 10),
+  priceMaxUsd: parsePositiveNumber(process.env.PRICE_MAX_USD, 50),
+
+  telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim() ?? '',
+  telegramMaxChatId: process.env.TELEGRAM_MAX_CHAT_ID?.trim() ?? '',
+
+  superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
+  newsApiKey: process.env.NEWS_API_KEY?.trim() ?? '',
+
+  llmApiKey: process.env.LLM_API_KEY?.trim() ?? '',
+  llmBaseUrl: process.env.LLM_BASE_URL?.trim() ?? '',
+  llmModel: process.env.LLM_MODEL?.trim() ?? '',
+} as const;

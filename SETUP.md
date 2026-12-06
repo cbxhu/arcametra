@@ -1,0 +1,100 @@
+# Arcametra Setup Guide (Dashboard Steps Only)
+
+Follow these steps in order from any web browser. Every service below uses a **free tier**.
+
+---
+
+## 1. GitHub Repository
+1. Create a new repository on GitHub (e.g., `arcametra`).
+2. Push this codebase to the `main` branch. Render and Vercel will auto-deploy whenever `main` is updated.
+
+---
+
+## 2. Supabase (Database + Auth)
+1. Go to [supabase.com](https://supabase.com), create a free account, and create a new project (choose a strong database password).
+2. Open **SQL Editor** in the Supabase dashboard, click **New query**, paste the entire contents of `supabase/migrations/001_init.sql`, and click **Run**.
+3. Go to **Project Settings → API** and copy:
+   - **Project URL** → `SUPABASE_URL` / `VITE_SUPABASE_URL`
+   - **anon public** key → `VITE_SUPABASE_ANON_KEY`
+   - **service_role** key → `SUPABASE_SERVICE_ROLE_KEY` (keep secret; server only)
+
+### 2a. Gmail App Password (for Email OTP Signup)
+1. In your Google Account (**Security → 2-Step Verification → App passwords**), generate an App Password for "Mail".
+2. In Supabase Dashboard → **Project Settings → Authentication → SMTP Settings**, enable **Custom SMTP**:
+   - **Sender email**: your Gmail address
+   - **Host**: `smtp.gmail.com`
+   - **Port**: `465`
+   - **Username**: your Gmail address
+   - **Password**: the 16-character Gmail App Password
+
+### 2b. Google Sign-In
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).
+2. Under **Authorized redirect URIs**, add the callback URL shown in Supabase (**Authentication → Providers → Google**), e.g.:
+   `https://<your-project-ref>.supabase.co/auth/v1/callback`
+3. Copy the **Client ID** and **Client Secret** into Supabase **Authentication → Providers → Google** and toggle it **Enabled**.
+4. In Supabase **Authentication → URL Configuration**, set **Site URL** to your Vercel URL (once deployed) and add `http://localhost:5173` for local testing.
+
+---
+
+## 3. Render (Backend Server)
+1. Go to [render.com](https://render.com) → **New + → Web Service** and connect your GitHub repo.
+2. Configure:
+   - **Root Directory**: `server`
+   - **Region**: Choose a **non-US region** (e.g., **Frankfurt** or **Singapore**) so Binance public market-data requests are not geo-blocked.
+   - **Build Command**: `npm install && npm run build`
+   - **Start Command**: `npm start`
+   - **Instance Type**: **Free**
+3. Under **Environment Variables**, start by setting these for Step 1:
+   - `NODE_ENV` = `production`
+   - `SUPABASE_URL` = your Supabase Project URL
+   - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase `service_role` key
+   - `ALLOWED_ORIGIN` = your Vercel frontend URL (you can add it right after step 4, e.g., `https://arcametra.vercel.app`)
+   - `CRON_SECRET` = any long random string (generate one with at least 32 characters)
+4. Deploy and test `https://<your-render-service>.onrender.com/health` in your browser. It should return HTTP `200` with `"supabase":"connected"`.
+
+---
+
+## 4. Vercel (Frontend Web App)
+1. Go to [vercel.com](https://vercel.com) → **Add New → Project** and import your GitHub repo.
+2. Configure:
+   - **Root Directory**: `web`
+   - **Framework Preset**: `Vite`
+3. Add **Environment Variables** (only public values):
+   - `VITE_SUPABASE_URL` = your Supabase Project URL
+   - `VITE_SUPABASE_ANON_KEY` = your Supabase `anon public` key
+   - `VITE_API_URL` = your Render URL (e.g., `https://arcametra-server.onrender.com`, no trailing slash)
+4. Deploy, then copy the live Vercel URL back into Render's `ALLOWED_ORIGIN` and Supabase's **Site URL**.
+
+---
+
+## 5. External Keys & Services (Needed for Steps 3–9)
+Add these to **Render → Environment Variables** as we reach each build step:
+
+1. **Twelve Data (Step 3 — XAUUSD candles)**
+   - Sign up at [twelvedata.com](https://twelvedata.com) (Free plan: 8 req/min, 800/day). Copy API key → `TWELVEDATA_API_KEY`.
+   - Note: Verify Twelve Data's commercial-use terms before launching paid plans.
+2. **cron-job.org (Steps 3 & 6 — Keep-alive & polling)**
+   - Create a free account at [cron-job.org](https://cron-job.org).
+   - Add a job every **15 minutes** calling `GET https://<your-render-url>/tick` with header `x-cron-secret: <CRON_SECRET>`.
+   - (In Step 6) Add a job every **5–15 minutes** calling `GET https://<your-render-url>/api/cron/payments` with header `x-cron-secret: <CRON_SECRET>`.
+3. **Crypto Payments (Step 6 — Non-custodial USDT)**
+   - **Etherscan API V2**: Register at [etherscan.io](https://etherscan.io/apis) (free tier covers Ethereum chain `1` and BNB Chain `56`) → `ETHERSCAN_API_KEY`.
+   - **TronGrid**: Register at [trongrid.io](https://www.trongrid.io) (free tier) → `TRONGRID_API_KEY`.
+   - **Receiving Wallets**: Set your own public receiving addresses (never put private keys on the server):
+     - `WALLET_BEP20` (BSC USDT address)
+     - `WALLET_TRC20` (TRON USDT address)
+     - `WALLET_ERC20` (Ethereum USDT address)
+   - `PRICE_PRO_USD` = `10`, `PRICE_MAX_USD` = `50`
+4. **Super Admin (Step 7)**
+   - `SUPER_ADMIN_EMAIL` = your admin login email address.
+   - Enable 2FA (TOTP) on your admin account in Supabase Auth when Step 7 is ready.
+5. **Telegram Bot & Max Group (Step 8)**
+   - Message `@BotFather` on Telegram, run `/newbot`, and copy the token → `TELEGRAM_BOT_TOKEN`.
+   - Create a **private Telegram Group** (not a channel), add your bot as an **Administrator** (with permission to invite and ban users), obtain the group chat ID (starts with `-100...`), and set → `TELEGRAM_MAX_CHAT_ID`.
+6. **Server Text LLM (Steps 9 & 12b — Explanations & News Tagging)**
+   - Pick any free-tier OpenAI-compatible API provider (e.g., Groq, OpenRouter free tier, or Gemini OpenAI-compatible endpoint) and set:
+     - `LLM_API_KEY`
+     - `LLM_BASE_URL`
+     - `LLM_MODEL`
+7. **News API (Step 9 — Optional)**
+   - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.
