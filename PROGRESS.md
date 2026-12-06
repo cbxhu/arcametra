@@ -52,5 +52,15 @@
   - Added unit and route tests in `server/src/engine/ictSmc.test.ts` and `server/src/app.test.ts`.
 - **Done check:** ✅ Engine unit tests pass on sample candle data for swings, BOS/CHoCH, FVG, OB, liquidity sweeps, and setups with RR >= 2 (and reject RR < 2). All 33 server tests and server/web builds pass.
 
-### Next: Step 5: Frontend canvas chart, overlays, PNG export
-- Render candlesticks from `/api/candles` on an HTML canvas, overlay engine levels/zones/liquidity/structure/setups, and support PNG export with "Arcametra" watermark and "not financial advice" footer.
+### Step 5: Frontend canvas chart, overlays, PNG export (Code complete; owner browser verification pending)
+- **What was done:**
+  - Added `fetchCandles()` and `EngineOutput` / `CandlesResponse` types in `web/src/lib/api.ts`.
+  - Built pure HTML5 canvas renderer & PNG exporter in `web/src/lib/chartRenderer.ts`: draws candlesticks, horizontal levels (`support`, `resistance`, `equilibrium`, `pdh`/`pdl`/`pwh`/`pwl`), shaded `FVG`/`OB` zones, `LIQ`/`SWEPT` lines, `BOS`/`CHoCH` tags, and `ENTRY`/`SL`/`TP` setup markers with inside-chart label clamping and de-overlapping.
+  - Built mobile-first `AnalysisChart` (`web/src/components/AnalysisChart.tsx`) with `ResizeObserver` DPI scaling, overlay toggles, bar-window selector (`80` / `150` / `300`), active setup summary, `"Not financial advice."` notice, and `"Download analysis"` PNG export containing the `"Arcametra"` watermark and `"Not financial advice"` footer.
+  - Integrated `AnalysisChart` into `web/src/components/AccountDashboard.tsx` and updated responsive styles in `web/src/styles.css`.
+  - Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
+- **Verification:** `web` typecheck, build, and 3/3 tests pass; `server` typecheck and 33/33 tests pass.
+- **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with overlays on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
+
+### Next: Step 6: Crypto invoices and payment watcher
+- Implement `POST /api/invoices`, `GET /api/invoices/:id`, and `GET /api/cron/payments` (BEP20/ERC20 via Etherscan V2, TRC20 via TronGrid) with unique decimal USDT amounts, review queue for mismatches, and checkout UI.

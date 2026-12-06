@@ -1,5 +1,13 @@
-import { useState } from 'react';
-import { ApiError, runAnalysis, type MeResponse } from '../lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ApiError,
+  fetchCandles,
+  runAnalysis,
+  type CandleItem,
+  type EngineOutput,
+  type MeResponse,
+} from '../lib/api';
+import { AnalysisChart } from './AnalysisChart';
 
 const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
@@ -32,9 +40,44 @@ export function AccountDashboard({
 }: AccountDashboardProps) {
   const [symbol, setSymbol] = useState<string>('XAUUSD');
   const [timeframe, setTimeframe] = useState<string>('15m');
+
+  const [candles, setCandles] = useState<CandleItem[]>([]);
+  const [engineOutput, setEngineOutput] = useState<EngineOutput | null>(null);
+  const [chartCached, setChartCached] = useState(false);
+  const [chartDelayed, setChartDelayed] = useState(false);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [chartError, setChartError] = useState<string | null>(null);
+
   const [running, setRunning] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadCandles = useCallback(
+    async (targetSymbol: string, targetTimeframe: string) => {
+      setChartLoading(true);
+      setChartError(null);
+      try {
+        const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe);
+        setCandles(data.candles);
+        setEngineOutput(data.engineOutput);
+        setChartCached(data.cached);
+        setChartDelayed(Boolean(data.delayed));
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setChartError(err.payload.message || err.message);
+        } else {
+          setChartError(err instanceof Error ? err.message : 'Unable to load chart candles');
+        }
+      } finally {
+        setChartLoading(false);
+      }
+    },
+    [accessToken],
+  );
+
+  useEffect(() => {
+    void loadCandles(symbol, timeframe);
+  }, [symbol, timeframe, loadCandles]);
 
   const handleRunAnalysis = async () => {
     setRunning(true);
@@ -42,8 +85,12 @@ export function AccountDashboard({
     setErrorMsg(null);
     try {
       const res = await runAnalysis(accessToken, symbol, timeframe);
+      if (res.analysis.result_json) {
+        setEngineOutput(res.analysis.result_json);
+      }
+      const explanation = res.analysis.explanation ? ` ${res.analysis.explanation}` : '';
       setResultMsg(
-        `Saved ${res.analysis.symbol} (${res.analysis.timeframe}) analysis. Remaining this month: ${
+        `Saved ${res.analysis.symbol} (${res.analysis.timeframe}) analysis.${explanation} Remaining this month: ${
           res.quota.unlimited ? 'Unlimited' : `${res.quota.remaining ?? 0} of ${res.quota.limit}`
         }. ${res.disclaimer}`,
       );
@@ -68,7 +115,7 @@ export function AccountDashboard({
     <section className="card stack">
       <div className="row-between">
         <div>
-          <h1>Account &amp; Quota</h1>
+          <h1>Chart &amp; Account</h1>
           <p className="muted-sm">{me.profile.email}</p>
         </div>
         <button type="button" className="btn btn-secondary" onClick={() => void onSignOut()}>
@@ -100,14 +147,15 @@ export function AccountDashboard({
       </div>
 
       <div className="status-box">
-        <h2 className="section-title">Chart Analysis Quota Check</h2>
-        <p className="muted-sm">
-          Tests server-side quota enforcement. Full ICT/SMC chart overlays arrive in Steps 4–5.
-        </p>
+        <h2 className="section-title">Market &amp; ICT/SMC Analysis</h2>
         <div className="controls-grid">
           <label className="field">
             <span>Market</span>
-            <select value={symbol} onChange={(e) => setSymbol(e.target.value)} disabled={running}>
+            <select
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value)}
+              disabled={running}
+            >
               {SYMBOLS.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -136,11 +184,23 @@ export function AccountDashboard({
           disabled={running}
           onClick={() => void handleRunAnalysis()}
         >
-          {running ? 'Running...' : 'Run Analysis'}
+          {running ? 'Running...' : 'Save & Run Analysis'}
         </button>
         {resultMsg && <p className="success-text">{resultMsg}</p>}
         {errorMsg && <p className="error-text">{errorMsg}</p>}
       </div>
+
+      <AnalysisChart
+        symbol={symbol}
+        timeframe={timeframe}
+        candles={candles}
+        engineOutput={engineOutput}
+        loading={chartLoading}
+        cached={chartCached}
+        delayed={chartDelayed}
+        error={chartError}
+        onRefresh={() => void loadCandles(symbol, timeframe)}
+      />
     </section>
   );
 }

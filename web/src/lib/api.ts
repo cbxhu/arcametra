@@ -25,11 +25,77 @@ export interface MeResponse {
   };
 }
 
+export interface CandleItem {
+  symbol: string;
+  timeframe: string;
+  ts: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  delayed?: boolean;
+}
+
+export interface EngineLevel {
+  type: string;
+  price: number;
+}
+
+export interface EngineZone {
+  type: 'fvg' | 'ob';
+  top: number;
+  bottom: number;
+  direction: 'long' | 'short';
+  mitigated: boolean;
+  startTs: string;
+}
+
+export interface EngineLiquidity {
+  price: number;
+  swept: boolean;
+}
+
+export interface EngineStructure {
+  type: 'BOS' | 'CHoCH';
+  price: number;
+  ts: string;
+}
+
+export interface EngineSetup {
+  direction: 'long' | 'short';
+  entry: number;
+  stop: number;
+  targets: number[];
+  rr: number;
+}
+
+export interface EngineOutput {
+  symbol: string;
+  timeframe: string;
+  trend: 'bullish' | 'bearish' | 'range';
+  levels: EngineLevel[];
+  zones: EngineZone[];
+  liquidity: EngineLiquidity[];
+  structure: EngineStructure[];
+  setups: EngineSetup[];
+}
+
+export interface CandlesResponse {
+  symbol: string;
+  timeframe: string;
+  candles: CandleItem[];
+  cached: boolean;
+  delayed?: boolean;
+  engineOutput: EngineOutput | null;
+}
+
 export interface AnalyzeSuccessResponse {
   analysis: {
     id: string;
     symbol: string;
     timeframe: string;
+    result_json?: EngineOutput;
     explanation: string | null;
     created_at: string;
   };
@@ -63,6 +129,24 @@ export async function fetchMe(accessToken: string): Promise<MeResponse> {
     },
   });
   const data = (await res.json()) as MeResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function fetchCandles(
+  accessToken: string,
+  symbol: string,
+  timeframe: string,
+): Promise<CandlesResponse> {
+  const params = new URLSearchParams({ symbol, timeframe });
+  const res = await fetch(`${webEnv.apiUrl}/api/candles?${params.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as CandlesResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }

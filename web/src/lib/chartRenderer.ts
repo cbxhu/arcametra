@@ -1,0 +1,604 @@
+import type { CandleItem, EngineOutput } from './api';
+
+export interface OverlayVisibility {
+  levels: boolean;
+  zones: boolean;
+  liquidity: boolean;
+  structure: boolean;
+  setups: boolean;
+}
+
+export const DEFAULT_OVERLAYS: OverlayVisibility = {
+  levels: true,
+  zones: true,
+  liquidity: true,
+  structure: true,
+  setups: true,
+};
+
+export interface PlotBounds {
+  width: number;
+  height: number;
+  plotLeft: number;
+  plotTop: number;
+  plotRight: number;
+  plotBottom: number;
+  plotWidth: number;
+  plotHeight: number;
+  minPrice: number;
+  maxPrice: number;
+}
+
+export interface RenderChartOptions {
+  candles: CandleItem[];
+  engineOutput: EngineOutput | null;
+  symbol: string;
+  timeframe: string;
+  overlays?: OverlayVisibility;
+  exportMode?: boolean;
+}
+
+export function formatPrice(price: number): string {
+  if (!Number.isFinite(price)) return '—';
+  const abs = Math.abs(price);
+  if (abs >= 1000) return price.toFixed(2);
+  if (abs >= 10) return price.toFixed(3);
+  if (abs >= 1) return price.toFixed(4);
+  return price.toFixed(6);
+}
+
+export function clampLabelBox(
+  x: number,
+  y: number,
+  boxWidth: number,
+  boxHeight: number,
+  bounds: Pick<PlotBounds, 'plotLeft' | 'plotTop' | 'plotRight' | 'plotBottom'>,
+  inset = 6,
+): { x: number; y: number } {
+  const minX = bounds.plotLeft + inset;
+  const maxX = Math.max(minX, bounds.plotRight - boxWidth - inset);
+  const minY = bounds.plotTop + inset;
+  const maxY = Math.max(minY, bounds.plotBottom - boxHeight - inset);
+  return {
+    x: Math.min(Math.max(x, minX), maxX),
+    y: Math.min(Math.max(y, minY), maxY),
+  };
+}
+
+export function computeChartViewport(
+  candles: CandleItem[],
+  engineOutput: EngineOutput | null,
+  width: number,
+  height: number,
+  options: { includeSetupsInScale?: boolean; exportMode?: boolean } = {},
+): PlotBounds {
+  const safeW = Math.max(260, width);
+  const safeH = Math.max(220, height);
+  const isExport = Boolean(options.exportMode);
+
+  const outerPadX = 12;
+  const headerH = isExport ? 44 : 12;
+  const footerH = isExport ? 38 : 26;
+  const plotLeft = outerPadX;
+  const plotTop = headerH;
+  const plotRight = safeW - outerPadX;
+  const plotBottom = safeH - footerH;
+  const plotWidth = Math.max(80, plotRight - plotLeft);
+  const plotHeight = Math.max(80, plotBottom - plotTop);
+
+  let rawMin = Infinity;
+  let rawMax = -Infinity;
+
+  for (const c of candles) {
+    if (Number.isFinite(c.low)) rawMin = Math.min(rawMin, c.low);
+    if (Number.isFinite(c.high)) rawMax = Math.max(rawMax, c.high);
+  }
+
+  if (options.includeSetupsInScale !== false && engineOutput?.setups?.length) {
+    for (const setup of engineOutput.setups) {
+      rawMin = Math.min(rawMin, setup.entry, setup.stop, ...setup.targets);
+      rawMax = Math.max(rawMax, setup.entry, setup.stop, ...setup.targets);
+    }
+  }
+
+  if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) {
+    rawMin = 0;
+    rawMax = 100;
+  }
+
+  const span = rawMax - rawMin;
+  const pad = span > 0 ? span * 0.1 : Math.max(Math.abs(rawMax) * 0.01, 1);
+
+  return {
+    width: safeW,
+    height: safeH,
+    plotLeft,
+    plotTop,
+    plotRight,
+    plotBottom,
+    plotWidth,
+    plotHeight,
+    minPrice: rawMin - pad,
+    maxPrice: rawMax + pad,
+  };
+}
+
+export function priceToY(price: number, bounds: PlotBounds): number {
+  const span = bounds.maxPrice - bounds.minPrice;
+  if (span <= 0) return bounds.plotTop + bounds.plotHeight / 2;
+  const ratio = (price - bounds.minPrice) / span;
+  return bounds.plotBottom - ratio * bounds.plotHeight;
+}
+
+export function indexToX(index: number, total: number, bounds: PlotBounds): number {
+  if (total <= 1) return bounds.plotLeft + bounds.plotWidth / 2;
+  const step = bounds.plotWidth / total;
+  return bounds.plotLeft + index * step + step / 2;
+}
+
+function findCandleIndexByTs(candles: CandleItem[], isoTs: string): number {
+  const targetMs = Date.parse(isoTs);
+  if (!Number.isFinite(targetMs) || candles.length === 0) return 0;
+  for (let i = 0; i < candles.length; i += 1) {
+    const ms = Date.parse(candles[i].ts);
+    if (Number.isFinite(ms) && ms >= targetMs) {
+      return i;
+    }
+  }
+  return candles.length - 1;
+}
+
+function drawPill(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  desiredX: number,
+  desiredY: number,
+  bounds: PlotBounds,
+  colors: { bg: string; border: string; text: string },
+  placedBoxes: { x: number; y: number; w: number; h: number }[],
+): void {
+  ctx.font = '600 11px Inter, system-ui, sans-serif';
+  const textWidth = ctx.measureText(text).width;
+  const boxW = Math.ceil(textWidth + 12);
+  const boxH = 18;
+
+  let pos = clampLabelBox(desiredX, desiredY, boxW, boxH, bounds, 6);
+
+  // De-overlap vertically inside bounds when labels stack near the same level
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const overlaps = placedBoxes.some(
+      (b) =>
+        pos.x < b.x + b.w + 4 &&
+        pos.x + boxW + 4 > b.x &&
+        pos.y < b.y + b.h + 2 &&
+        pos.y + boxH + 2 > b.y,
+    );
+    if (!overlaps) break;
+    const shiftedY = pos.y + (attempt % 2 === 0 ? -boxH - 3 : boxH + 3);
+    pos = clampLabelBox(pos.x, shiftedY, boxW, boxH, bounds, 6);
+  }
+
+  placedBoxes.push({ x: pos.x, y: pos.y, w: boxW, h: boxH });
+
+  ctx.save();
+  ctx.fillStyle = colors.bg;
+  ctx.strokeStyle = colors.border;
+  ctx.lineWidth = 1;
+  const r = 4;
+  ctx.beginPath();
+  ctx.moveTo(pos.x + r, pos.y);
+  ctx.lineTo(pos.x + boxW - r, pos.y);
+  ctx.quadraticCurveTo(pos.x + boxW, pos.y, pos.x + boxW, pos.y + r);
+  ctx.lineTo(pos.x + boxW, pos.y + boxH - r);
+  ctx.quadraticCurveTo(pos.x + boxW, pos.y + boxH, pos.x + boxW - r, pos.y + boxH);
+  ctx.lineTo(pos.x + r, pos.y + boxH);
+  ctx.quadraticCurveTo(pos.x, pos.y + boxH, pos.x, pos.y + boxH - r);
+  ctx.lineTo(pos.x, pos.y + r);
+  ctx.quadraticCurveTo(pos.x, pos.y, pos.x + r, pos.y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = colors.text;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText(text, pos.x + 6, pos.y + boxH / 2 + 0.5);
+  ctx.restore();
+}
+
+function formatShortTime(isoTs: string, timeframe: string): string {
+  const date = new Date(isoTs);
+  if (Number.isNaN(date.getTime())) return '';
+  if (timeframe === '1d') {
+    return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+  }
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return `${date.getUTCMonth() + 1}/${date.getUTCDate()} ${hh}:${mm}`;
+}
+
+function drawWatermark(ctx: CanvasRenderingContext2D, bounds: PlotBounds, prominent: boolean): void {
+  ctx.save();
+  ctx.fillStyle = prominent ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.08)';
+  ctx.font = `700 ${Math.max(24, Math.round(bounds.plotWidth * 0.075))}px Inter, system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    'Arcametra',
+    bounds.plotLeft + bounds.plotWidth / 2,
+    bounds.plotTop + bounds.plotHeight / 2,
+  );
+  ctx.restore();
+}
+
+export function renderChartCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  options: RenderChartOptions,
+): PlotBounds {
+  const { candles, engineOutput, symbol, timeframe } = options;
+  const overlays = options.overlays ?? DEFAULT_OVERLAYS;
+  const exportMode = Boolean(options.exportMode);
+
+  const bounds = computeChartViewport(candles, engineOutput, width, height, {
+    includeSetupsInScale: overlays.setups,
+    exportMode,
+  });
+
+  // Canvas background
+  ctx.save();
+  ctx.fillStyle = '#0b0f17';
+  ctx.fillRect(0, 0, bounds.width, bounds.height);
+
+  // Inner plot frame
+  ctx.fillStyle = '#101725';
+  ctx.strokeStyle = '#222c3f';
+  ctx.lineWidth = 1;
+  ctx.fillRect(bounds.plotLeft, bounds.plotTop, bounds.plotWidth, bounds.plotHeight);
+  ctx.strokeRect(bounds.plotLeft, bounds.plotTop, bounds.plotWidth, bounds.plotHeight);
+  ctx.restore();
+
+  if (exportMode) {
+    ctx.save();
+    ctx.fillStyle = '#e6edf7';
+    ctx.font = '700 16px Inter, system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    const trendLabel = engineOutput ? ` • Trend: ${engineOutput.trend.toUpperCase()}` : '';
+    ctx.fillText(`Arcametra — ${symbol} (${timeframe})${trendLabel}`, bounds.plotLeft, 23);
+
+    ctx.fillStyle = '#98a4b8';
+    ctx.font = '500 12px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', bounds.plotRight, 23);
+    ctx.restore();
+  }
+
+  // Horizontal grid + inside-edge price ticks
+  ctx.save();
+  ctx.font = '500 10px Inter, system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'right';
+  const gridSteps = 4;
+  for (let i = 0; i <= gridSteps; i += 1) {
+    const ratio = i / gridSteps;
+    const price = bounds.minPrice + ratio * (bounds.maxPrice - bounds.minPrice);
+    const y = priceToY(price, bounds);
+    ctx.strokeStyle = 'rgba(34, 44, 63, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(bounds.plotLeft, y);
+    ctx.lineTo(bounds.plotRight, y);
+    ctx.stroke();
+
+    const labelY = Math.min(Math.max(y, bounds.plotTop + 10), bounds.plotBottom - 10);
+    ctx.fillStyle = 'rgba(152, 164, 184, 0.85)';
+    ctx.fillText(formatPrice(price), bounds.plotRight - 6, labelY);
+  }
+  ctx.restore();
+
+  drawWatermark(ctx, bounds, exportMode);
+
+  if (candles.length === 0) {
+    ctx.save();
+    ctx.fillStyle = '#98a4b8';
+    ctx.font = '500 14px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      'No candles available yet. Run /tick or wait for the next 15m fetch.',
+      bounds.plotLeft + bounds.plotWidth / 2,
+      bounds.plotTop + bounds.plotHeight / 2 + 28,
+    );
+    ctx.restore();
+  } else {
+    const placedBoxes: { x: number; y: number; w: number; h: number }[] = [];
+
+    // 1. Shaded FVG & OB zones
+    if (overlays.zones && engineOutput?.zones?.length) {
+      for (const zone of engineOutput.zones) {
+        const yTop = Math.max(bounds.plotTop + 1, priceToY(zone.top, bounds));
+        const yBottom = Math.min(bounds.plotBottom - 1, priceToY(zone.bottom, bounds));
+        if (yBottom <= bounds.plotTop || yTop >= bounds.plotBottom) continue;
+
+        const startIdx = findCandleIndexByTs(candles, zone.startTs);
+        const startX = Math.max(
+          bounds.plotLeft + 1,
+          indexToX(startIdx, candles.length, bounds) - bounds.plotWidth / candles.length / 2,
+        );
+        const rectW = Math.max(12, bounds.plotRight - startX - 1);
+        const rectH = Math.max(2, yBottom - yTop);
+
+        const isBull = zone.direction === 'long';
+        const isFvg = zone.type === 'fvg';
+        const fillAlpha = zone.mitigated ? 0.06 : isFvg ? 0.16 : 0.2;
+        const strokeAlpha = zone.mitigated ? 0.25 : 0.65;
+
+        const rgb = isFvg
+          ? isBull
+            ? '52, 211, 153'
+            : '248, 113, 113'
+          : isBull
+            ? '56, 189, 248'
+            : '251, 146, 60';
+
+        ctx.save();
+        ctx.fillStyle = `rgba(${rgb}, ${fillAlpha})`;
+        ctx.strokeStyle = `rgba(${rgb}, ${strokeAlpha})`;
+        ctx.lineWidth = 1;
+        if (!isFvg) ctx.setLineDash([4, 3]);
+        ctx.fillRect(startX, yTop, rectW, rectH);
+        ctx.strokeRect(startX, yTop, rectW, rectH);
+        ctx.restore();
+
+        if (!zone.mitigated) {
+          drawPill(
+            ctx,
+            `${zone.type.toUpperCase()} ${isBull ? '↑' : '↓'}`,
+            startX + 4,
+            yTop + 2,
+            bounds,
+            {
+              bg: 'rgba(11, 15, 23, 0.85)',
+              border: `rgba(${rgb}, 0.75)`,
+              text: `rgb(${rgb})`,
+            },
+            placedBoxes,
+          );
+        }
+      }
+    }
+
+    // 2. Horizontal levels (equilibrium, support/resistance, PDH/PDL, PWH/PWL)
+    if (overlays.levels && engineOutput?.levels?.length) {
+      const levelStyle: Record<string, { label: string; color: string; dash: number[] }> = {
+        equilibrium: { label: 'EQ 50%', color: '#a78bfa', dash: [5, 4] },
+        support: { label: 'SUP', color: '#38bdf8', dash: [] },
+        resistance: { label: 'RES', color: '#fb923c', dash: [] },
+        pdh: { label: 'PDH', color: '#60a5fa', dash: [6, 3] },
+        pdl: { label: 'PDL', color: '#60a5fa', dash: [6, 3] },
+        pwh: { label: 'PWH', color: '#c084fc', dash: [2, 3] },
+        pwl: { label: 'PWL', color: '#c084fc', dash: [2, 3] },
+      };
+
+      const priorityLevels = engineOutput.levels.filter((l) => levelStyle[l.type]);
+      for (const level of priorityLevels) {
+        const y = priceToY(level.price, bounds);
+        if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
+        const style = levelStyle[level.type];
+
+        ctx.save();
+        ctx.strokeStyle = style.color;
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = 0.75;
+        ctx.setLineDash(style.dash);
+        ctx.beginPath();
+        ctx.moveTo(bounds.plotLeft, y);
+        ctx.lineTo(bounds.plotRight, y);
+        ctx.stroke();
+        ctx.restore();
+
+        drawPill(
+          ctx,
+          `${style.label} ${formatPrice(level.price)}`,
+          bounds.plotLeft + 8,
+          y - 9,
+          bounds,
+          { bg: 'rgba(11, 15, 23, 0.88)', border: style.color, text: style.color },
+          placedBoxes,
+        );
+      }
+    }
+
+    // 3. Liquidity lines
+    if (overlays.liquidity && engineOutput?.liquidity?.length) {
+      for (const liq of engineOutput.liquidity.slice(-8)) {
+        const y = priceToY(liq.price, bounds);
+        if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
+        const color = liq.swept ? '#94a3b8' : '#fbbf24';
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.globalAlpha = liq.swept ? 0.5 : 0.85;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(bounds.plotLeft, y);
+        ctx.lineTo(bounds.plotRight, y);
+        ctx.stroke();
+        ctx.restore();
+
+        drawPill(
+          ctx,
+          `${liq.swept ? 'SWEPT' : 'LIQ'} ${formatPrice(liq.price)}`,
+          bounds.plotRight - 140,
+          y - 9,
+          bounds,
+          { bg: 'rgba(11, 15, 23, 0.88)', border: color, text: color },
+          placedBoxes,
+        );
+      }
+    }
+
+    // 4. Candlesticks
+    const candleSlot = bounds.plotWidth / candles.length;
+    const bodyWidth = Math.max(2, Math.min(12, candleSlot * 0.65));
+
+    for (let i = 0; i < candles.length; i += 1) {
+      const c = candles[i];
+      const x = indexToX(i, candles.length, bounds);
+      const yHigh = priceToY(c.high, bounds);
+      const yLow = priceToY(c.low, bounds);
+      const yOpen = priceToY(c.open, bounds);
+      const yClose = priceToY(c.close, bounds);
+      const isBull = c.close >= c.open;
+      const color = isBull ? '#34d399' : '#f87171';
+
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = Math.max(1, Math.min(1.6, candleSlot * 0.16));
+
+      ctx.beginPath();
+      ctx.moveTo(x, yHigh);
+      ctx.lineTo(x, yLow);
+      ctx.stroke();
+
+      const bodyTop = Math.min(yOpen, yClose);
+      const bodyHeight = Math.max(1.5, Math.abs(yClose - yOpen));
+      ctx.fillRect(x - bodyWidth / 2, bodyTop, bodyWidth, bodyHeight);
+      ctx.restore();
+    }
+
+    // 5. BOS / CHoCH structure labels
+    if (overlays.structure && engineOutput?.structure?.length) {
+      const visibleStartMs = Date.parse(candles[0].ts);
+      for (const event of engineOutput.structure.slice(-8)) {
+        const eventMs = Date.parse(event.ts);
+        if (Number.isFinite(visibleStartMs) && Number.isFinite(eventMs) && eventMs < visibleStartMs) {
+          continue;
+        }
+        const idx = findCandleIndexByTs(candles, event.ts);
+        const x = indexToX(idx, candles.length, bounds);
+        const y = priceToY(event.price, bounds);
+        if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
+
+        const isChoch = event.type === 'CHoCH';
+        const color = isChoch ? '#f472b6' : '#38bdf8';
+
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(Math.max(bounds.plotLeft + 4, x - candleSlot * 3), y);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.restore();
+
+        drawPill(
+          ctx,
+          event.type,
+          x - 20,
+          y - 22,
+          bounds,
+          { bg: 'rgba(11, 15, 23, 0.92)', border: color, text: color },
+          placedBoxes,
+        );
+      }
+    }
+
+    // 6. Entry, Stop-Loss, Take-Profit markers
+    if (overlays.setups && engineOutput?.setups?.length) {
+      for (const setup of engineOutput.setups) {
+        const markers: { label: string; price: number; color: string }[] = [
+          { label: `${setup.direction.toUpperCase()} ENTRY ${formatPrice(setup.entry)}`, price: setup.entry, color: '#38bdf8' },
+          { label: `SL ${formatPrice(setup.stop)}`, price: setup.stop, color: '#f87171' },
+          ...setup.targets.map((tp, idx) => ({
+            label: `TP${setup.targets.length > 1 ? idx + 1 : ''} ${formatPrice(tp)} (${setup.rr}R)`,
+            price: tp,
+            color: '#34d399',
+          })),
+        ];
+
+        for (const marker of markers) {
+          const y = priceToY(marker.price, bounds);
+          if (y < bounds.plotTop + 2 || y > bounds.plotBottom - 2) continue;
+
+          ctx.save();
+          ctx.strokeStyle = marker.color;
+          ctx.lineWidth = 1.75;
+          ctx.beginPath();
+          ctx.moveTo(bounds.plotLeft, y);
+          ctx.lineTo(bounds.plotRight, y);
+          ctx.stroke();
+          ctx.restore();
+
+          drawPill(
+            ctx,
+            marker.label,
+            bounds.plotRight - 165,
+            y - 9,
+            bounds,
+            { bg: 'rgba(6, 16, 26, 0.95)', border: marker.color, text: marker.color },
+            placedBoxes,
+          );
+        }
+      }
+    }
+
+    // Bottom inside-edge timestamps
+    ctx.save();
+    ctx.fillStyle = '#98a4b8';
+    ctx.font = '500 10px Inter, system-ui, sans-serif';
+    ctx.textBaseline = 'top';
+    const tickCount = Math.min(4, candles.length);
+    for (let t = 0; t < tickCount; t += 1) {
+      const idx =
+        tickCount === 1
+          ? 0
+          : Math.round((t * (candles.length - 1)) / (tickCount - 1));
+      const x = indexToX(idx, candles.length, bounds);
+      const label = formatShortTime(candles[idx].ts, timeframe);
+      ctx.textAlign = t === 0 ? 'left' : t === tickCount - 1 ? 'right' : 'center';
+      const clampedX = Math.min(Math.max(x, bounds.plotLeft + 4), bounds.plotRight - 4);
+      ctx.fillText(label, clampedX, bounds.plotBottom + 6);
+    }
+    ctx.restore();
+  }
+
+  if (exportMode) {
+    ctx.save();
+    ctx.fillStyle = '#98a4b8';
+    ctx.font = '500 12px Inter, system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      'Arcametra • Technical market-structure visualization only — Not financial advice.',
+      bounds.width / 2,
+      bounds.height - 17,
+    );
+    ctx.restore();
+  }
+
+  return bounds;
+}
+
+export function exportAnalysisPngDataUrl(options: RenderChartOptions): string {
+  const exportWidth = 1200;
+  const exportHeight = 760;
+  const offscreen = document.createElement('canvas');
+  offscreen.width = exportWidth;
+  offscreen.height = exportHeight;
+  const ctx = offscreen.getContext('2d');
+  if (!ctx) {
+    throw new Error('Unable to create 2D canvas context for PNG export');
+  }
+
+  renderChartCanvas(ctx, exportWidth, exportHeight, {
+    ...options,
+    exportMode: true,
+  });
+
+  return offscreen.toDataURL('image/png');
+}
