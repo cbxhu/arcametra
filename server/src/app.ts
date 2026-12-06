@@ -10,15 +10,18 @@ import {
 } from './middleware/auth.js';
 import { createAnalyzeRouter, type AnalyzeRouteDeps } from './routes/analyze.js';
 import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js';
-import { createCronRouter, handleTick } from './routes/cron.js';
+import { createCronRouter, handleTick, type CronRouteDeps } from './routes/cron.js';
+import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.js';
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
   cronSecret?: string;
+  cronDeps?: CronRouteDeps;
   meDeps?: MeRouteDeps;
   analyzeDeps?: AnalyzeRouteDeps;
   candlesDeps?: CandlesRouteDeps;
+  invoicesDeps?: InvoicesRouteDeps;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -68,7 +71,7 @@ export function createApp(options: AppOptions = {}) {
   });
 
   const cronMiddleware = createRequireCronSecret(options.cronSecret);
-  const cronRouter = createCronRouter();
+  const cronRouter = createCronRouter(options.cronDeps);
   app.use('/api/cron', cronMiddleware, cronRouter);
   // The public cron contract names the market job /tick; mount only /tick here so
   // other routes are not intercepted by requireCronSecret.
@@ -78,6 +81,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createMeRouter(options.meDeps));
   app.use('/api', authMiddleware, createAnalyzeRouter(options.analyzeDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
+  app.use('/api', authMiddleware, createInvoicesRouter(options.invoicesDeps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });

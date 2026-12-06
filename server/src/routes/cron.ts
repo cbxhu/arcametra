@@ -2,6 +2,11 @@ import { Router, type Request, type Response } from 'express';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
+import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
+
+export interface CronRouteDeps {
+  runPayments?: () => Promise<PaymentWatcherSummary>;
+}
 
 export async function handleTick(_req: Request, res: Response): Promise<void> {
   const supabase = getSupabaseAdmin();
@@ -33,7 +38,7 @@ export async function handleTick(_req: Request, res: Response): Promise<void> {
   }
 }
 
-export function createCronRouter() {
+export function createCronRouter(deps: CronRouteDeps = {}) {
   const router = Router();
 
   router.get('/downgrade', async (_req: Request, res: Response) => {
@@ -50,6 +55,33 @@ export function createCronRouter() {
       res.status(500).json({
         error: 'downgrade_failed',
         message: err instanceof Error ? err.message : 'Failed to downgrade expired plans',
+      });
+    }
+  });
+
+  router.get('/payments', async (_req: Request, res: Response) => {
+    try {
+      let summary: PaymentWatcherSummary;
+      if (deps.runPayments) {
+        summary = await deps.runPayments();
+      } else {
+        const supabase = getSupabaseAdmin();
+        if (!supabase) {
+          res.status(503).json({ error: 'supabase_not_configured' });
+          return;
+        }
+        summary = await runPaymentWatcher(supabase);
+      }
+
+      res.json({
+        ok: true,
+        ...summary,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: 'payment_watcher_failed',
+        message: err instanceof Error ? err.message : 'Payment watcher failed',
       });
     }
   });

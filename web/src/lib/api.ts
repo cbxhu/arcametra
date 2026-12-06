@@ -153,6 +153,35 @@ export async function fetchCandles(
   return data;
 }
 
+export type PaidPlanTier = 'pro' | 'max';
+export type PaymentNetwork = 'bep20' | 'trc20' | 'erc20';
+export type InvoiceStatus = 'pending' | 'paid' | 'expired' | 'review';
+
+export interface CryptoInvoice {
+  id: string;
+  plan: PaidPlanTier;
+  network: PaymentNetwork;
+  amountUsdt: number;
+  amountUsdtFormatted: string;
+  wallet: string;
+  status: InvoiceStatus;
+  isExpired: boolean;
+  expiresAt: string;
+  txHash: string | null;
+  createdAt: string;
+}
+
+export interface InvoiceResponse {
+  invoice: CryptoInvoice;
+  warning: string | null;
+  disclaimer: string;
+}
+
+export interface InvoiceListResponse {
+  invoices: CryptoInvoice[];
+  disclaimer: string;
+}
+
 export async function runAnalysis(
   accessToken: string,
   symbol: string,
@@ -167,6 +196,55 @@ export async function runAnalysis(
     body: JSON.stringify({ symbol, timeframe }),
   });
   const data = (await res.json()) as AnalyzeSuccessResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function createInvoice(
+  accessToken: string,
+  plan: PaidPlanTier,
+  network: PaymentNetwork,
+): Promise<InvoiceResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/invoices`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ plan, network }),
+  });
+  const data = (await res.json()) as InvoiceResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function fetchInvoice(
+  accessToken: string,
+  invoiceId: string,
+): Promise<InvoiceResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/invoices/${encodeURIComponent(invoiceId)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as InvoiceResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function fetchInvoices(accessToken: string): Promise<InvoiceListResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/invoices`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as InvoiceListResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }

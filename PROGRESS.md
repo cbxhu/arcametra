@@ -70,5 +70,19 @@
   - Added unit tests in `server/src/services/plans.test.ts`.
   - **Owner SQL step:** Run `supabase/migrations/002_profile_trigger.sql` in the Supabase SQL Editor.
 
-### Next: Step 6: Crypto invoices and payment watcher
-- Implement `POST /api/invoices`, `GET /api/invoices/:id`, and `GET /api/cron/payments` (BEP20/ERC20 via Etherscan V2, TRC20 via TronGrid) with unique decimal USDT amounts, review queue for mismatches, and checkout UI.
+### Step 6: Crypto invoices and payment watcher (Code complete; owner verification pending)
+- **What was done:**
+  - Implemented non-custodial USDT invoice & payment watcher service in `server/src/services/payments.ts`:
+    - Supports `pro` ($10) and `max` ($50) on `bep20`, `trc20`, and `erc20` using public receiving wallets only (`WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20`) and verified USDT contracts.
+    - Generates 30-minute pending invoices with unique 4-decimal USDT amounts (`generateUniqueAmountUsdt`), retrying on unique-index collisions (`23505`).
+    - Compares 6-decimal (ERC20/TRC20) and 18-decimal (BEP20) transfers in exact 18-decimal `BigInt` attounits (`scaleBaseUnitsTo18` / `parseDecimalToAttounits`) to prevent floating-point drift, and ignores sub-micro dust (`< 0.000001 USDT`).
+    - Fetches incoming transfers via Etherscan API V2 (`chainid=56` BEP20, `chainid=1` ERC20) and TronGrid (`only_confirmed=true` TRC20) with retry on HTTP 429/transient errors.
+    - Atomically marks matched pending invoices `'paid'`, inserts deduplicated `payments` rows (`tx_hash` unique), activates the paid plan for 30 days, routes wrong-amount / late / ambiguous transfers to `'review'`, and expires overdue pending invoices.
+  - Added `POST /api/invoices`, `GET /api/invoices`, and `GET /api/invoices/:id` in `server/src/routes/invoices.ts` (with ERC20 gas-fee warning) and `GET /api/cron/payments` in `server/src/routes/cron.ts` (protected by `x-cron-secret`), mounted in `server/src/app.ts`.
+  - Built non-custodial checkout UI in `web/src/components/UpgradeCheckout.tsx` + `web/src/lib/api.ts`, integrated into `web/src/components/AccountDashboard.tsx` and styled in `web/src/styles.css` (shows exact USDT amount, copy buttons, 30-minute countdown, auto-polling every 15s, ERC20 gas warning recommending TRC20/BEP20, and `"Not financial advice."` notice).
+  - Added unit and route tests in `server/src/services/payments.test.ts` and `server/src/app.test.ts`.
+- **Verification:** `server` typecheck, build, and 45/45 tests pass; `web` typecheck, build, and 3/3 tests pass.
+- **Owner done check:** Configure `ETHERSCAN_API_KEY`, `TRONGRID_API_KEY`, `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20`, and the cron-job.org `GET /api/cron/payments` job (see `SETUP.md`), create a test invoice, verify a real small USDT transfer on TRC20 or BEP20 activates the plan once only, and confirm wrong/late transfers land in `'review'`. Also flag paid trading-signal subscriptions for legal review before charging real users.
+
+### Next: Step 7: Admin dashboard
+- Implement `/api/admin/*` routes (`admins`, `audit_log`, `SUPER_ADMIN_EMAIL`, 2FA enforcement, user/plan management, payment review queue, news moderation, signals) and admin UI.

@@ -8,6 +8,7 @@ import {
   type MeResponse,
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
+import { UpgradeCheckout } from './UpgradeCheckout';
 
 const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
@@ -200,6 +201,12 @@ export function AccountDashboard({
         delayed={chartDelayed}
         error={chartError}
         onRefresh={() => void loadCandles(symbol, timeframe)}
+      />
+
+      <UpgradeCheckout
+        accessToken={accessToken}
+        currentEffectivePlan={me.plan.effective}
+        onPlanActivated={onMeUpdated}
       />
     </section>
   );
