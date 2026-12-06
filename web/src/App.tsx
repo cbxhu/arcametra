@@ -1,74 +1,132 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
+import { AccountDashboard } from './components/AccountDashboard';
+import { AuthCard } from './components/AuthCard';
 import { webEnv } from './config/env';
+import { fetchMe, type MeResponse } from './lib/api';
+import { supabase } from './lib/supabase';
 
 interface HealthStatus {
   ok: boolean;
-  service?: string;
   supabase?: string;
   error?: string;
-  timestamp?: string;
 }
 
 export function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(!supabase);
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [meError, setMeError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [loading, setLoading] = useState(true);
 
-  const checkHealth = async () => {
-    setLoading(true);
+  const loadHealth = useCallback(async () => {
     try {
       const res = await fetch(`${webEnv.apiUrl}/health`);
       const data = (await res.json()) as HealthStatus;
       setHealth(data);
-    } catch (err) {
-      setHealth({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Unable to reach API server',
-      });
-    } finally {
-      setLoading(false);
+    } catch {
+      setHealth({ ok: false, error: 'Server unreachable' });
     }
-  };
+  }, []);
+
+  const loadMe = useCallback(async (accessToken: string) => {
+    setMeError(null);
+    try {
+      const data = await fetchMe(accessToken);
+      setMe(data);
+    } catch (err) {
+      setMeError(err instanceof Error ? err.message : 'Unable to load account');
+    }
+  }, []);
 
   useEffect(() => {
-    void checkHealth();
+    void loadHealth();
+  }, [loadHealth]);
+
+  useEffect(() => {
+    if (!supabase) return;
+
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setSession(data.session ?? null);
+      setAuthReady(true);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (!nextSession) {
+        setMe(null);
+      }
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
+
+  useEffect(() => {
+    if (session?.access_token) {
+      void loadMe(session.access_token);
+    }
+  }, [session?.access_token, loadMe]);
+
+  const handleSignOut = async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
+    setSession(null);
+    setMe(null);
+  };
 
   return (
     <div className="page">
       <header className="header">
         <div className="brand">Arcametra</div>
-        <span className="badge">Step 1 · Foundation</span>
+        <span className="badge">
+          API: {health ? (health.ok ? 'Online' : 'Offline') : 'Checking...'}
+        </span>
       </header>
 
       <main className="main">
-        <section className="card">
-          <h1>ICT/SMC Signals, Chart Analysis &amp; Macro News</h1>
-          <p className="subtitle">
-            Deterministic market-structure analysis for XAUUSD, BTCUSDT, and ETHUSDT, paired with
-            high-impact macro news tracking.
-          </p>
-
-          <div className="status-box">
-            <div className="status-row">
-              <span>Server API ({webEnv.apiUrl})</span>
-              <strong>
-                {loading
-                  ? 'Checking...'
-                  : health?.ok
-                    ? 'Online'
-                    : 'Offline / Not Configured'}
-              </strong>
+        {!authReady ? (
+          <section className="card">
+            <p className="subtitle">Checking session...</p>
+          </section>
+        ) : !session ? (
+          <AuthCard />
+        ) : me ? (
+          <AccountDashboard
+            accessToken={session.access_token}
+            me={me}
+            onMeUpdated={async () => {
+              await loadMe(session.access_token);
+            }}
+            onSignOut={handleSignOut}
+          />
+        ) : (
+          <section className="card stack">
+            <h1>Loading account...</h1>
+            {meError && <p className="error-text">{meError}</p>}
+            <div className="controls-grid">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void loadMe(session.access_token)}
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleSignOut()}
+              >
+                Sign out
+              </button>
             </div>
-            <div className="status-row">
-              <span>Supabase DB</span>
-              <strong>{loading ? '...' : health?.supabase ?? 'unknown'}</strong>
-            </div>
-            {health?.error && <p className="error-text">{health.error}</p>}
-            <button type="button" className="btn" onClick={() => void checkHealth()}>
-              Recheck /health
-            </button>
-          </div>
-        </section>
+          </section>
+        )}
       </main>
 
       <footer className="footer">

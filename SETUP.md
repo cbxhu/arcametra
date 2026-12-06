@@ -26,6 +26,7 @@ Follow these steps in order from any web browser. Every service below uses a **f
    - **Port**: `465`
    - **Username**: your Gmail address
    - **Password**: the 16-character Gmail App Password
+3. In Supabase Dashboard → **Authentication → Email Templates → Magic Link**, make sure the email body includes `{{ .Token }}` (e.g., `Your Arcametra sign-in code is: {{ .Token }}`) so users receive a 6-digit numeric code they can type into the login form.
 
 ### 2b. Google Sign-In
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).

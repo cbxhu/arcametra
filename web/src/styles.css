@@ -6,6 +6,7 @@
   --text: #e6edf7;
   --muted: #98a4b8;
   --accent: #38bdf8;
+  --success: #34d399;
   --danger: #f87171;
 }
 
@@ -25,7 +26,7 @@ body {
   display: flex;
   flex-direction: column;
   padding: 1rem;
-  max-width: 960px;
+  max-width: 640px;
   margin: 0 auto;
 }
 
@@ -67,14 +68,64 @@ body {
 }
 
 .card h1 {
-  margin: 0 0 0.5rem;
-  font-size: 1.4rem;
+  margin: 0 0 0.4rem;
+  font-size: 1.35rem;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 1rem;
 }
 
 .subtitle {
   margin: 0 0 1.25rem;
   color: var(--muted);
   line-height: 1.5;
+  font-size: 0.94rem;
+}
+
+.muted-sm {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.row-between {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0b0f17;
+  color: var(--text);
+  font-size: 0.95rem;
 }
 
 .status-box {
@@ -94,10 +145,21 @@ body {
   font-size: 0.92rem;
 }
 
-.error-text {
-  margin: 0;
-  color: var(--danger);
-  font-size: 0.85rem;
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
 }
 
 .btn {
@@ -105,10 +167,51 @@ body {
   background: var(--accent);
   color: #06101a;
   border: none;
-  border-radius: 6px;
-  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  padding: 0.6rem 1rem;
   font-weight: 600;
+  font-size: 0.92rem;
   cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.full-width {
+  width: 100%;
+  text-align: center;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0.25rem 0;
+  color: var(--accent);
+  font-size: 0.85rem;
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.success-text {
+  margin: 0.25rem 0 0;
+  color: var(--success);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.error-text {
+  margin: 0.25rem 0 0;
+  color: var(--danger);
+  font-size: 0.88rem;
+  line-height: 1.45;
 }
 
 .footer {
