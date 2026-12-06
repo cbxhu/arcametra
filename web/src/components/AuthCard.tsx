@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
+type AuthMode = 'signin' | 'signup';
+
 export function AuthCard() {
+  const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
@@ -22,6 +25,15 @@ export function AuthCard() {
   }
 
   const client = supabase;
+  const isSignUp = mode === 'signup';
+
+  const switchMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setOtpSent(false);
+    setOtpCode('');
+    setMessage(null);
+    setError(null);
+  };
 
   const handleGoogleSignIn = async () => {
     setError(null);
@@ -39,17 +51,13 @@ export function AuthCard() {
     }
   };
 
-  const handleSendOtp = async (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed) return;
-
+  const sendOtpCode = async (targetEmail: string) => {
     setBusy(true);
     setError(null);
     setMessage(null);
 
     const { error: otpError } = await client.auth.signInWithOtp({
-      email: trimmed,
+      email: targetEmail,
       options: {
         shouldCreateUser: true,
       },
@@ -62,7 +70,18 @@ export function AuthCard() {
     }
 
     setOtpSent(true);
-    setMessage(`We sent a 6-digit verification code to ${trimmed}.`);
+    setMessage(
+      isSignUp
+        ? `We sent a 6-digit account verification code to ${targetEmail}.`
+        : `We sent a 6-digit sign-in code to ${targetEmail}.`,
+    );
+  };
+
+  const handleSendOtp = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = email.trim();
+    if (!trimmed) return;
+    await sendOtpCode(trimmed);
   };
 
   const handleVerifyOtp = async (e: FormEvent) => {
@@ -89,10 +108,34 @@ export function AuthCard() {
 
   return (
     <section className="card">
-      <h1>Sign in to Arcametra</h1>
+      <div className="auth-tabs" role="tablist" aria-label="Account access">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={!isSignUp}
+          className={`auth-tab ${!isSignUp ? 'auth-tab-active' : ''}`}
+          onClick={() => switchMode('signin')}
+          disabled={busy}
+        >
+          Sign in
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={isSignUp}
+          className={`auth-tab ${isSignUp ? 'auth-tab-active' : ''}`}
+          onClick={() => switchMode('signup')}
+          disabled={busy}
+        >
+          Create account
+        </button>
+      </div>
+
+      <h1>{isSignUp ? 'Create your Arcametra account' : 'Sign in to Arcametra'}</h1>
       <p className="subtitle">
-        New accounts include a <strong>30-day Pro trial</strong> (15 chart analyses/month), then
-        fall back to the Free tier (5 analyses/month).
+        {isSignUp
+          ? 'Enter your email for a 6-digit code or use Google. New accounts start with a 30-day Pro trial (15 analyses/month), then fall back to Free (5/month).'
+          : 'Sign in with Google or an email code. First-time emails also create an account automatically with a 30-day Pro trial.'}
       </p>
 
       <button
@@ -101,7 +144,7 @@ export function AuthCard() {
         onClick={() => void handleGoogleSignIn()}
         disabled={busy}
       >
-        Continue with Google
+        {isSignUp ? 'Sign up with Google' : 'Continue with Google'}
       </button>
 
       <div className="divider">
@@ -123,7 +166,11 @@ export function AuthCard() {
             />
           </label>
           <button type="submit" className="btn full-width" disabled={busy}>
-            {busy ? 'Sending code...' : 'Send sign-in code'}
+            {busy
+              ? 'Sending code...'
+              : isSignUp
+                ? 'Send verification code'
+                : 'Send sign-in code'}
           </button>
         </form>
       ) : (
@@ -142,21 +189,38 @@ export function AuthCard() {
             />
           </label>
           <button type="submit" className="btn full-width" disabled={busy}>
-            {busy ? 'Verifying...' : 'Verify & Sign In'}
+            {busy
+              ? 'Verifying...'
+              : isSignUp
+                ? 'Verify & Create Account'
+                : 'Verify & Sign In'}
           </button>
-          <button
-            type="button"
-            className="link-btn"
-            disabled={busy}
-            onClick={() => {
-              setOtpSent(false);
-              setOtpCode('');
-              setMessage(null);
-              setError(null);
-            }}
-          >
-            Use a different email
-          </button>
+          <div className="row-between">
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => {
+                setOtpSent(false);
+                setOtpCode('');
+                setMessage(null);
+                setError(null);
+              }}
+            >
+              Use a different email
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => {
+                const trimmed = email.trim();
+                if (trimmed) void sendOtpCode(trimmed);
+              }}
+            >
+              Resend code
+            </button>
+          </div>
         </form>
       )}
 
