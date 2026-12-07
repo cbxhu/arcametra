@@ -472,6 +472,34 @@ body {
   }
 }
 
+/* Screenshot file box (constrained, no overflowing image preview) */
+.file-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: rgba(18, 24, 38, 0.4);
+  text-align: center;
+  max-width: 100%;
+}
+
+.file-name {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.file-size {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 /* Admin dashboard styles */
 .admin-card {
   max-width: 100%;
@@ -747,4 +775,15 @@ body {
 
 .news-link:hover {
   text-decoration: underline;
+}
+
+/* Upcoming economic calendar event highlighting */
+.news-upcoming {
+  border-left: 3px solid var(--accent);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.news-time-upcoming {
+  color: var(--accent);
+  font-weight: 600;
 }

@@ -161,10 +161,12 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           >
             {file ? 'Change image' : 'Choose screenshot'}
           </button>
-          {previewUrl && (
-            <div className="image-preview">
-              <img src={previewUrl} alt="Uploaded chart" />
-              <p className="muted-sm">{file?.name} · {((file?.size ?? 0) / 1024 / 1024).toFixed(2)} MB</p>
+          {file && (
+            <div className="file-box">
+              <span className="file-name">{file.name}</span>
+              <span className="file-size">
+                {((file.size ?? 0) / 1024 / 1024).toFixed(2)} MB
+              </span>
             </div>
           )}
           {error && <p className="error-text">{error}</p>}

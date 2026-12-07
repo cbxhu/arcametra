@@ -189,7 +189,16 @@ If a value cannot be determined, use null.`,
     );
 
     if (!response.ok) {
-      throw new Error(`Gemini vision API error: ${response.status}`);
+      let detail = '';
+      try {
+        const body = await response.text();
+        detail = body.slice(0, 500);
+      } catch {
+        // ignore
+      }
+      throw new Error(
+        `Gemini vision API error (${response.status}): ${detail || response.statusText}`,
+      );
     }
 
     const payload = await response.json() as {

@@ -80,5 +80,7 @@ export const env = {
 
   // Secondary chart explanation provider. Keep these values on Render only.
   geminiApiKey: normalizeSecret(process.env.GEMINI_API_KEY, 'GEMINI_API_KEY'),
-  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash-lite',
+  // gemini-1.5-flash supports vision (image input) on the free tier.
+  // gemini-2.0-flash-lite is text-only and WILL 404 when sent an image.
+  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-1.5-flash',
 } as const;

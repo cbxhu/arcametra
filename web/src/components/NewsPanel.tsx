@@ -19,6 +19,12 @@ const IMPORTANCE_LABELS: Record<number, string> = {
   3: 'High',
 };
 
+const IMPORTANCE_COLORS: Record<number, string> = {
+  1: '#94a3b8',
+  2: '#f59e0b',
+  3: '#ef4444',
+};
+
 interface NewsPanelProps {
   accessToken: string;
 }
@@ -26,15 +32,41 @@ interface NewsPanelProps {
 function formatRelative(iso: string): string {
   const date = new Date(iso);
   const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
+  const diffMs = date.getTime() - now.getTime();
   const diffMins = Math.floor(diffMs / 60000);
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
 
-  if (diffMins < 1) return 'Just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  return `${diffDays}d ago`;
+  // Future dates (upcoming events)
+  if (diffMs > 0) {
+    if (diffMins < 60) return `in ${diffMins} min`;
+    if (diffHours < 24) return `in ${diffHours} h`;
+    return `in ${diffDays} d`;
+  }
+
+  // Past dates
+  const pastMs = -diffMs;
+  const pastMins = Math.floor(pastMs / 60000);
+  const pastHours = Math.floor(pastMs / 3600000);
+  const pastDays = Math.floor(pastMs / 86400000);
+
+  if (pastMins < 1) return 'Just now';
+  if (pastMins < 60) return `${pastMins}m ago`;
+  if (pastHours < 24) return `${pastHours}h ago`;
+  return `${pastDays}d ago`;
+}
+
+function formatEventTime(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
 }
 
 export function NewsPanel({ accessToken }: NewsPanelProps) {
@@ -140,35 +172,50 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
       )}
 
       <div className="news-list">
-        {filteredItems.map((item) => (
-          <article key={item.id} className="news-item">
-            <div className="news-header">
-              <span
-                className={`news-learn ${item.lean}`}
-                style={{ color: LEARN_COLORS[item.lean] }}
-              >
-                {LEARN_LABELS[item.lean]}
-              </span>
-              <span className="news-importance">
-                {IMPORTANCE_LABELS[item.importance]}
-              </span>
-              <span className="news-time">{formatRelative(item.published_at)}</span>
-            </div>
-            <h3 className="news-title">{item.title}</h3>
-            {item.summary && <p className="news-summary">{item.summary}</p>}
-            <div className="news-meta">
-              <span className="news-source">{item.source}</span>
-              <span className="news-markets">
-                {item.markets.map((m) => (
-                  <span key={m} className="news-market-tag">{m}</span>
-                ))}
-              </span>
-            </div>
-            <a href={item.url} target="_blank" rel="noopener noreferrer" className="news-link">
-              Read more →
-            </a>
-          </article>
-        ))}
+        {filteredItems.map((item) => {
+          const hasEventTime = Boolean(item.event_time);
+          const displayTime = hasEventTime
+            ? formatEventTime(item.event_time)
+            : formatRelative(item.published_at);
+          const isUpcoming = hasEventTime && new Date(item.event_time!) > new Date();
+          return (
+            <article key={item.id} className={`news-item ${isUpcoming ? 'news-upcoming' : ''}`}>
+              <div className="news-header">
+                <span
+                  className={`news-learn ${item.lean}`}
+                  style={{ color: LEARN_COLORS[item.lean] }}
+                >
+                  {LEARN_LABELS[item.lean]}
+                </span>
+                <span
+                  className="news-importance"
+                  style={{
+                    color: IMPORTANCE_COLORS[item.importance],
+                    borderColor: IMPORTANCE_COLORS[item.importance] + '80',
+                  }}
+                >
+                  {IMPORTANCE_LABELS[item.importance]}
+                </span>
+                <span className={`news-time ${isUpcoming ? 'news-time-upcoming' : ''}`}>
+                  {displayTime}
+                </span>
+              </div>
+              <h3 className="news-title">{item.title}</h3>
+              {item.summary && <p className="news-summary">{item.summary}</p>}
+              <div className="news-meta">
+                <span className="news-source">{item.source}</span>
+                <span className="news-markets">
+                  {item.markets.map((m) => (
+                    <span key={m} className="news-market-tag">{m}</span>
+                  ))}
+                </span>
+              </div>
+              <a href={item.url} target="_blank" rel="noopener noreferrer" className="news-link">
+                Read more →
+              </a>
+            </article>
+          );
+        })}
       </div>
 
       <p className="muted-sm">
