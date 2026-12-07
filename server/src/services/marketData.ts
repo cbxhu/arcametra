@@ -502,6 +502,11 @@ export async function bootstrapCandles(
     delayed: result.delayed,
   }));
 
+  // Crypto candles are never stored in Supabase — only gold (XAUUSD) is persisted.
+  if (symbol !== 'XAUUSD') {
+    return rows;
+  }
+
   await upsertCandles(supabase, rows);
   return rows;
 }
@@ -526,7 +531,10 @@ export async function tickFetchAndStore(
     }
 
     let candles = result.candles;
-    if (candles.length === 0) {
+
+    // Crypto candles are never stored in Supabase and never read back from it.
+    // Gold falls back to stored candles when the provider is unavailable.
+    if (candles.length === 0 && symbol === 'XAUUSD') {
       const { data, error } = await supabase
         .from('candles')
         .select('ts, open, high, low, close, volume')
@@ -560,28 +568,29 @@ export async function tickFetchAndStore(
 
     const storedDelayed = result.delayed || result.candles.length === 0;
 
-    // Store only 15m candles. Higher timeframes (1h, 4h, 1d) are aggregated
-    // from 15m data in code when served via /api/candles or /api/analyze,
-    // avoiding redundant storage and reducing Supabase writes per tick.
-    const candles15m: CandleRow[] = candles.map((c) => ({
-      symbol,
-      timeframe: '15m',
-      ts: c.ts.toISOString(),
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close,
-      volume: c.volume,
-      delayed: storedDelayed,
-    }));
+    // Store only gold 15m candles in Supabase. Crypto candles live only in
+    // the server memory cache (see /api/candles crypto path).
+    if (symbol === 'XAUUSD') {
+      const candles15m: CandleRow[] = candles.map((c) => ({
+        symbol,
+        timeframe: '15m',
+        ts: c.ts.toISOString(),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+        delayed: storedDelayed,
+      }));
 
-    try {
-      totalStored += await upsertCandles(supabase, candles15m);
-    } catch (err) {
-      errors.push(`${symbol} 15m: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      try {
+        totalStored += await upsertCandles(supabase, candles15m);
+      } catch (err) {
+        errors.push(`${symbol} 15m: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      }
     }
 
-    // Run ICT/SMC engine on 15m series only.
+    // Run ICT/SMC engine on 15m series for all symbols.
     try {
       const output = analyzeIctSmc(symbol, '15m', candles);
       signalsCreated += await saveSignalsFromEngine(supabase, output);
