@@ -170,6 +170,40 @@ test('aggregateCandles returns empty array for empty input', () => {
   assert.equal(result.length, 0);
 });
 
+test('aggregateCandles skips zero-range/invalid candles instead of emitting flat lines', () => {
+  const baseTime = new Date('2024-01-01T00:00:00Z');
+  const valid = createRawCandle(new Date(baseTime.getTime() + 0 * 15 * 60000), 100, 105, 99, 102, 10);
+  // Zero-range / stale print: open === high === low === close. Must be skipped.
+  const flat = createRawCandle(new Date(baseTime.getTime() + 1 * 15 * 60000), 0, 0, 0, 0, 0);
+  const valid2 = createRawCandle(new Date(baseTime.getTime() + 2 * 15 * 60000), 102, 108, 101, 106, 15);
+
+  const result = aggregateCandles([valid, flat, valid2], '1h');
+
+  // Invalid candle must not create its own bucket or corrupt the real bucket.
+  assert.equal(result.length, 1);
+  assert.equal(result[0].open, 100);
+  assert.equal(result[0].low, 99);
+  assert.equal(result[0].close, 106);
+});
+
+test('aggregateCandles skips gaps and does not forward-fill missing buckets', () => {
+  const baseTime = new Date('2024-01-01T00:00:00Z');
+  // One candle at 00:00 and one at 01:00 with a 45-minute gap between them.
+  const candles15m: RawCandle[] = [
+    createRawCandle(new Date(baseTime.getTime() + 0 * 15 * 60000), 100, 105, 99, 102, 10),
+    createRawCandle(new Date(baseTime.getTime() + 4 * 15 * 60000), 102, 108, 101, 106, 15),
+  ];
+
+  const result = aggregateCandles(candles15m, '1h');
+
+  assert.equal(result.length, 2);
+  // Each bucket keeps its own open; no carried-over / filled values.
+  assert.equal(result[0].open, 100);
+  assert.equal(result[0].close, 102);
+  assert.equal(result[1].open, 102);
+  assert.equal(result[1].close, 106);
+});
+
 test('aggregateCandles returns same array for 15m timeframe', () => {
   const baseTime = new Date('2024-01-01T00:00:00Z');
   const candles15m: RawCandle[] = [

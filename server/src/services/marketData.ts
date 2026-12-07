@@ -31,18 +31,41 @@ export interface FetchResult {
 }
 
 /**
+ * Returns true when a raw candle has sane OHLC values.
+ * Invalid candles (stale / null provider data, zero-range prints) are skipped
+ * so gaps stay empty instead of being drawn as flat zero-range candles.
+ */
+export function isValidCandle(c: RawCandle): boolean {
+  const { open, high, low, close } = c;
+  return (
+    Number.isFinite(open) &&
+    Number.isFinite(high) &&
+    Number.isFinite(low) &&
+    Number.isFinite(close) &&
+    high >= low &&
+    open >= low &&
+    open <= high &&
+    close >= low &&
+    close <= high &&
+    !(open === high && high === low && low === close)
+  );
+}
+
+/**
  * Converts Binance klines to RawCandle format.
  * Binance klines: [openTime, open, high, low, close, volume, closeTime, ...]
  */
 export function parseBinanceKlines(klines: unknown[][]): RawCandle[] {
-  return klines.map((k) => ({
-    ts: new Date(Number(k[0])),
-    open: Number(k[1]),
-    high: Number(k[2]),
-    low: Number(k[3]),
-    close: Number(k[4]),
-    volume: Number(k[5]),
-  }));
+  return klines
+    .map((k) => ({
+      ts: new Date(Number(k[0])),
+      open: Number(k[1]),
+      high: Number(k[2]),
+      low: Number(k[3]),
+      close: Number(k[4]),
+      volume: Number(k[5]),
+    }))
+    .filter(isValidCandle);
 }
 
 /**
@@ -64,6 +87,7 @@ export function parseTwelveDataResponse(data: unknown): RawCandle[] {
         volume: Number(row.volume ?? 0),
       };
     })
+    .filter(isValidCandle)
     .sort((a, b) => a.ts.getTime() - b.ts.getTime());
 }
 
@@ -80,7 +104,7 @@ export function parseCoinbaseCandles(rows: unknown[][]): RawCandle[] {
       close: Number(c[4]),
       volume: Number(c[5] ?? 0),
     }))
-    .filter((c) => Number.isFinite(c.ts.getTime()) && Number.isFinite(c.close))
+    .filter(isValidCandle)
     .sort((a, b) => a.ts.getTime() - b.ts.getTime());
 }
 
@@ -102,6 +126,8 @@ export async function fetchBinance15m(
   symbol: string,
   limit = 300
 ): Promise<FetchResult> {
+  // Binance REST klines endpoint caps at 1000 candles per request.
+  limit = Math.min(limit, 1000);
   const binanceHosts = ['https://api.binance.com', 'https://api.binance.us'];
   let delayed = false;
   let error: string | undefined;
@@ -183,6 +209,8 @@ export async function fetchTwelveData15m(
   symbol: string,
   limit = 300
 ): Promise<FetchResult> {
+  // Twelve Data time_series allows up to 5000 outputsize on the free tier.
+  limit = Math.min(limit, 5000);
   if (!env.twelveDataApiKey) {
     return {
       candles: [],
@@ -280,8 +308,6 @@ export function aggregateCandles(
   candles15m: RawCandle[],
   targetTimeframe: SupportedTimeframe
 ): RawCandle[] {
-  if (candles15m.length === 0) return [];
-
   const minutesPerCandle: Record<SupportedTimeframe, number> = {
     '15m': 15,
     '1h': 60,
@@ -289,7 +315,11 @@ export function aggregateCandles(
     '1d': 1440,
   };
 
-  const sorted = [...candles15m].sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  const sorted = [...candles15m]
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime())
+    .filter(isValidCandle);
+  if (sorted.length === 0) return [];
+
   if (targetTimeframe === '15m') return sorted;
 
   const bucketMs = minutesPerCandle[targetTimeframe] * 60 * 1000;
@@ -310,6 +340,14 @@ export function aggregateCandles(
     close: slice[slice.length - 1].close,
     volume: slice.reduce((sum, c) => sum + c.volume, 0),
   }));
+}
+
+/**
+ * How many 15m candles to fetch so higher timeframes have enough history.
+ * Capped by each provider (Binance 1000, Twelve Data 5000) inside the fetchers.
+ */
+function backfillLimitForTimeframe(tf: SupportedTimeframe): number {
+  return { '15m': 500, '1h': 1000, '4h': 2500, '1d': 5000 }[tf];
 }
 
 /**
@@ -411,12 +449,14 @@ export async function bootstrapCandles(
   timeframe: SupportedTimeframe,
   limit = 300,
 ): Promise<CandleRow[]> {
-  const result = await fetch15mCandles(symbol, Math.min(Math.max(limit * 4, 300), 500));
+  const result = await fetch15mCandles(symbol, backfillLimitForTimeframe(timeframe));
   if (result.candles.length === 0) {
     throw new Error(result.error ?? `No ${symbol} candles are available from the market provider`);
   }
 
-  const source = result.candles.slice(-500);
+  // Use all fetched candles as the aggregation source so higher timeframes
+  // get enough history (weekends/gaps stay empty, they are not forward-filled).
+  const source = result.candles;
   const candles = timeframe === '15m' ? source : aggregateCandles(source, timeframe);
   const rows = candles.slice(-limit).map((c) => ({
     symbol,
@@ -446,8 +486,9 @@ export async function tickFetchAndStore(
   const errors: string[] = [];
 
   for (const symbol of symbols) {
-    // Fetch 15m candles (enough to build higher timeframes + buffer)
-    const result = await fetch15mCandles(symbol, 500);
+    // Fetch enough 15m candles to build the highest timeframe (1d). Provider
+    // caps apply inside the fetchers (Binance 1000, Twelve Data 5000).
+    const result = await fetch15mCandles(symbol, backfillLimitForTimeframe('1d'));
 
     if (result.error) {
       errors.push(`${symbol}: ${result.error}`);
