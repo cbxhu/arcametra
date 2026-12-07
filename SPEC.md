@@ -144,7 +144,8 @@ Pure functions: candles in, JSON out. Must be unit tested.
 - No private keys on the server, ever. Only public receiving addresses.
 - Flow: user picks plan and network (BEP20, TRC20, ERC20). The server creates an invoice with a UNIQUE amount, for example 10.0137 USDT, valid for 30 minutes. The UI shows address, network and exact amount.
 - Watcher (cron-driven or webhook): look for incoming USDT transfers to the wallet.
-  - BEP20 and ERC20: Etherscan API V2 token-transfer endpoints (chain id 56 for BNB Chain, 1 for Ethereum).
+  - ERC20: Etherscan API V2 token-transfer endpoint (chain id 1 for Ethereum).
+  - BEP20: BNB Smart Chain public JSON-RPC (`eth_getLogs` on `Transfer` events, $0 free tier without paid Etherscan BSC plan).
   - TRC20: TronGrid TRC20 transfers.
 - Match when ALL are true: correct token contract, destination = our wallet, amount equals a pending invoice exactly, transfer time inside the invoice window, enough confirmations. Then set the invoice to paid, activate the plan for 30 days, and save tx_hash (unique, so one transaction never pays twice).
 - Token contracts (USDT, verify against official sources before use): BEP20 0x55d398326f99059fF775485246999027B3197955 (18 decimals); ERC20 0xdAC17F958D2ee523a2206206994597C13D831ec7 (6 decimals); TRC20 TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t (6 decimals).

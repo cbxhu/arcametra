@@ -80,7 +80,8 @@ Add these to **Render → Environment Variables** as we reach each build step:
    - Add a job every **15 minutes** calling `GET https://<your-render-url>/tick` with header `x-cron-secret: <CRON_SECRET>`.
    - (In Step 6) Add a job every **5–15 minutes** calling `GET https://<your-render-url>/api/cron/payments` with header `x-cron-secret: <CRON_SECRET>`.
 3. **Crypto Payments (Step 6 — Non-custodial USDT)**
-   - **Etherscan API V2**: Register at [etherscan.io](https://etherscan.io/apis) (free tier covers Ethereum chain `1` and BNB Chain `56`) → `ETHERSCAN_API_KEY`.
+   - **Etherscan API V2**: Register at [etherscan.io](https://etherscan.io/apis) (free tier covers Ethereum chain `1` / ERC20) → `ETHERSCAN_API_KEY`.
+   - **BEP20 (BNB Smart Chain)**: Uses free public BNB Chain JSON-RPC automatically (no paid Etherscan chain add-on or extra key needed).
    - **TronGrid**: Register at [trongrid.io](https://www.trongrid.io) (free tier) → `TRONGRID_API_KEY`.
    - **Receiving Wallets**: Set your own public receiving addresses (never put private keys on the server):
      - `WALLET_BEP20` (BSC USDT address)

@@ -5,6 +5,7 @@ import {
   evaluateTransferAgainstInvoices,
   generateUniqueAmountUsdt,
   NETWORK_CONFIGS,
+  parseBscRpcLogs,
   parseDecimalToAttounits,
   parseEtherscanTokenTransfers,
   parseTronGridTransfers,
@@ -150,6 +151,61 @@ test('parseTronGridTransfers validates Transfer type, TRC20 contract, and recipi
   assert.equal(parsed[0].txHash, 'tron-valid');
   assert.equal(parsed[0].amountDisplay, '50.2418');
   assert.equal(parsed[0].confirmations, NETWORK_CONFIGS.trc20.minConfirmations);
+});
+
+test('parseBscRpcLogs decodes 18-decimal BEP20 USDT logs and filters invalid/removed entries', () => {
+  const transferTopic = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+  const fromTopic = '0x0000000000000000000000002222222222222222222222222222222222222222';
+  const toTopic = '0x0000000000000000000000001111111111111111111111111111111111111111';
+  const otherTopic = '0x0000000000000000000000009999999999999999999999999999999999999999';
+  const valueHex = `0x${parseDecimalToAttounits('10.0137').toString(16)}`;
+  const blockMap = new Map<number, number>([[1000, 1796587800000]]);
+
+  const parsed = parseBscRpcLogs(
+    [
+      {
+        address: NETWORK_CONFIGS.bep20.contractAddress.toLowerCase(),
+        topics: [transferTopic, fromTopic, toTopic],
+        data: valueHex,
+        blockNumber: '0x3e8', // 1000
+        transactionHash: '0xbsc-valid',
+        removed: false,
+      },
+      {
+        address: NETWORK_CONFIGS.bep20.contractAddress,
+        topics: [transferTopic, fromTopic, toTopic],
+        data: valueHex,
+        blockNumber: '0x3e8',
+        transactionHash: '0xbsc-removed',
+        removed: true,
+      },
+      {
+        address: NETWORK_CONFIGS.bep20.contractAddress,
+        topics: [transferTopic, fromTopic, otherTopic],
+        data: valueHex,
+        blockNumber: '0x3e8',
+        transactionHash: '0xbsc-other-recipient',
+        removed: false,
+      },
+      {
+        address: '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef',
+        topics: [transferTopic, fromTopic, toTopic],
+        data: valueHex,
+        blockNumber: '0x3e8',
+        transactionHash: '0xbsc-wrong-token',
+        removed: false,
+      },
+    ],
+    WALLET_EVM,
+    1025,
+    blockMap,
+  );
+
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].txHash, '0xbsc-valid');
+  assert.equal(parsed[0].amountDisplay, '10.0137');
+  assert.equal(parsed[0].confirmations, 25);
+  assert.equal(parsed[0].timestampMs, 1796587800000);
 });
 
 test('evaluateTransferAgainstInvoices enforces exact amount, window, confirmations, and review rules', () => {

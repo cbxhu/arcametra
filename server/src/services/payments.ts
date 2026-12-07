@@ -24,6 +24,11 @@ export interface NetworkConfig {
   caseSensitiveAddress: boolean;
 }
 
+export const BSC_PUBLIC_RPC_URL = 'https://bsc-rpc.publicnode.com';
+const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const BSC_BLOCK_CHUNK = 8000;
+const BSC_CHUNK_COUNT = 2; // 16,000 blocks (~2h at ~0.45s/block)
+
 export const NETWORK_CONFIGS: Record<PaymentNetwork, NetworkConfig> = {
   bep20: {
     network: 'bep20',
@@ -31,7 +36,7 @@ export const NETWORK_CONFIGS: Record<PaymentNetwork, NetworkConfig> = {
     contractAddress: '0x55d398326f99059fF775485246999027B3197955',
     decimals: 18,
     chainId: '56',
-    minConfirmations: 15,
+    minConfirmations: 20,
     caseSensitiveAddress: false,
   },
   erc20: {
@@ -396,6 +401,177 @@ export async function fetchTronGridTransfers(
   return parseTronGridTransfers(payload, wallet);
 }
 
+export interface EvmRpcLog {
+  address?: string;
+  topics?: string[];
+  data?: string;
+  blockNumber?: string;
+  transactionHash?: string;
+  removed?: boolean;
+}
+
+function padEvmAddressTopic(address: string): string {
+  const clean = address.trim().toLowerCase().replace(/^0x/, '');
+  if (!/^[0-9a-f]{40}$/.test(clean)) {
+    throw new Error(`Invalid BEP20 wallet address: ${address}`);
+  }
+  return `0x${clean.padStart(64, '0')}`;
+}
+
+/**
+ * Parses BEP20 USDT Transfer event logs returned by BSC JSON-RPC `eth_getLogs`.
+ */
+export function parseBscRpcLogs(
+  logs: EvmRpcLog[],
+  expectedWallet: string,
+  latestBlock: number,
+  blockTimestampsMs: Map<number, number>,
+): OnChainTransfer[] {
+  const cfg = NETWORK_CONFIGS.bep20;
+  const transfers: OnChainTransfer[] = [];
+
+  for (const log of logs) {
+    if (log.removed) continue;
+    const contractAddress = String(log.address ?? '');
+    if (!addressesEqual(contractAddress, cfg.contractAddress, false)) continue;
+
+    const topics = Array.isArray(log.topics) ? log.topics : [];
+    if (topics.length < 3 || topics[0]?.toLowerCase() !== ERC20_TRANSFER_TOPIC) continue;
+
+    const from = `0x${String(topics[1]).slice(-40)}`;
+    const to = `0x${String(topics[2]).slice(-40)}`;
+    if (!addressesEqual(to, expectedWallet, false)) continue;
+
+    const dataHex = String(log.data ?? '0x0');
+    let amount18: bigint;
+    try {
+      amount18 = scaleBaseUnitsTo18(BigInt(dataHex).toString(), cfg.decimals);
+    } catch {
+      continue;
+    }
+    if (amount18 < MIN_TRANSFER_ATTOUNITS) continue;
+
+    const txHash = String(log.transactionHash ?? '').trim();
+    const blockNum = log.blockNumber ? Number.parseInt(log.blockNumber, 16) : Number.NaN;
+    const timestampMs = Number.isFinite(blockNum) ? blockTimestampsMs.get(blockNum) : undefined;
+    if (!txHash || !Number.isFinite(blockNum) || timestampMs === undefined) continue;
+
+    transfers.push({
+      network: 'bep20',
+      txHash,
+      from,
+      to,
+      contractAddress,
+      amount18,
+      amountDisplay: formatAttounitsToDecimal(amount18, 6),
+      timestampMs,
+      confirmations: Math.max(0, latestBlock - blockNum),
+    });
+  }
+
+  return transfers;
+}
+
+async function bscRpcCall<T>(rpcUrl: string, method: string, params: unknown[]): Promise<T> {
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'User-Agent': 'Arcametra/1.0',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      });
+
+      if (res.status === 429) {
+        lastError = new Error('HTTP 429 rate limited');
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          continue;
+        }
+        throw lastError;
+      }
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      }
+
+      const body = (await res.json()) as { result?: T; error?: { message?: string; code?: number } };
+      if (body.error) {
+        throw new Error(body.error.message ?? `RPC error ${body.error.code ?? ''}`.trim());
+      }
+      if (body.result === undefined) {
+        throw new Error(`Missing RPC result for ${method}`);
+      }
+      return body.result;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error('BSC RPC error');
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  }
+  throw lastError ?? new Error('BSC RPC call failed');
+}
+
+export async function fetchBscRpcTransfers(
+  wallet: string,
+  rpcUrl: string = BSC_PUBLIC_RPC_URL,
+): Promise<OnChainTransfer[]> {
+  const cfg = NETWORK_CONFIGS.bep20;
+  const toTopic = padEvmAddressTopic(wallet);
+  const latestHex = await bscRpcCall<string>(rpcUrl, 'eth_blockNumber', []);
+  const latestBlock = Number.parseInt(latestHex, 16);
+  if (!Number.isFinite(latestBlock) || latestBlock <= 0) {
+    throw new Error('Invalid BSC block number');
+  }
+
+  const allLogs: EvmRpcLog[] = [];
+  for (let i = 0; i < BSC_CHUNK_COUNT; i += 1) {
+    const toBlock = Math.max(0, latestBlock - i * BSC_BLOCK_CHUNK);
+    const fromBlock = Math.max(0, toBlock - (BSC_BLOCK_CHUNK - 1));
+    const logs = await bscRpcCall<EvmRpcLog[]>(rpcUrl, 'eth_getLogs', [
+      {
+        address: cfg.contractAddress,
+        fromBlock: `0x${fromBlock.toString(16)}`,
+        toBlock: `0x${toBlock.toString(16)}`,
+        topics: [ERC20_TRANSFER_TOPIC, null, toTopic],
+      },
+    ]);
+    if (Array.isArray(logs)) {
+      allLogs.push(...logs);
+    }
+  }
+
+  if (allLogs.length === 0) {
+    return [];
+  }
+
+  const blockNums = Array.from(
+    new Set(
+      allLogs
+        .map((l) => (l.blockNumber ? Number.parseInt(l.blockNumber, 16) : Number.NaN))
+        .filter((n) => Number.isFinite(n)),
+    ),
+  );
+
+  const blockTimestampsMs = new Map<number, number>();
+  for (const blockNum of blockNums) {
+    const block = await bscRpcCall<{ timestamp?: string }>(rpcUrl, 'eth_getBlockByNumber', [
+      `0x${blockNum.toString(16)}`,
+      false,
+    ]);
+    const tsSec = block?.timestamp ? Number.parseInt(block.timestamp, 16) : Number.NaN;
+    if (Number.isFinite(tsSec)) {
+      blockTimestampsMs.set(blockNum, tsSec * 1000);
+    }
+  }
+
+  return parseBscRpcLogs(allLogs, wallet, latestBlock, blockTimestampsMs);
+}
+
 const INVOICE_COLUMNS =
   'id, user_id, plan, network, amount_usdt, wallet, status, expires_at, tx_hash, created_at';
 
@@ -669,6 +845,9 @@ export async function runPaymentWatcher(
     network: PaymentNetwork,
     wallet: string,
   ): Promise<OnChainTransfer[]> => {
+    if (network === 'bep20') {
+      return fetchBscRpcTransfers(wallet);
+    }
     if (network === 'trc20') {
       return fetchTronGridTransfers(wallet, env.trongridApiKey);
     }
