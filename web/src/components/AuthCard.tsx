@@ -268,7 +268,15 @@ export function AuthCard() {
         void client.auth.verifyOtp({ token_hash: tokenHash, type: type as any }).then(() => {
           // Clean URL params without reload
           window.history.replaceState({}, document.title, window.location.pathname);
-          navigate('/analysis', { replace: true });
+          if (type === 'recovery') {
+            // Recovery token verified → show reset-password form so user can set a new password
+            setMode('reset-password');
+            setMessage(
+              'Recovery link verified. Please enter and confirm your new password below.',
+            );
+          } else {
+            navigate('/analysis', { replace: true });
+          }
         });
       } else if (type === 'recovery') {
         // No token_hash → show reset password form
