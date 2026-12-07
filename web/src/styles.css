@@ -345,6 +345,7 @@ body {
   width: 100%;
   overflow: hidden;
   border-radius: 8px;
+  min-height: 380px;
 }
 
 /* Fullscreen mode for the chart */
@@ -360,34 +361,48 @@ body {
   padding: 0.5rem;
   box-sizing: border-box;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.status-box.fullscreen .chart-header,
+.status-box.fullscreen .chart-toolbar,
+.status-box.fullscreen .setup-list,
+.status-box.fullscreen .local-explanation {
+  flex-shrink: 0;
 }
 
 .status-box.fullscreen .chart-canvas-wrap {
-  height: 55vh;
-  min-height: 300px;
+  height: 70vh;
+  min-height: 450px;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .status-box.fullscreen .chart-canvas-wrap canvas {
   width: 100%;
   height: auto;
+  max-height: 70vh;
 }
 
 .status-box.fullscreen .local-explanation {
-  margin-top: 0.5rem;
+  margin-top: 0.75rem;
 }
 
 .status-box.fullscreen .local-explanation .btn {
-  padding: 0.5rem 0.9rem;
-  font-size: 0.95rem;
+  padding: 0.6rem 1rem;
+  font-size: 1rem;
 }
 
 .status-box.fullscreen .setup-card {
-  font-size: 0.9rem;
-  padding: 0.6rem 0.8rem;
+  font-size: 0.95rem;
+  padding: 0.7rem 0.9rem;
 }
 
 .status-box.fullscreen .muted-sm {
-  font-size: 0.9rem;
+  font-size: 0.95rem;
 }
 
 @media (max-width: 480px) {

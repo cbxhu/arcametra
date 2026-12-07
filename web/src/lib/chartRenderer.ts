@@ -77,9 +77,9 @@ export function computeChartViewport(
   const safeH = Math.max(220, height);
   const isExport = Boolean(options.exportMode);
 
-  const outerPadX = 12;
-  const headerH = isExport ? 44 : 12;
-  const footerH = isExport ? 38 : 26;
+  const outerPadX = 14;
+  const headerH = isExport ? 48 : 14;
+  const footerH = isExport ? 40 : 28;
   const plotLeft = outerPadX;
   const plotTop = headerH;
   const plotRight = safeW - outerPadX;
@@ -276,9 +276,9 @@ export function renderChartCanvas(
     ctx.restore();
   }
 
-  // Horizontal grid + inside-edge price ticks
+  // Horizontal grid + inside-edge price ticks (high contrast)
   ctx.save();
-  ctx.font = '500 10px Inter, system-ui, sans-serif';
+  ctx.font = '600 11px Inter, system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
   const gridSteps = 4;
@@ -286,16 +286,16 @@ export function renderChartCanvas(
     const ratio = i / gridSteps;
     const price = bounds.minPrice + ratio * (bounds.maxPrice - bounds.minPrice);
     const y = priceToY(price, bounds);
-    ctx.strokeStyle = 'rgba(34, 44, 63, 0.7)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(46, 64, 89, 0.9)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(bounds.plotLeft, y);
     ctx.lineTo(bounds.plotRight, y);
     ctx.stroke();
 
-    const labelY = Math.min(Math.max(y, bounds.plotTop + 10), bounds.plotBottom - 10);
-    ctx.fillStyle = 'rgba(152, 164, 184, 0.85)';
-    ctx.fillText(formatPrice(price), bounds.plotRight - 6, labelY);
+    const labelY = Math.min(Math.max(y, bounds.plotTop + 12), bounds.plotBottom - 12);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillText(formatPrice(price), bounds.plotRight - 8, labelY);
   }
   ctx.restore();
 
@@ -333,8 +333,8 @@ export function renderChartCanvas(
 
         const isBull = zone.direction === 'long';
         const isFvg = zone.type === 'fvg';
-        const fillAlpha = zone.mitigated ? 0.06 : isFvg ? 0.16 : 0.2;
-        const strokeAlpha = zone.mitigated ? 0.25 : 0.65;
+        const fillAlpha = zone.mitigated ? 0.12 : isFvg ? 0.22 : 0.28;
+        const strokeAlpha = zone.mitigated ? 0.35 : 0.8;
 
         const rgb = isFvg
           ? isBull
@@ -391,8 +391,8 @@ export function renderChartCanvas(
 
         ctx.save();
         ctx.strokeStyle = style.color;
-        ctx.lineWidth = 1;
-        ctx.globalAlpha = 0.75;
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.85;
         ctx.setLineDash(style.dash);
         ctx.beginPath();
         ctx.moveTo(bounds.plotLeft, y);
@@ -421,8 +421,8 @@ export function renderChartCanvas(
 
         ctx.save();
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.globalAlpha = liq.swept ? 0.5 : 0.85;
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = liq.swept ? 0.6 : 0.95;
         ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(bounds.plotLeft, y);
@@ -442,9 +442,9 @@ export function renderChartCanvas(
       }
     }
 
-    // 4. Candlesticks
+    // 4. Candlesticks (thick, high contrast)
     const candleSlot = bounds.plotWidth / candles.length;
-    const bodyWidth = Math.max(2, Math.min(12, candleSlot * 0.65));
+    const bodyWidth = Math.max(3, Math.min(14, candleSlot * 0.75));
 
     for (let i = 0; i < candles.length; i += 1) {
       const c = candles[i];
@@ -454,12 +454,12 @@ export function renderChartCanvas(
       const yOpen = priceToY(c.open, bounds);
       const yClose = priceToY(c.close, bounds);
       const isBull = c.close >= c.open;
-      const color = isBull ? '#34d399' : '#f87171';
+      const color = isBull ? '#22c55e' : '#ef4444';
 
       ctx.save();
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.lineWidth = Math.max(1, Math.min(1.6, candleSlot * 0.16));
+      ctx.lineWidth = Math.max(1.5, Math.min(2, candleSlot * 0.2));
 
       ctx.beginPath();
       ctx.moveTo(x, yHigh);
@@ -467,7 +467,7 @@ export function renderChartCanvas(
       ctx.stroke();
 
       const bodyTop = Math.min(yOpen, yClose);
-      const bodyHeight = Math.max(1.5, Math.abs(yClose - yOpen));
+      const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
       ctx.fillRect(x - bodyWidth / 2, bodyTop, bodyWidth, bodyHeight);
       ctx.restore();
     }
@@ -490,7 +490,7 @@ export function renderChartCanvas(
 
         ctx.save();
         ctx.strokeStyle = color;
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(Math.max(bounds.plotLeft + 4, x - candleSlot * 3), y);
         ctx.lineTo(x, y);
@@ -501,9 +501,9 @@ export function renderChartCanvas(
           ctx,
           event.type,
           x - 20,
-          y - 22,
+          y - 24,
           bounds,
-          { bg: 'rgba(11, 15, 23, 0.92)', border: color, text: color },
+          { bg: 'rgba(11, 15, 23, 0.95)', border: color, text: color },
           placedBoxes,
         );
       }
@@ -528,7 +528,7 @@ export function renderChartCanvas(
 
           ctx.save();
           ctx.strokeStyle = marker.color;
-          ctx.lineWidth = 1.75;
+          ctx.lineWidth = 2.5;
           ctx.beginPath();
           ctx.moveTo(bounds.plotLeft, y);
           ctx.lineTo(bounds.plotRight, y);
@@ -550,8 +550,8 @@ export function renderChartCanvas(
 
     // Bottom inside-edge timestamps
     ctx.save();
-    ctx.fillStyle = '#98a4b8';
-    ctx.font = '500 10px Inter, system-ui, sans-serif';
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '600 11px Inter, system-ui, sans-serif';
     ctx.textBaseline = 'top';
     const tickCount = Math.min(4, candles.length);
     for (let t = 0; t < tickCount; t += 1) {
@@ -563,7 +563,7 @@ export function renderChartCanvas(
       const label = formatShortTime(candles[idx].ts, timeframe);
       ctx.textAlign = t === 0 ? 'left' : t === tickCount - 1 ? 'right' : 'center';
       const clampedX = Math.min(Math.max(x, bounds.plotLeft + 4), bounds.plotRight - 4);
-      ctx.fillText(label, clampedX, bounds.plotBottom + 6);
+      ctx.fillText(label, clampedX, bounds.plotBottom + 8);
     }
     ctx.restore();
   }
