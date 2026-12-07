@@ -32,7 +32,16 @@ Follow these steps in order from any web browser. Every service below uses a **f
    - **Reset password** — used for the forgot-password flow (sends a reset link so the user can set a new password).
    Example body: `Your Arcametra code is: {{ .Token }}` or `Reset your password: {{ .ConfirmationURL }}`.
 4. In Supabase Dashboard → **Authentication → Sign In / Providers** (and **User Signups**), ensure **Email** provider and **Allow new users to sign up** are enabled.
-5. (Optional but recommended) Under **Authentication → Email Templates → Reset password**, set the **Redirect URL** to your Vercel login page (e.g., `https://<your-vercel-app>.vercel.app/login`) so the reset link returns users to the sign-in page after they set a new password.
+5. **(Required) Under Authentication → URL Configuration**, set **Site URL** to your Vercel URL (e.g., `https://<your-vercel-app>.vercel.app`) and add these **Additional Redirect URLs**:
+   - `https://<your-vercel-app>.vercel.app/login`
+   - `https://<your-vercel-app>.vercel.app/analysis`
+   - `https://<your-vercel-app>.vercel.app/profile`
+   - `https://<your-vercel-app>.vercel.app/news`
+   - `https://<your-vercel-app>.vercel.app/plans`
+   - `https://<your-vercel-app>.vercel.app/admin`
+   
+   Without this, password reset links and OAuth callbacks will redirect to `localhost` instead of your production app.
+6. **(Optional) Under Authentication → Email Templates → Reset password**, set the **Redirect URL** to your Vercel login page (e.g., `https://<your-vercel-app>.vercel.app/login`) so users return to sign-in after resetting their password.
 
 ### 2b. Google Sign-In
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).
