@@ -135,16 +135,13 @@ export function App() {
         ) : me ? (
           <>
             {me.plan.isSuperAdmin && (
-              <div className="view-toggle">
-                <label className="view-toggle-label">
-                  <input
-                    type="checkbox"
-                    checked={viewAsUser}
-                    onChange={() => setViewAsUser(!viewAsUser)}
-                  />
-                  View as normal user
-                </label>
-              </div>
+              <button
+                type="button"
+                className={`btn btn-secondary view-switch ${viewAsUser ? 'active' : ''}`}
+                onClick={() => setViewAsUser(!viewAsUser)}
+              >
+                {viewAsUser ? 'Back to admin dashboard' : 'View as normal user'}
+              </button>
             )}
             {me.plan.isSuperAdmin && viewAsUser ? (
               <AccountDashboard
