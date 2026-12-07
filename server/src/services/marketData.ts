@@ -68,45 +68,107 @@ export function parseTwelveDataResponse(data: unknown): RawCandle[] {
 }
 
 /**
- * Fetches the latest 15m candles from Binance for a crypto symbol.
- * Binance public API: https://api.binance.com/api/v3/klines
+ * Converts Coinbase Exchange candles ([timeSec, low, high, open, close, volume]) to RawCandle format.
+ */
+export function parseCoinbaseCandles(rows: unknown[][]): RawCandle[] {
+  return rows
+    .map((c) => ({
+      ts: new Date(Number(c[0]) * 1000),
+      low: Number(c[1]),
+      high: Number(c[2]),
+      open: Number(c[3]),
+      close: Number(c[4]),
+      volume: Number(c[5] ?? 0),
+    }))
+    .filter((c) => Number.isFinite(c.ts.getTime()) && Number.isFinite(c.close))
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+}
+
+export function toTwelveDataSymbol(symbol: string): string {
+  return symbol === 'XAUUSD' ? 'XAU/USD' : symbol;
+}
+
+function toCoinbaseProductId(symbol: string): string | null {
+  if (symbol === 'BTCUSDT') return 'BTC-USD';
+  if (symbol === 'ETHUSDT') return 'ETH-USD';
+  return null;
+}
+
+/**
+ * Fetches the latest 15m candles for a crypto symbol from Binance,
+ * automatically falling back to Binance.US / Coinbase when Binance global returns HTTP 451 (US geo-block).
  */
 export async function fetchBinance15m(
   symbol: string,
   limit = 300
 ): Promise<FetchResult> {
-  const url = new URL('https://api.binance.com/api/v3/klines');
-  url.searchParams.set('symbol', symbol);
-  url.searchParams.set('interval', '15m');
-  url.searchParams.set('limit', String(limit));
-
+  const binanceHosts = ['https://api.binance.com', 'https://api.binance.us'];
   let delayed = false;
   let error: string | undefined;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (const host of binanceHosts) {
+    const url = new URL(`${host}/api/v3/klines`);
+    url.searchParams.set('symbol', symbol);
+    url.searchParams.set('interval', '15m');
+    url.searchParams.set('limit', String(limit));
+
+    let geoBlocked = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url.toString(), {
+          headers: { 'User-Agent': 'Arcametra/1.0' },
+        });
+
+        if (res.status === 451 || res.status === 403) {
+          error = `Binance (${host}) HTTP ${res.status}`;
+          geoBlocked = true;
+          break;
+        }
+
+        if (res.status === 429) {
+          delayed = true;
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+
+        if (!res.ok) {
+          throw new Error(`Binance HTTP ${res.status}: ${res.statusText}`);
+        }
+
+        const data = (await res.json()) as unknown[][];
+        return { candles: parseBinanceKlines(data), delayed, error: undefined };
+      } catch (err) {
+        error = err instanceof Error ? err.message : 'Unknown error';
+        if (attempt === 0) {
+          delayed = true;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+    }
+
+    if (geoBlocked) {
+      continue;
+    }
+  }
+
+  const productId = toCoinbaseProductId(symbol);
+  if (productId) {
     try {
-      const res = await fetch(url.toString(), {
+      const cbUrl = `https://api.exchange.coinbase.com/products/${productId}/candles?granularity=900`;
+      const res = await fetch(cbUrl, {
         headers: { 'User-Agent': 'Arcametra/1.0' },
       });
-
-      if (res.status === 429) {
-        delayed = true;
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
+      if (res.ok) {
+        const data = (await res.json()) as unknown[][];
+        const parsed = parseCoinbaseCandles(data);
+        if (parsed.length > 0) {
+          return { candles: parsed.slice(-limit), delayed, error: undefined };
+        }
+      } else {
+        error = `Coinbase HTTP ${res.status}: ${res.statusText}`;
       }
-
-      if (!res.ok) {
-        throw new Error(`Binance HTTP ${res.status}: ${res.statusText}`);
-      }
-
-      const data = (await res.json()) as unknown[][];
-      return { candles: parseBinanceKlines(data), delayed, error };
     } catch (err) {
-      error = err instanceof Error ? err.message : 'Unknown error';
-      if (attempt === 0) {
-        delayed = true;
-        await new Promise((r) => setTimeout(r, 2000));
-      }
+      error = err instanceof Error ? err.message : error;
     }
   }
 
@@ -130,9 +192,10 @@ export async function fetchTwelveData15m(
   }
 
   const url = new URL('https://api.twelvedata.com/time_series');
-  url.searchParams.set('symbol', symbol);
+  url.searchParams.set('symbol', toTwelveDataSymbol(symbol));
   url.searchParams.set('interval', '15min');
   url.searchParams.set('outputsize', String(limit));
+  url.searchParams.set('timezone', 'UTC');
   url.searchParams.set('apikey', env.twelveDataApiKey);
   url.searchParams.set('format', 'JSON');
 
@@ -162,6 +225,10 @@ export async function fetchTwelveData15m(
         delayed = true;
         await new Promise((r) => setTimeout(r, 2000));
         continue;
+      }
+
+      if (data.status === 'error') {
+        throw new Error(message || 'Twelve Data API error');
       }
 
       return { candles: parseTwelveDataResponse(data), delayed, error };
@@ -333,6 +400,40 @@ export async function saveSignalsFromEngine(
  * Fetches and stores candles for all symbols/timeframes, then runs the ICT/SMC engine.
  * Called by the /tick cron job.
  */
+/**
+ * Bootstraps one requested market when the scheduled tick has not populated the
+ * database yet. This is deliberately only used when the requested series is
+ * empty; normal reads remain Supabase-backed and cheap.
+ */
+export async function bootstrapCandles(
+  supabase: SupabaseClient,
+  symbol: SupportedSymbol,
+  timeframe: SupportedTimeframe,
+  limit = 300,
+): Promise<CandleRow[]> {
+  const result = await fetch15mCandles(symbol, Math.min(Math.max(limit * 4, 300), 500));
+  if (result.candles.length === 0) {
+    throw new Error(result.error ?? `No ${symbol} candles are available from the market provider`);
+  }
+
+  const source = result.candles.slice(-500);
+  const candles = timeframe === '15m' ? source : aggregateCandles(source, timeframe);
+  const rows = candles.slice(-limit).map((c) => ({
+    symbol,
+    timeframe,
+    ts: c.ts.toISOString(),
+    open: c.open,
+    high: c.high,
+    low: c.low,
+    close: c.close,
+    volume: c.volume,
+    delayed: result.delayed,
+  }));
+
+  await upsertCandles(supabase, rows);
+  return rows;
+}
+
 export async function tickFetchAndStore(
   supabase: SupabaseClient
 ): Promise<{ stored: number; signalsCreated: number; delayed: string[]; errors: string[] }> {

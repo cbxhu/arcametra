@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   parseBinanceKlines,
+  parseCoinbaseCandles,
   parseTwelveDataResponse,
   aggregateCandles,
   isGoldMarketClosed,
+  toTwelveDataSymbol,
   type RawCandle,
 } from './marketData.js';
 
@@ -35,6 +37,23 @@ test('parseBinanceKlines converts klines to RawCandle array', () => {
   assert.equal(result[0].close, 42050.0);
   assert.equal(result[0].volume, 100.5);
   assert.equal(result[1].close, 42150.0);
+});
+
+test('parseCoinbaseCandles converts descending [time, low, high, open, close, volume] rows ascending', () => {
+  const result = parseCoinbaseCandles([
+    [1704068100, 42000, 42200, 42050, 42150, 12.5],
+    [1704067200, 41900, 42100, 42000, 42050, 10.25],
+  ]);
+
+  assert.equal(result.length, 2);
+  assert.equal(result[0].ts.getTime(), 1704067200000);
+  assert.equal(result[0].open, 42000);
+  assert.equal(result[0].high, 42100);
+  assert.equal(result[0].low, 41900);
+  assert.equal(result[0].close, 42050);
+  assert.equal(result[0].volume, 10.25);
+  assert.equal(result[1].ts.getTime(), 1704068100000);
+  assert.equal(toTwelveDataSymbol('XAUUSD'), 'XAU/USD');
 });
 
 test('parseTwelveDataResponse converts Twelve Data values to RawCandle array', () => {

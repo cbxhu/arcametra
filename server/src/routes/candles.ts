@@ -6,8 +6,10 @@ import {
   isSupportedTimeframe,
   SUPPORTED_SYMBOLS,
   SUPPORTED_TIMEFRAMES,
+  type SupportedSymbol,
+  type SupportedTimeframe,
 } from '../config/markets.js';
-import type { CandleRow } from '../services/marketData.js';
+import { bootstrapCandles, type CandleRow } from '../services/marketData.js';
 import { analyzeIctSmc, type EngineOutput } from '../engine/ictSmc.js';
 
 interface CandleResponse {
@@ -97,6 +99,18 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
         }
 
         candles = (data ?? []).reverse(); // Return chronological order
+
+        // The first cron run may not have happened yet. Bootstrap only an empty
+        // requested series, so users can see crypto candles immediately while
+        // the scheduled tick continues to maintain all markets.
+        if (candles.length === 0) {
+          candles = await bootstrapCandles(
+            supabase!,
+            rawSymbol as SupportedSymbol,
+            rawTimeframe as SupportedTimeframe,
+            limit,
+          );
+        }
       }
 
       let engineOutput: EngineOutput | Record<string, unknown> | null = null;

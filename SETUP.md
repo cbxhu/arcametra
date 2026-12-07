@@ -74,6 +74,8 @@ Add these to **Render → Environment Variables** as we reach each build step:
 
 1. **Twelve Data (Step 3 — XAUUSD candles)**
    - Sign up at [twelvedata.com](https://twelvedata.com) (Free plan: 8 req/min, 800/day). Copy API key → `TWELVEDATA_API_KEY`.
+   - Crypto candles (`BTCUSDT` and `ETHUSDT`) use public Binance data with Coinbase fallback and do not need a wallet address or market-data API key.
+   - If the database has no candles yet, the first authenticated crypto chart request bootstraps that selected series; cron `/tick` should still be configured to keep all markets fresh.
    - Note: Verify Twelve Data's commercial-use terms before launching paid plans.
 2. **cron-job.org (Steps 3 & 6 — Keep-alive & polling)**
    - Create a free account at [cron-job.org](https://cron-job.org).

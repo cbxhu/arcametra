@@ -35,14 +35,15 @@
 ## Completed Steps
 
 ### Step 3: Candle fetch, `/tick`, caching, `/api/candles` (Code complete; owner verification pending)
-- Added Binance 15m crypto fetches and Twelve Data 15m XAUUSD fetches with one retry after provider errors and HTTP 429 responses.
+- Added Binance 15m crypto fetches and Twelve Data 15m XAUUSD fetches with one retry after provider errors and HTTP 429 responses. Crypto also falls back to Coinbase Exchange when Binance is unavailable or geo-blocked.
 - Added weekend skipping for XAUUSD, timestamp based aggregation from 15m into 1h, 4h, and 1d candles, and unique-key upserts for duplicate safety.
 - Added `/tick` protected by `x-cron-secret`; `/api/cron/tick` remains available for grouped cron jobs.
 - Added stored candle fallback with `delayed` flags after provider failures, plus the `candles.delayed` migration column.
+- Added an authenticated first-request bootstrap: if the selected market/timeframe has no stored rows yet, `/api/candles` fetches and stores that series once so the chart can start before the first scheduled `/tick`. XAUUSD still requires `TWELVEDATA_API_KEY`; crypto candles require no wallet or paid API key.
 - Added `GET /api/candles` validation, last 300 candle default, five minute in-memory caching, cache headers, and latest signal output.
 - Added unit coverage for provider parsing, aggregation, partial buckets, and weekend market handling.
-- **Verification:** server typecheck, build, and all 33 tests pass (`app.test.ts`, `ictSmc.test.ts`, `marketData.test.ts`, `plans.test.ts`); web typecheck and build pass.
-- **Owner done check:** Run `/tick` for XAUUSD and BTCUSDT, confirm rows exist without duplicates, then request `/api/candles` twice and confirm the second response is cached.
+- **Verification:** server typecheck, build, and all 48 tests pass; web typecheck and build pass.
+- **Owner done check:** deploy the latest commit, sign in, select BTCUSDT or ETHUSDT, and confirm the first chart request populates candles. Configure `TWELVEDATA_API_KEY` for XAUUSD, then run `/tick` from cron-job.org to maintain all markets.
 
 ### Step 4: ICT/SMC engine with unit tests (Done)
 - **What was done:**
