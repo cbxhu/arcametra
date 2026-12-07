@@ -32,7 +32,7 @@
     - **OTP email code** (`signInWithOtp` / `verifyOtp`): kept as an alternative login method (useful when password is forgotten or for passwordless access).
     - **Google OAuth** (`signInWithOAuth`): unchanged.
     - **Recovery URL handling**: detects `?type=recovery&token_hash=...` from Supabase reset-password links and auto-opens the reset-password form.
-  - **Expired verification code fix**: OTP is now secondary to password auth, so users rarely depend on it. The `verifyOtp` call uses `type: 'email'` with proper token handling; resend code is available if a code expires.
+  - **Expired verification code fix** (hotfix): `handleVerifyOtp` previously had **no redirect or success feedback** after a successful code verification — users sat on the login page while the code expired, then the next attempt failed with "token expired." Fixed by navigating to `/analysis` on successful `verifyOtp`, successful `signInWithPassword`, and successful auto-confirmed `signUp`. OTP remains secondary to email+password auth (resend code available if a code expires).
   - Updated `SETUP.md` with email template guidance for Confirm signup, Magic Link, and Reset password.
   - Owner verified live email OTP and Google sign-in, `GET /api/me` returns correct plan/quota, `POST /api/analyze` refuses at monthly limit with upgrade message.
 - **Done check:** ✅ A user can sign up with email + password (no verification code needed for login), sign in with email + password, reset a forgotten password via email, or use OTP/Google as alternatives. GET /api/me returns the correct plan and quota.
