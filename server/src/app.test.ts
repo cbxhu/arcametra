@@ -10,7 +10,15 @@ import {
   clearCryptoCandlesCache,
 } from './routes/candles.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
+import { clearUserCooldowns, clearDailyCapForTests, setDailyCapOverride } from './lib/llm.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
+
+// Clear per-user cooldowns and daily LLM cap between tests so state does not
+// leak across the shared test process (makeProfile always returns user id "user-1").
+test.beforeEach(() => {
+  clearUserCooldowns();
+  clearDailyCapForTests();
+});
 
 async function startTestServer(options: AppOptions = {}) {
   const app = createApp(options);
@@ -516,7 +524,7 @@ test('POST /api/analyze-screenshot rejects missing image with 400', async () => 
         symbol: 'XAUUSD',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawGeminiResponse: '{}',
+        rawLlmResponse: '{}',
       }),
     },
   });
@@ -549,6 +557,8 @@ test('POST /api/analyze-screenshot rejects missing image with 400', async () => 
 });
 
 test('POST /api/analyze-screenshot enforces monthly quota and refuses at the limit', async () => {
+  // Set a high daily cap so LLM rate limiting doesn't interfere with quota testing.
+  setDailyCapOverride(999999);
   const freeProfile = makeProfile();
   let used = 4;
 
@@ -579,7 +589,7 @@ test('POST /api/analyze-screenshot enforces monthly quota and refuses at the lim
         symbol: 'XAUUSD',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawGeminiResponse: '{}',
+        rawLlmResponse: '{}',
       }),
     },
   });
@@ -596,6 +606,9 @@ test('POST /api/analyze-screenshot enforces monthly quota and refuses at the lim
     });
     assert.equal(okRes.status, 201);
     assert.equal((okRes.body.quota as Record<string, unknown>).remaining, 0);
+
+    // Clear cooldown so the second request tests quota, not cooldown.
+    clearUserCooldowns();
 
     // 6th analysis is refused with 403 upgrade message
     const blockedRes = await requestJson(server, '/api/analyze-screenshot', {
@@ -641,7 +654,7 @@ test('POST /api/analyze-screenshot super admin bypasses quota entirely', async (
         symbol: 'XAUUSD',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawGeminiResponse: '{}',
+        rawLlmResponse: '{}',
       }),
     },
   });
@@ -687,7 +700,7 @@ test('POST /api/analyze-screenshot returns analysis with extracted levels', asyn
         symbol: 'XAUUSD',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawGeminiResponse: '{}',
+        rawLlmResponse: '{}',
       }),
     },
   });
@@ -712,6 +725,41 @@ test('POST /api/analyze-screenshot returns analysis with extracted levels', asyn
       trend: 'bullish',
     });
     assert.match(String(res.body.disclaimer), /Not financial advice/i);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/analyze-screenshot does not consume quota when provider fails', async () => {
+  let consumeQuotaCalls = 0;
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
+    analyzeScreenshotDeps: {
+      getProfile: async () => makeProfile({ plan: 'free', plan_expires_at: null }),
+      consumeQuota: async () => {
+        consumeQuotaCalls += 1;
+        return { allowed: true, quota: buildQuotaSummary('2026-12', 5, 0) };
+      },
+      saveAnalysis: async () => ({ id: 'analysis-1', symbol: 'X', timeframe: '15m', result_json: {}, explanation: 'x', created_at: new Date().toISOString() }),
+      analyzeScreenshot: async () => {
+        throw new Error('NVIDIA NIM vision API error (404): model not found');
+      },
+    },
+  });
+
+  try {
+    const res = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
+    });
+    // Provider failure returns a friendly error, never consumes quota.
+    assert.equal(consumeQuotaCalls, 0, 'consumeQuota must not be called on provider failure');
+    assert.ok(res.status === 400 || res.status === 500);
+    assert.match(String(res.body.message), /provider is unavailable|analysis/i);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
