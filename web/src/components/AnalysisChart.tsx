@@ -290,11 +290,12 @@ export function AnalysisChart({
         }
 
         if (isPanningRef.current && panStartRef.current) {
-          // Drag right (+dx) shows later candles → start increases
+          // Drag left (+dx toward earlier candles) → start decreases; drag right → start increases.
+          // Using minus so finger-left reveals later (right-side) candles, matching map-style pan.
           const pixelsPerBar = bounds.plotWidth / Math.max(1, Math.min(chartWindow.count, candles.length));
           const totalDeltaX = x - panStartRef.current.startX;
           const barsToMove = totalDeltaX / pixelsPerBar;
-          const newStart = panStartRef.current.start + barsToMove;
+          const newStart = panStartRef.current.start - barsToMove;
           setChartWindow((prev) => clampChartWindow({ ...prev, start: newStart }, candles.length));
         } else if (longPressTimerRef.current) {
           // Still a potential long press: preview crosshair under the finger

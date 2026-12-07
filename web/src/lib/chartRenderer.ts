@@ -158,7 +158,7 @@ function drawPill(
   colors: { bg: string; border: string; text: string },
   placedBoxes: { x: number; y: number; w: number; h: number }[],
 ): void {
-  ctx.font = '600 11px Inter, system-ui, sans-serif';
+  ctx.font = '600 10px Inter, system-ui, sans-serif';
   const textWidth = ctx.measureText(text).width;
   const boxW = Math.ceil(textWidth + 12);
   const boxH = 18;
@@ -414,7 +414,7 @@ export function renderChartCanvas(
 
     // 3. Liquidity lines
     if (overlays.liquidity && engineOutput?.liquidity?.length) {
-      for (const liq of engineOutput.liquidity.slice(-8)) {
+      for (const liq of engineOutput.liquidity.slice(-4)) {
         const y = priceToY(liq.price, bounds);
         if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
         const color = liq.swept ? '#94a3b8' : '#fbbf24';
@@ -475,7 +475,7 @@ export function renderChartCanvas(
     // 5. BOS / CHoCH structure labels
     if (overlays.structure && engineOutput?.structure?.length) {
       const visibleStartMs = Date.parse(candles[0].ts);
-      for (const event of engineOutput.structure.slice(-8)) {
+      for (const event of engineOutput.structure.slice(-5)) {
         const eventMs = Date.parse(event.ts);
         if (Number.isFinite(visibleStartMs) && Number.isFinite(eventMs) && eventMs < visibleStartMs) {
           continue;
@@ -511,7 +511,7 @@ export function renderChartCanvas(
 
     // 6. Entry, Stop-Loss, Take-Profit markers
     if (overlays.setups && engineOutput?.setups?.length) {
-      for (const setup of engineOutput.setups) {
+      for (const setup of engineOutput.setups.slice(-3)) {
         const markers: { label: string; price: number; color: string }[] = [
           { label: `${setup.direction.toUpperCase()} ENTRY ${formatPrice(setup.entry)}`, price: setup.entry, color: '#38bdf8' },
           { label: `SL ${formatPrice(setup.stop)}`, price: setup.stop, color: '#f87171' },

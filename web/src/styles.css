@@ -363,8 +363,8 @@ body {
 }
 
 .status-box.fullscreen .chart-canvas-wrap {
-  height: 70vh;
-  min-height: 400px;
+  height: 55vh;
+  min-height: 300px;
 }
 
 .status-box.fullscreen .chart-canvas-wrap canvas {
@@ -372,9 +372,22 @@ body {
   height: auto;
 }
 
-.status-box.fullscreen .btn {
+.status-box.fullscreen .local-explanation {
+  margin-top: 0.5rem;
+}
+
+.status-box.fullscreen .local-explanation .btn {
   padding: 0.5rem 0.9rem;
   font-size: 0.95rem;
+}
+
+.status-box.fullscreen .setup-card {
+  font-size: 0.9rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.status-box.fullscreen .muted-sm {
+  font-size: 0.9rem;
 }
 
 @media (max-width: 480px) {
@@ -382,8 +395,12 @@ body {
     padding: 0.25rem;
   }
   .status-box.fullscreen .chart-canvas-wrap {
-    height: 65vh;
-    min-height: 300px;
+    height: 50vh;
+    min-height: 250px;
+  }
+  .status-box.fullscreen .chart-canvas-wrap canvas {
+    width: 100%;
+    height: auto;
   }
 }
 

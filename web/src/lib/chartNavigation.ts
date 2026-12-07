@@ -24,8 +24,8 @@ export function latestChartWindow(total: number, count = DEFAULT_BAR_COUNT): Cha
 
 /**
  * Pan the window by a pixel delta.
- * deltaPixels > 0 means dragging right (show later candles), so start decreases.
- * deltaPixels < 0 means dragging left (show earlier candles), so start increases.
+ * deltaPixels > 0 means dragging right (finger moves right, chart shifts left → show earlier candles),
+ * so start decreases. deltaPixels < 0 means dragging left → start increases.
  * plotWidth is the canvas plot width in pixels; pixels-per-bar is derived from it.
  */
 export function panChartWindow(
