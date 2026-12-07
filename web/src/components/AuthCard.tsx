@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'reset-password' | 'verify-otp';
 
 export function AuthCard() {
+  const navigate = useNavigate();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -79,7 +81,7 @@ export function AuthCard() {
     }
 
     setBusy(true);
-    const { error: signUpError } = await client.auth.signUp({
+    const { data: signUpData, error: signUpError } = await client.auth.signUp({
       email: trimmedEmail,
       password: pwd,
       options: {
@@ -93,10 +95,16 @@ export function AuthCard() {
       return;
     }
 
-    setMessage(
-      'Account created. Check your email to confirm your address, then sign in with your password.',
-    );
-    switchMode('signin');
+    // If Supabase auto-confirms (email confirmations disabled), session exists → go to app.
+    // Otherwise user must check email to confirm before signing in.
+    if (signUpData?.session) {
+      navigate('/analysis', { replace: true });
+    } else {
+      setMessage(
+        'Account created. Check your email to confirm your address, then sign in with your password.',
+      );
+      switchMode('signin');
+    }
   };
 
   /*──────────────────────────────────────────────
@@ -123,6 +131,8 @@ export function AuthCard() {
       setError(signInError.message);
       return;
     }
+
+    navigate('/analysis', { replace: true });
   };
 
   /*──────────────────────────────────────────────
@@ -238,7 +248,10 @@ export function AuthCard() {
     setBusy(false);
     if (verifyError) {
       setError(verifyError.message);
+      return;
     }
+
+    navigate('/analysis', { replace: true });
   };
 
   /*──────────────────────────────────────────────
@@ -255,8 +268,7 @@ export function AuthCard() {
         void client.auth.verifyOtp({ token_hash: tokenHash, type: type as any }).then(() => {
           // Clean URL params without reload
           window.history.replaceState({}, document.title, window.location.pathname);
-          setMode('signin');
-          setMessage('Account verified. You can now sign in with your password.');
+          navigate('/analysis', { replace: true });
         });
       } else if (type === 'recovery') {
         // No token_hash → show reset password form
