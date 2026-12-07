@@ -457,3 +457,52 @@ export async function uploadScreenshot(
   }
   return data;
 }
+
+export interface NewsItem {
+  id: string;
+  source: string;
+  title: string;
+  url: string;
+  summary: string | null;
+  markets: string[];
+  lean: 'bullish' | 'bearish' | 'neutral';
+  importance: number;
+  published_at: string;
+  event_time: string | null;
+  created_at: string;
+}
+
+export interface NewsListResponse {
+  items: NewsItem[];
+  total: number;
+  cached: boolean;
+}
+
+export async function fetchNews(
+  accessToken: string,
+  params?: {
+    markets?: string;
+    lean?: 'bullish' | 'bearish' | 'neutral';
+    importance?: number;
+    limit?: number;
+    offset?: number;
+  },
+): Promise<NewsListResponse> {
+  const searchParams = new URLSearchParams();
+  if (params?.markets) searchParams.set('markets', params.markets);
+  if (params?.lean) searchParams.set('lean', params.lean);
+  if (params?.importance !== undefined) searchParams.set('importance', String(params.importance));
+  if (params?.limit !== undefined) searchParams.set('limit', String(params.limit));
+  if (params?.offset !== undefined) searchParams.set('offset', String(params.offset));
+
+  const res = await fetch(`${webEnv.apiUrl}/api/news?${searchParams.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as NewsListResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}

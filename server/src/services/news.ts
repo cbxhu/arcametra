@@ -1,0 +1,452 @@
+import { env } from '../config/env.js';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+const GEMINI_TIMEOUT_MS = 8_000;
+const MAX_TAG_RESPONSE_CHARS = 500;
+
+/**
+ * Free economic calendar sources:
+ * - Recurring high-impact events are predictable (NFP = first Friday, FOMC = 8 dates/year, etc.).
+ * - We generate events for the next 30 days based on known patterns.
+ * - Admins can also add custom events via the admin dashboard (stored in news_items).
+ */
+
+/**
+ * Known recurring US economic events with their typical monthly pattern.
+ * These generate calendar entries for the next N days.
+ */
+const RECURRING_EVENTS: Array<{
+  title: string;
+  source: string;
+  markets: string[];
+  importance: 1 | 2 | 3;
+  /** Generate a Date for this event within the next 30 days, or null if none. */
+  nextOccurrence: (now: Date) => Date | null;
+}> = [
+  {
+    title: 'Non-Farm Payrolls (NFP)',
+    source: 'US Bureau of Labor Statistics',
+    markets: ['gold', 'crypto', 'crude'],
+    importance: 3,
+    nextOccurrence: (now: Date) => {
+      // NFP: first Friday of each month
+      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+      const dayOfWeek = firstDay.getUTCDay(); // 0 = Sunday
+      const daysToFirstFriday = (5 - dayOfWeek + 7) % 7 || 0; // 5 = Friday
+      const firstFriday = new Date(firstDay);
+      firstFriday.setUTCDate(firstDay.getUTCDate() + daysToFirstFriday);
+      if (firstFriday < now) {
+        // Try next month
+        const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+        const nextDoW = nextMonth.getUTCDay();
+        const nextDays = (5 - nextDoW + 7) % 7 || 0;
+        const nf = new Date(nextMonth);
+        nf.setUTCDate(nextMonth.getUTCDate() + nextDays);
+        return nf;
+      }
+      return firstFriday;
+    },
+  },
+  {
+    title: 'Consumer Price Index (CPI)',
+    source: 'US Bureau of Labor Statistics',
+    markets: ['gold', 'crude', 'crypto'],
+    importance: 3,
+    nextOccurrence: (now: Date) => {
+      // CPI: typically mid-month (around 10th-15th)
+      const target = new Date(now.getFullYear(), now.getMonth(), 13);
+      if (target < now) {
+        const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 13);
+        return nextMonth;
+      }
+      return target;
+    },
+  },
+  {
+    title: 'FOMC Meeting',
+    source: 'Federal Reserve',
+    markets: ['gold', 'crypto', 'crude'],
+    importance: 3,
+    nextOccurrence: (now: Date) => {
+      // FOMC: 8 scheduled meetings per year, roughly every 6 weeks
+      // 2026 dates (approximate): Jan 28-29, Mar 18-19, May 6-7, Jun 10-11, Jul 28-29, Sep 16-17, Oct 28-29, Dec 9-10
+      const fomc2026 = [
+        new Date(Date.UTC(2026, 0, 29)),   // Jan 29
+        new Date(Date.UTC(2026, 2, 19)),   // Mar 19
+        new Date(Date.UTC(2026, 4, 7)),    // May 7
+        new Date(Date.UTC(2026, 5, 11)),   // Jun 11
+        new Date(Date.UTC(2026, 6, 29)),   // Jul 29
+        new Date(Date.UTC(2026, 8, 17)),   // Sep 17
+        new Date(Date.UTC(2026, 9, 29)),   // Oct 29
+        new Date(Date.UTC(2026, 11, 10)),  // Dec 10
+      ];
+      const next = fomc2026.find((d) => d >= now);
+      return next ?? null;
+    },
+  },
+  {
+    title: 'Fed Chair Speech',
+    source: 'Federal Reserve',
+    markets: ['gold', 'crypto'],
+    importance: 2,
+    nextOccurrence: (now: Date) => {
+      // Generic: next Thursday at 13:30 UTC (common Fed speaker time)
+      const thursday = new Date(now);
+      const dayOfWeek = thursday.getUTCDay();
+      const daysToThursday = (4 - dayOfWeek + 7) % 7 || 7;
+      thursday.setUTCDate(now.getUTCDate() + daysToThursday);
+      thursday.setUTCHours(13, 30, 0, 0);
+      if (thursday < now) {
+        thursday.setUTCDate(thursday.getUTCDate() + 7);
+      }
+      return thursday;
+    },
+  },
+  {
+    title: 'EIA Crude Oil Inventories',
+    source: 'US Energy Information Administration',
+    markets: ['crude'],
+    importance: 2,
+    nextOccurrence: (now: Date) => {
+      // EIA: typically Wednesday at 14:30 UTC
+      const wednesday = new Date(now);
+      const dayOfWeek = wednesday.getUTCDay();
+      const daysToWednesday = (3 - dayOfWeek + 7) % 7 || 7;
+      wednesday.setUTCDate(now.getUTCDate() + daysToWednesday);
+      wednesday.setUTCHours(14, 30, 0, 0);
+      if (wednesday < now) {
+        wednesday.setUTCDate(wednesday.getUTCDate() + 7);
+      }
+      return wednesday;
+    },
+  },
+];
+
+/**
+ * Generates economic calendar events for the next 30 days based on recurring patterns.
+ */
+export function generateEconomicCalendar(now: Date = new Date()): Array<{
+  source: string;
+  title: string;
+  url: string;
+  summary: string;
+  markets: string[];
+  lean: 'bullish' | 'bearish' | 'neutral';
+  importance: number;
+  published_at: string;
+  event_time: string | null;
+}> {
+  const events: Array<{
+    source: string;
+    title: string;
+    url: string;
+    summary: string;
+    markets: string[];
+    lean: 'bullish' | 'bearish' | 'neutral';
+    importance: number;
+    published_at: string;
+    event_time: string | null;
+  }> = [];
+
+  const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  for (const ev of RECURRING_EVENTS) {
+    const eventTime = ev.nextOccurrence(now);
+    if (!eventTime || eventTime > thirtyDaysFromNow) continue;
+
+    events.push({
+      source: ev.source,
+      title: ev.title,
+      url: 'https://www.forexfactory.com/calendar',
+      summary: `High-impact ${ev.title} event. Expect increased volatility in ${ev.markets.join(', ')}.`,
+      markets: ev.markets,
+      lean: 'neutral',
+      importance: ev.importance,
+      published_at: now.toISOString(),
+      event_time: eventTime.toISOString(),
+    });
+  }
+
+  return events.sort((a, b) => {
+    const at = a.event_time ? new Date(a.event_time).getTime() : 0;
+    const bt = b.event_time ? new Date(b.event_time).getTime() : 0;
+    return at - bt;
+  });
+}
+
+/**
+ * Parses an RSS feed URL into a list of news items.
+ * Uses the browser/fetch-compatible RSS XML parsing.
+ */
+export async function fetchRSSFeed(url: string): Promise<Array<{
+  title: string;
+  url: string;
+  summary: string;
+  published_at: string;
+}>> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Arcametra/1.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+
+    // Simple RSS item extraction without external XML parser
+    const items: Array<{ title: string; url: string; summary: string; published_at: string }> = [];
+    const itemRegex = /<item[^>]*>([\s\S]*?)<\/item>/gi;
+    let match: RegExpExecArray | null;
+    while ((match = itemRegex.exec(xml)) !== null && items.length < 20) {
+      const itemXml = match[1];
+      const titleMatch = itemXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const linkMatch = itemXml.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+      const descMatch = itemXml.match(/<description[^>]*>([\s\S]*?)<\/description>/i);
+      const pubMatch = itemXml.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
+
+      const title = titleMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
+      const link = linkMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
+      const summary = descMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
+      const publishedAt = pubMatch?.[1] ? new Date(pubMatch[1]).toISOString() : new Date().toISOString();
+
+      if (title && link) {
+        items.push({ title, url: link, summary, published_at: publishedAt });
+      }
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Tags a news item with markets, lean, and importance using Gemini.
+ * Returns null if Gemini is unavailable or fails (caller should use defaults).
+ */
+export async function tagNewsItem(
+  title: string,
+  summary: string,
+  source: string,
+): Promise<{ markets: string[]; lean: 'bullish' | 'bearish' | 'neutral'; importance: number } | null> {
+  if (!env.geminiApiKey) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  try {
+    const model = encodeURIComponent(env.geminiModel);
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`,
+      {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{
+              text: [
+                'Tag this financial news item for a trading dashboard. Respond ONLY with JSON:',
+                `{ "markets": ["gold"|"crude"|"crypto"], "lean": "bullish"|"bearish"|"neutral", "importance": 1|2|3 }`,
+                '',
+                'Rules:',
+                '- markets: which assets are affected (gold = XAUUSD, crude = oil, crypto = BTC/ETH)',
+                '- lean: expected directional bias (bullish/bearish/neutral)',
+                '- importance: 1=low, 2=medium, 3=high (market-moving)',
+                '- Be conservative: if unsure, use ["neutral"] and importance 1',
+                '',
+                `Source: ${source}`,
+                `Title: ${title}`,
+                `Summary: ${summary}`,
+              ].join('\n'),
+            }],
+          }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 100 },
+        }),
+      },
+    );
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim();
+    if (!text) return null;
+
+    // Extract JSON from the response
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return null;
+    const parsed = JSON.parse(jsonMatch[0]);
+
+    const markets = Array.isArray(parsed.markets) ? parsed.markets : ['neutral'];
+    const lean = ['bullish', 'bearish', 'neutral'].includes(parsed.lean) ? parsed.lean : 'neutral';
+    const importance = [1, 2, 3].includes(parsed.importance) ? parsed.importance : 1;
+
+    return { markets, lean, importance };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Interface for news item to insert into Supabase.
+ */
+export interface NewsItemInsert {
+  source: string;
+  title: string;
+  url: string;
+  summary: string | null;
+  markets: string[];
+  lean: 'bullish' | 'bearish' | 'neutral';
+  importance: number;
+  published_at: string;
+  event_time: string | null;
+}
+
+/**
+ * Polls news sources, tags items, and upserts them into Supabase.
+ * Called by /api/cron/news (every 15-30 minutes).
+ */
+export async function pollNews(
+  supabase: SupabaseClient,
+): Promise<{ inserted: number; skipped: number; errors: string[] }> {
+  let inserted = 0;
+  let skipped = 0;
+  const errors: string[] = [];
+
+  // 1. Economic calendar events
+  try {
+    const calendarEvents = generateEconomicCalendar();
+    for (const ev of calendarEvents) {
+      // Check if already exists (by source + title + event_time)
+      const { data: existing } = await supabase
+        .from('news_items')
+        .select('id')
+        .eq('source', ev.source)
+        .eq('title', ev.title)
+        .eq('event_time', ev.event_time)
+        .maybeSingle();
+
+      if (existing) {
+        skipped += 1;
+        continue;
+      }
+
+      const insert: NewsItemInsert = {
+        source: ev.source,
+        title: ev.title,
+        url: ev.url,
+        summary: ev.summary,
+        markets: ev.markets,
+        lean: ev.lean,
+        importance: ev.importance,
+        published_at: ev.published_at,
+        event_time: ev.event_time,
+      };
+
+      const { error } = await supabase.from('news_items').insert(insert);
+      if (error) {
+        errors.push(`Economic calendar insert failed: ${error.message}`);
+      } else {
+        inserted += 1;
+      }
+    }
+  } catch (err) {
+    errors.push(`Economic calendar poll failed: ${err instanceof Error ? err.message : 'Unknown'}`);
+  }
+
+  // 2. RSS feeds (free, no API key)
+  const rssFeeds = [
+    'https://www.investing.com/rss/news.rss',
+    'https://www.coindesk.com/arc/outboundfeeds/rss/',
+  ];
+
+  for (const feedUrl of rssFeeds) {
+    try {
+      const items = await fetchRSSFeed(feedUrl);
+      const source = new URL(feedUrl).hostname.replace('www.', '');
+
+      for (const item of items) {
+        // Check if already exists (by URL)
+        const { data: existing } = await supabase
+          .from('news_items')
+          .select('id')
+          .eq('url', item.url)
+          .maybeSingle();
+
+        if (existing) {
+          skipped += 1;
+          continue;
+        }
+
+        // Tag with Gemini (fall back to defaults if unavailable)
+        const tags = await tagNewsItem(item.title, item.summary, source);
+
+        const insert: NewsItemInsert = {
+          source,
+          title: item.title,
+          url: item.url,
+          summary: item.summary?.slice(0, 500) ?? null,
+          markets: tags?.markets ?? ['neutral'],
+          lean: tags?.lean ?? 'neutral',
+          importance: tags?.importance ?? 1,
+          published_at: item.published_at,
+          event_time: null,
+        };
+
+        const { error } = await supabase.from('news_items').insert(insert);
+        if (error) {
+          errors.push(`RSS insert failed (${source}): ${error.message}`);
+        } else {
+          inserted += 1;
+        }
+
+        // Small delay between Gemini calls to avoid rate limiting
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    } catch (err) {
+      errors.push(`RSS poll failed (${feedUrl}): ${err instanceof Error ? err.message : 'Unknown'}`);
+    }
+  }
+
+  return { inserted, skipped, errors };
+}
+
+/**
+ * Fetches news items from Supabase with optional filtering.
+ */
+export async function getNewsItems(
+  supabase: SupabaseClient,
+  options: {
+    markets?: string;
+    lean?: 'bullish' | 'bearish' | 'neutral';
+    importance?: number;
+    limit?: number;
+    offset?: number;
+  } = {},
+): Promise<{ items: unknown[]; total: number }> {
+  let query = supabase
+    .from('news_items')
+    .select('id, source, title, url, summary, markets, lean, importance, published_at, event_time, created_at', { count: 'exact' })
+    .order('published_at', { ascending: false });
+
+  if (options.markets) {
+    query = query.overlaps('markets', [options.markets]);
+  }
+  if (options.lean) {
+    query = query.eq('lean', options.lean);
+  }
+  if (options.importance) {
+    query = query.gte('importance', options.importance);
+  }
+
+  const limit = options.limit ?? 50;
+  const offset = options.offset ?? 0;
+  query = query.range(offset, offset + limit - 1);
+
+  const { data, error, count } = await query;
+
+  if (error) {
+    throw new Error(`Failed to fetch news: ${error.message}`);
+  }
+
+  return { items: data ?? [], total: count ?? 0 };
+}

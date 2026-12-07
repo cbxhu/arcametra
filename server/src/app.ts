@@ -20,11 +20,13 @@ import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
 import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
+import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
   cronSecret?: string;
   cronDeps?: CronRouteDeps;
+  newsDeps?: NewsRouteDeps;
   meDeps?: MeRouteDeps;
   analyzeDeps?: AnalyzeRouteDeps;
   candlesDeps?: CandlesRouteDeps;
@@ -133,6 +135,8 @@ export function createApp(options: AppOptions = {}) {
   );
 
   app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
+
+  app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });

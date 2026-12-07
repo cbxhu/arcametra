@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ApiError,
   fetchCandles,
+  fetchNews,
   runAnalysis,
   type CandleItem,
   type EngineOutput,
   type MeResponse,
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
+import { NewsPanel } from './NewsPanel';
 import { ScreenshotAnalyzer } from './ScreenshotAnalyzer';
 import { UpgradeCheckout } from './UpgradeCheckout';
 
@@ -201,6 +203,8 @@ export function AccountDashboard({
       />
 
       <ScreenshotAnalyzer accessToken={accessToken} />
+
+      <NewsPanel accessToken={accessToken} />
 
       <UpgradeCheckout
         accessToken={accessToken}
