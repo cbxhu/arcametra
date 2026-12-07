@@ -244,19 +244,16 @@
     text-decoration: none;
   }
 
-  .navbar-toggle {
-    display: none;
-    background: none;
-    border: none;
-    color: #e6edf7;
-    font-size: 1.5rem;
-    cursor: pointer;
-  }
-
-  .navbar-menu {
+  .navbar-links {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.5rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .navbar-links::-webkit-scrollbar {
+    display: none;
   }
 
   .navbar-link {
@@ -267,6 +264,7 @@
     padding: 0.5rem 0.75rem;
     border-radius: 8px;
     transition: all 0.2s;
+    white-space: nowrap;
   }
 
   .navbar-link:hover {
@@ -283,31 +281,18 @@
   }
 
   @media (max-width: 640px) {
-    .navbar-toggle {
-      display: block;
+    .navbar-links {
+      gap: 0.4rem;
     }
 
-    .navbar-menu {
-      position: absolute;
-      top: 100%;
-      left: 0;
-      right: 0;
-      background: #121826;
-      border-top: 1px solid #222c3f;
-      flex-direction: column;
-      padding: 1rem;
-      gap: 0.5rem;
-      display: none;
-    }
-
-    .navbar-menu.open {
-      display: flex;
+    .navbar-link {
+      font-size: 0.8rem;
+      padding: 0.4rem 0.6rem;
     }
 
     .navbar-signout {
       margin-left: 0;
-      width: 100%;
-      justify-content: center;
+      width: auto;
     }
   }
 }

@@ -1,11 +1,8 @@
-import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../App';
-import { MessageSquare } from 'lucide-react';
 
 export function Navbar() {
   const { session, me, handleSignOut } = useAuthContext();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
 
   const handleSignOutAndNavigate = async () => {
@@ -19,20 +16,13 @@ export function Navbar() {
   return (
     <nav className="navbar">
       <div className="navbar-container">
-        <Link to="/" className="navbar-brand">
-          Arcametra
-        </Link>
+        <div className="navbar-brand-section">
+          <Link to="/" className="navbar-brand">
+            Arcametra
+          </Link>
+        </div>
 
-        <button
-          type="button"
-          className="navbar-toggle"
-          aria-label="Toggle menu"
-          onClick={() => setMobileMenuOpen((prev) => !prev)}
-        >
-          ☰
-        </button>
-
-        <div className={`navbar-menu ${mobileMenuOpen ? 'open' : ''}`}>
+        <div className="navbar-links">
           {isAuthenticated ? (
             <>
               <Link to="/analysis" className="navbar-link">
@@ -42,7 +32,7 @@ export function Navbar() {
                 News
               </Link>
               <Link to="/ai-chat" className="navbar-link">
-                <MessageSquare className="w-4 h-4 mr-1.5" /> AI Chat
+                AI Chat
               </Link>
               <Link to="/profile" className="navbar-link">
                 Profile
