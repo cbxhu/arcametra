@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CandleItem, EngineOutput } from '../lib/api';
 import { LocalExplanation } from './LocalExplanation';
+import { overlayFilter, type OverlayFilterOutput } from '../lib/overlayFilter';
 import {
   createChart,
   CandlestickSeries,
@@ -44,6 +45,26 @@ function candleTime(ts: string): number {
   return Math.floor(Date.parse(ts) / 1000);
 }
 
+/** Simple 14-period ATR from OHLC candles (fallback 0 when not enough data). */
+function computeATR(candles: CandleItem[], period = 14): number {
+  if (candles.length < 2) return 0;
+  let trSum = 0;
+  let count = 0;
+  const start = Math.max(0, candles.length - period - 1);
+  for (let i = start + 1; i < candles.length; i++) {
+    const c = candles[i];
+    const p = candles[i - 1];
+    const tr = Math.max(
+      c.high - c.low,
+      Math.abs(c.high - p.close),
+      Math.abs(c.low - p.close),
+    );
+    trSum += tr;
+    count++;
+  }
+  return count > 0 ? trSum / count : 0;
+}
+
 function addPriceLine(
   series: ISeriesApi<'Candlestick', Time>,
   price: number,
@@ -82,6 +103,7 @@ export function AnalysisChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
+  const overlayResultRef = useRef<OverlayFilterOutput | null>(null);
 
   const hasCandles = candles.length > 0;
   const trend = engineOutput?.trend ?? 'range';
@@ -175,15 +197,30 @@ export function AnalysisChart({
       })),
     );
 
-    // Rebuild engine overlays as price lines
+    // Rebuild engine overlays as price lines (decluttered via overlayFilter)
     priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
     priceLinesRef.current = [];
 
-    if (engineOutput) {
-      // Zones: FVG as solid boxes (top/bottom edges), OB as dashed boxes
-      engineOutput.zones.forEach((zone) => {
-        const isFvg = zone.type === 'fvg';
-        const isBull = zone.direction === 'long';
+    let overlayResult: OverlayFilterOutput | null = null;
+    if (engineOutput && candles.length > 0) {
+      const lastPrice = candles[candles.length - 1].close;
+      const atr = computeATR(candles);
+      overlayResult = overlayFilter({
+        engineOutput,
+        lastPrice,
+        atr,
+        layers: { zones: true, structure: true, levels: true, liquidity: true },
+        maxItems: 8,
+      });
+    }
+
+    const renderItem = (item: OverlayFilterOutput['items'][number]) => {
+      const add = (price: number, opts: Parameters<typeof addPriceLine>[2]) =>
+        priceLinesRef.current.push(addPriceLine(series, price, opts));
+
+      if (item.kind === 'zone') {
+        const isBull = item.direction === 'long';
+        const isFvg = item.subType === 'fvg';
         const base = isFvg
           ? isBull
             ? '#22c55e'
@@ -191,81 +228,77 @@ export function AnalysisChart({
           : isBull
             ? '#38bdf8'
             : '#fb923c';
-        priceLinesRef.current.push(
-          addPriceLine(series, zone.top, { color: base, dashed: false }),
-          addPriceLine(series, zone.bottom, { color: zone.mitigated ? '#64748b' : base, dashed: zone.mitigated }),
-        );
-      });
+        const mitigated = Boolean(item.mitigated);
+        add(item.top ?? item.price, {
+          color: base,
+          dashed: false,
+          axisLabel: item.axisLabel,
+          title: `${item.label} top`,
+        });
+        add(item.bottom ?? item.price, {
+          color: mitigated ? '#64748b' : base,
+          dashed: mitigated,
+          axisLabel: item.axisLabel,
+          title: `${item.label} bottom`,
+        });
+        return;
+      }
 
-      // Horizontal price levels (PDH/PDL/PWH/PWL, EQ, support, resistance)
-      const levelStyle: Record<string, { color: string; dashed: boolean }> = {
-        equilibrium: { color: '#a78bfa', dashed: true },
-        support: { color: '#38bdf8', dashed: false },
-        resistance: { color: '#fb923c', dashed: false },
-        pdh: { color: '#60a5fa', dashed: true },
-        pdl: { color: '#60a5fa', dashed: true },
-        pwh: { color: '#c084fc', dashed: true },
-        pwl: { color: '#c084fc', dashed: true },
-      };
-      engineOutput.levels.forEach((level) => {
-        const style = levelStyle[level.type] ?? { color: '#94a3b8', dashed: false };
-        priceLinesRef.current.push(
-          addPriceLine(series, level.price, {
-            color: style.color,
-            dashed: style.dashed,
-            axisLabel: true,
-            title: level.type.toUpperCase(),
-          }),
-        );
-      });
+      if (item.kind === 'level') {
+        const style: Record<string, { color: string; dashed: boolean }> = {
+          equilibrium: { color: '#a78bfa', dashed: true },
+          support: { color: '#38bdf8', dashed: false },
+          resistance: { color: '#fb923c', dashed: false },
+          pdh: { color: '#60a5fa', dashed: true },
+          pdl: { color: '#60a5fa', dashed: true },
+          pwh: { color: '#c084fc', dashed: true },
+          pwl: { color: '#c084fc', dashed: true },
+        };
+        const s = style[item.subType] ?? { color: '#94a3b8', dashed: false };
+        add(item.price, {
+          color: s.color,
+          dashed: s.dashed,
+          axisLabel: item.axisLabel,
+          title: item.label,
+        });
+        return;
+      }
 
-      // Liquidity (equal highs/lows)
-      engineOutput.liquidity.forEach((liq) => {
-        priceLinesRef.current.push(
-          addPriceLine(series, liq.price, {
-            color: liq.swept ? '#94a3b8' : '#fbbf24',
-            dashed: true,
-            axisLabel: true,
-            title: liq.swept ? 'SWEPT' : 'LIQ',
-          }),
-        );
-      });
+      if (item.kind === 'liquidity') {
+        add(item.price, {
+          color: Boolean(item.swept) ? '#94a3b8' : '#fbbf24',
+          dashed: true,
+          axisLabel: item.axisLabel,
+          title: item.label,
+        });
+        return;
+      }
 
-      // Structure: BOS / CHoCH labeled lines
-      engineOutput.structure.forEach((ev) => {
-        const isChoch = ev.type === 'CHoCH';
-        priceLinesRef.current.push(
-          addPriceLine(series, ev.price, {
-            color: isChoch ? '#f472b6' : '#38bdf8',
-            dashed: true,
-            axisLabel: true,
-            title: ev.type,
-          }),
-        );
-      });
+      if (item.kind === 'structure') {
+        add(item.price, {
+          color: item.subType === 'CHoCH' ? '#f472b6' : '#38bdf8',
+          dashed: true,
+          axisLabel: item.axisLabel,
+          title: item.label,
+        });
+        return;
+      }
 
-      // Setups: entry / stop / take-profit lines
-      engineOutput.setups.forEach((setup) => {
-        priceLinesRef.current.push(
-          addPriceLine(series, setup.entry, {
-            color: '#38bdf8',
-            axisLabel: true,
-            title: `${setup.direction.toUpperCase()} ENTRY`,
-          }),
-          addPriceLine(series, setup.stop, {
-            color: '#f87171',
-            axisLabel: true,
-            title: 'SL',
-          }),
-          ...setup.targets.map((tp, i) =>
-            addPriceLine(series, tp, {
-              color: '#34d399',
-              axisLabel: true,
-              title: `TP${setup.targets.length > 1 ? i + 1 : ''}`,
-            }),
-          ),
-        );
-      });
+      if (item.kind === 'setup') {
+        const color =
+          item.subType === 'stop' ? '#f87171' : item.subType === 'tp' ? '#34d399' : '#38bdf8';
+        add(item.price, {
+          color,
+          axisLabel: item.axisLabel,
+          title: item.label,
+        });
+        return;
+      }
+    };
+
+    if (overlayResult) {
+      overlayResult.items.forEach(renderItem);
+      overlayResultRef.current = overlayResult;
     }
   }, [candles, engineOutput, symbol, timeframe, isFullscreen]);
 
@@ -385,6 +418,33 @@ export function AnalysisChart({
         </div>
       )}
 
+      {/* Overlay chips — decluttered legend of what's drawn on the chart */}
+      {hasAnalysis && overlayResultRef.current && (
+        <div className="overlay-chips">
+          <span className="muted-sm">Overlays</span>
+          {[
+            { kind: 'zone', label: 'Zones', color: '#38bdf8' },
+            { kind: 'level', label: 'Levels', color: '#a78bfa' },
+            { kind: 'liquidity', label: 'Liquidity', color: '#fbbf24' },
+            { kind: 'structure', label: 'Structure', color: '#f472b6' },
+            { kind: 'setup', label: 'Setup', color: '#34d399' },
+          ].map((chip) => {
+            const count = overlayResultRef.current!.items.filter(
+              (i) => i.kind === chip.kind,
+            ).length;
+            return count > 0 ? (
+              <span
+                key={chip.kind}
+                className="chip chip-outline"
+                style={{ borderColor: chip.color, color: chip.color }}
+              >
+                {chip.label} {count}
+              </span>
+            ) : null;
+          })}
+        </div>
+      )}
+
       <div ref={chartWrapRef} className="chart-canvas-wrap">
         {loading && !hasCandles && (
           <div className="loading-overlay">Loading candles…</div>
@@ -402,19 +462,37 @@ export function AnalysisChart({
           against your monthly quota).
         </p>
       ) : engineOutput.setups.length > 0 ? (
-        <div className="setup-list">
-          {engineOutput.setups.map((setup, idx) => (
-            <div key={idx} className="setup-card">
-              <strong className={setup.direction === 'long' ? 'text-bull' : 'text-bear'}>
-                {setup.direction.toUpperCase()} Setup ({setup.rr}R)
-              </strong>
-              <span className="muted-sm">
-                Entry {formatPrice(setup.entry)} · SL {formatPrice(setup.stop)} · TP{' '}
-                {setup.targets.map(formatPrice).join(', ')}
+        <>
+          {/* Featured entry setup (from decluttered filter) + explainability */}
+          {overlayResultRef.current?.entrySetup && (
+            <div className="setup-callout">
+              <span className="chip chip-outline" style={{ borderColor: '#38bdf8', color: '#38bdf8' }}>
+                {overlayResultRef.current.entrySetup.direction!.toUpperCase()} ENTRY
               </span>
+              <span className="muted-sm">
+                Entry {formatPrice(overlayResultRef.current.entrySetup.price)} ·{' '}
+                {overlayResultRef.current.entrySetup.label}
+              </span>
+              <p className="why-text">
+                Why: rule-based ICT/SMC (sweep → CHoCH → unmitigated FVG/OB in premium/discount →{' '}
+                RR ≥ 2). Not financial advice.
+              </p>
             </div>
-          ))}
-        </div>
+          )}
+          <div className="setup-list">
+            {engineOutput.setups.map((setup, idx) => (
+              <div key={idx} className="setup-card">
+                <strong className={setup.direction === 'long' ? 'text-bull' : 'text-bear'}>
+                  {setup.direction.toUpperCase()} Setup ({setup.rr}R)
+                </strong>
+                <span className="muted-sm">
+                  Entry {formatPrice(setup.entry)} · SL {formatPrice(setup.stop)} · TP{' '}
+                  {setup.targets.map(formatPrice).join(', ')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
       ) : (
         <p className="muted-sm">
           No qualified ≥ 2R ICT/SMC setup on the current window. Zones, structure, and liquidity

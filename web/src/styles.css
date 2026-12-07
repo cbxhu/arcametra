@@ -1047,6 +1047,55 @@
   background: rgba(0, 0, 0, 0.55);
 }
 
+/* ---------- Overlay chips (decluttered legend) ---------- */
+.overlay-chips {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.5rem 0 0.75rem;
+}
+.overlay-chips .muted-sm {
+  font-size: 0.75rem;
+  color: #64748b;
+  margin-right: 0.25rem;
+}
+.chip {
+  border-radius: 999px;
+  border: 1px solid #222c3f;
+  background: rgba(30, 41, 59, 0.5);
+  padding: 0.2rem 0.65rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #98a4b8;
+  white-space: nowrap;
+}
+.chip-outline {
+  background: transparent;
+}
+
+/* ---------- Featured entry setup callout ---------- */
+.setup-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.08), transparent);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  margin: 0.5rem 0 0.75rem;
+}
+.setup-callout .chip {
+  width: fit-content;
+  align-self: flex-start;
+}
+.why-text {
+  font-size: 0.78rem;
+  color: #64748b;
+  margin: 0;
+  line-height: 1.4;
+}
+
 @layer components {
   /* Tailwind component layer for shadcn/ui overrides */
 }
