@@ -92,7 +92,30 @@ export function buildQuotaSummary(month: string, limit: number | null, used: num
   };
 }
 
-const PROFILE_COLUMNS = 'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, created_at';
+const PROFILE_COLUMNS_WITH_SUPER_ADMIN =
+  'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, created_at';
+
+const PROFILE_COLUMNS_WITHOUT_SUPER_ADMIN =
+  'id, email, plan, plan_expires_at, telegram_user_id, created_at';
+
+let profilesHasSuperAdminColumn: boolean | null = null;
+
+async function hasSuperAdminColumn(supabase: SupabaseClient): Promise<boolean> {
+  if (profilesHasSuperAdminColumn !== null) {
+    return profilesHasSuperAdminColumn;
+  }
+  try {
+    const { error } = await supabase
+      .from('profiles')
+      .select('is_super_admin')
+      .limit(1);
+    profilesHasSuperAdminColumn = !error;
+    return profilesHasSuperAdminColumn;
+  } catch {
+    profilesHasSuperAdminColumn = false;
+    return false;
+  }
+}
 
 export interface EnsureProfileOptions {
   readAttempts?: number;
@@ -112,10 +135,14 @@ export async function ensureProfile(
   const readAttempts = options.readAttempts ?? 3;
   const retryDelayMs = options.retryDelayMs ?? 250;
 
+  const profileColumns = (await hasSuperAdminColumn(supabase))
+    ? PROFILE_COLUMNS_WITH_SUPER_ADMIN
+    : PROFILE_COLUMNS_WITHOUT_SUPER_ADMIN;
+
   for (let attempt = 0; attempt < readAttempts; attempt += 1) {
     const { data: existing, error: selectError } = await supabase
       .from('profiles')
-      .select(PROFILE_COLUMNS)
+      .select(profileColumns)
       .eq('id', user.id)
       .maybeSingle<ProfileRow>();
 
@@ -141,18 +168,19 @@ export async function ensureProfile(
     }
   }
 
+  const upsertPayload: Record<string, unknown> = {
+    id: user.id,
+    email: user.email,
+    plan: 'free',
+  };
+  if (await hasSuperAdminColumn(supabase)) {
+    upsertPayload.is_super_admin = false;
+  }
+
   const { data: inserted, error: insertError } = await supabase
     .from('profiles')
-    .upsert(
-      {
-        id: user.id,
-        email: user.email,
-        plan: 'free',
-        is_super_admin: false,
-      },
-      { onConflict: 'id' },
-    )
-    .select(PROFILE_COLUMNS)
+    .upsert(upsertPayload, { onConflict: 'id' })
+    .select(profileColumns)
     .single<ProfileRow>();
 
   if (insertError || !inserted) {
