@@ -16,7 +16,8 @@
 | P0 | 0c | Crypto candles zero-Supabase (Binance/Coinbase direct, docs/EGRESS.md) | ✅ Done |
 | A | A1 | Data bug (skip gaps, backfill history) | ✅ Done |
 | A | A2 | Chart core (Lightweight Charts) | ✅ Done |
-| A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | 🔄 In Progress |
+| B3-crypto | B3-crypto | Live crypto websocket feed (Binance public WS, zero server load, LIVE badge) | ✅ Done |
+| A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ⬜ Pending |
 | A | A4 | Header (fix clipped controls, wrap on small screens) | ⬜ Pending |
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ⬜ Pending |
 | B | B1 | Server live cache + endpoints | ⬜ Pending |
@@ -312,6 +313,28 @@
 **Files removed:** `web/src/lib/chartRenderer.ts`, `web/src/lib/chartNavigation.ts`, `web/tests/chartRenderer.test.ts`, `web/tests/chartNavigation.test.ts` (nothing imports them anymore).
 - **Verification:** web typecheck ✅, build ✅, **0 web test files** (old renderer tests removed with the renderer); server tests 84/88 (4 pre-existing telegram failures).
 - **To verify by hand on phone:** each timeframe (15m/1h/4h/1d) loads current candles (not stale/flat), zoom + pinch + drag work, fullscreen fills screen, overlays (zones/levels/structure/setups) appear, PNG export downloads with disclaimer, header symbol/timeframe/Save button don't clip, Telegram link shows for Max.
+
+---
+
+### B3-crypto: Live crypto websocket feed (Done)
+
+**`web/src/lib/cryptoFeed.ts`** — Added `CryptoLiveFeed` class:
+- Connects to Binance public websocket: `wss://data-stream.binance.vision/ws` → `wss://stream.binance.com:9443/ws` → `wss://stream.binance.com/ws`
+- Subscribes to `<symbol>@kline_<interval>` stream for BTCUSDT/ETHUSDT on the selected timeframe
+- On each kline update: emits the forming candle (`closed=false`) so the last candle moves live; when `x=true`, emits the closed candle and a new candle appears
+- Auto-reconnects with exponential backoff (1s → 30s max) on close/error; rotates through the 3 Binance hosts
+- Pauses when the browser tab is hidden (`visibilitychange`), reconnects + backfills missed candles via REST when visible again
+- If the websocket cannot connect or stays silent, falls back to polling Binance/Coinbase REST directly every 5s (latest candle only, never our server)
+- Status: `connecting` → `live` / `delayed` / `error`
+- No API keys — all endpoints are public; zero Render/Supabase load for crypto chart data
+
+**`web/src/components/AnalysisChart.tsx`** — Added `feedStatus` prop; shows `● LIVE` / `Delayed` / `Feed error` badge in the header pill row.
+
+**`web/src/pages/AnalysisPage.tsx`** — For crypto symbols, subscribes to `getLiveFeed()` and merges live updates into the candles state (forming candle replaces last candle by ts; closed candle appends). Gold continues to use `/api/candles`.
+
+**`web/tests/cryptoFeed.test.ts`** — 7 tests: WS connects to Binance host, LIVE status on open, reconnect after close, symbol switch (old socket closed, new stream subscribed), fallback to `delayed` when no WebSocket, tab visibility pause/resume, `getCandles` REST fallback.
+
+**Verification:** web typecheck ✅, `vite build` ✅, **7/7 web tests pass**.
 
 ---
 
