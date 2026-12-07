@@ -220,14 +220,16 @@ export function AdminDashboard({
                   </td>
                   <td>{new Date(user.created_at).toLocaleDateString()}</td>
                   <td className="actions-cell">
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${isBanned ? 'btn-unban' : 'btn-ban'}`}
-                      onClick={() => void handleBanChange(user, !isBanned)}
-                      disabled={saving[user.id]}
-                    >
-                      {saving[user.id] ? '…' : isBanned ? 'Unban' : 'Ban'}
-                    </button>
+                    {!user.is_super_admin && (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${isBanned ? 'btn-unban' : 'btn-ban'}`}
+                        onClick={() => void handleBanChange(user, !isBanned)}
+                        disabled={saving[user.id]}
+                      >
+                        {saving[user.id] ? '…' : isBanned ? 'Unban' : 'Ban'}
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
