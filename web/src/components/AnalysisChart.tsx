@@ -13,9 +13,7 @@ import {
   findCrosshairCandle,
   getDistance,
   getMidpoint,
-  indexToX,
   latestChartWindow,
-  panChartWindow,
   priceToY,
   zoomChartWindow,
   sliceChartWindow,
@@ -47,7 +45,7 @@ const OVERLAY_LABELS: { key: keyof OverlayVisibility; label: string }[] = [
 
 const LONG_PRESS_MS = 400;
 const DOUBLE_TAP_MS = 300;
-const LONG_PRESS_MOVE_THRESHOLD = 8; // pixels before a long press is cancelled by movement
+const LONG_PRESS_MOVE_THRESHOLD = 10; // pixels before a long-press is cancelled by movement
 
 export function AnalysisChart({
   symbol,
@@ -62,12 +60,10 @@ export function AnalysisChart({
 }: AnalysisChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fullscreenHostRef = useRef<HTMLDivElement | null>(null);
 
-  const [size, setSize] = useState<{ width: number; height: number }>({
-    width: 600,
-    height: 360,
-  });
   const [overlays, setOverlays] = useState<OverlayVisibility>(DEFAULT_OVERLAYS);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
   // Chart window state for pan/zoom
@@ -75,30 +71,30 @@ export function AnalysisChart({
     latestChartWindow(candles.length),
   );
 
-  // Gesture state
-  const [crosshair, setCrosshair] = useState<{ index: number; x: number; y: number; ohlc: { open: number; high: number; low: number; close: number; ts: string } } | null>(null);
+  // Gesture state (pointer events unify touch + mouse)
+  const [crosshair, setCrosshair] = useState<CrosshairData | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<number>(0);
-  const isDraggingRef = useRef<boolean>(false);
-  const activeTouchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const isPanningRef = useRef<boolean>(false);
+  const activeTouchesRef = useRef<Map<number, { x: number; y: number; startX: number; startY: number }>>(new Map());
   const pinchStartRef = useRef<{ distance: number; count: number; anchorX: number } | null>(null);
-  const pendingWindowRef = useRef<ChartWindow | null>(null);
-  const redrawFrameRef = useRef<number | null>(null);
+  const panStartRef = useRef<{ start: number; startX: number } | null>(null);
 
-  const queueWindowUpdate = useCallback((update: ChartWindow | ((current: ChartWindow) => ChartWindow)) => {
-    const base = pendingWindowRef.current ?? chartWindow;
-    pendingWindowRef.current = typeof update === 'function' ? update(base) : update;
-    if (redrawFrameRef.current !== null) return;
-    redrawFrameRef.current = window.requestAnimationFrame(() => {
-      redrawFrameRef.current = null;
-      const next = pendingWindowRef.current;
-      pendingWindowRef.current = null;
-      if (next) setChartWindow(next);
-    });
-  }, [chartWindow]);
+  // ---- Fullscreen ----
+  const toggleFullscreen = useCallback(() => {
+    const el = fullscreenHostRef.current;
+    if (!el) return;
+    if (!isFullscreen) {
+      void el.requestFullscreen().catch(() => {});
+    } else {
+      void document.exitFullscreen().catch(() => {});
+    }
+  }, [isFullscreen]);
 
-  useEffect(() => () => {
-    if (redrawFrameRef.current !== null) window.cancelAnimationFrame(redrawFrameRef.current);
+  useEffect(() => {
+    const onFullscreenChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
   // Reset window when candle count changes
@@ -111,47 +107,19 @@ export function AnalysisChart({
     return sliceChartWindow(candles, chartWindow);
   }, [candles, chartWindow]);
 
+  // Clear crosshair when the window moves
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
+    setCrosshair(null);
+  }, [chartWindow]);
 
-    const updateSize = () => {
-      const rect = el.getBoundingClientRect();
-      const width = Math.max(280, Math.floor(rect.width));
-      const height = width < 480 ? 320 : 400;
-      setSize((prev) =>
-        prev.width === width && prev.height === height ? prev : { width, height },
-      );
-    };
-
-    updateSize();
-
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateSize);
-      observer.observe(el);
-      return () => observer.disconnect();
-    }
-
-    window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
-  }, []);
-
-  // Compute plot bounds matching chartRenderer.computeChartViewport geometry
-  const computePlotBounds = useCallback((): {
-    plotLeft: number;
-    plotTop: number;
-    plotRight: number;
-    plotBottom: number;
-    plotWidth: number;
-    plotHeight: number;
-    minPrice: number;
-    maxPrice: number;
-  } | null => {
+  // Compute plot bounds from the live canvas rect (adapts to fullscreen automatically)
+  const computePlotBounds = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas || visibleCandles.length === 0) return null;
 
-    const safeW = Math.max(260, size.width);
-    const safeH = Math.max(220, size.height);
+    const rect = canvas.getBoundingClientRect();
+    const safeW = Math.max(260, rect.width);
+    const safeH = Math.max(220, rect.height);
     const outerPadX = 12;
     const headerH = 12;
     const footerH = 26;
@@ -184,7 +152,7 @@ export function AnalysisChart({
     const maxPrice = rawMax + pad;
 
     return { plotLeft, plotTop, plotRight, plotBottom, plotWidth, plotHeight, minPrice, maxPrice };
-  }, [size, visibleCandles, engineOutput]);
+  }, [visibleCandles, engineOutput]);
 
   // Render chart
   useEffect(() => {
@@ -194,13 +162,14 @@ export function AnalysisChart({
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.floor(size.width * dpr);
-    canvas.height = Math.floor(size.height * dpr);
-    canvas.style.width = `${size.width}px`;
-    canvas.style.height = `${size.height}px`;
+    const rect = canvas.getBoundingClientRect();
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+    canvas.style.width = `${rect.width}px`;
+    canvas.style.height = `${rect.height}px`;
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    renderChartCanvas(ctx, size.width, size.height, {
+    renderChartCanvas(ctx, Math.floor(rect.width), Math.floor(rect.height), {
       candles: visibleCandles,
       engineOutput,
       symbol,
@@ -209,26 +178,46 @@ export function AnalysisChart({
       exportMode: false,
       crosshair,
     });
-  }, [size, visibleCandles, engineOutput, symbol, timeframe, overlays, crosshair]);
+  }, [visibleCandles, engineOutput, symbol, timeframe, overlays, crosshair, isFullscreen]);
 
-  // Gesture handlers
+  // Resize observer
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      const w = Math.max(280, Math.floor(rect.width));
+      const h = Math.max(220, Math.floor(rect.height));
+      // size is only used as a fallback; canvas rect is the source of truth
+      void w;
+      void h;
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(el);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, []);
+
+  // ---- Gesture handlers (pointer events only; they cover touch + mouse) ----
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
       const canvas = canvasRef.current;
       if (!canvas) return;
-
-      // Prevent page scroll and text selection
-      e.preventDefault();
 
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
 
-      activeTouchesRef.current.set(e.pointerId, { x, y });
+      activeTouchesRef.current.set(e.pointerId, { x, y, startX: x, startY: y });
 
       if (activeTouchesRef.current.size === 1) {
-        // Single finger - potential pan or long press
-        isDraggingRef.current = false;
+        // Single pointer: potential pan or long-press crosshair
+        isPanningRef.current = false;
         const timer = window.setTimeout(() => {
           const bounds = computePlotBounds();
           if (!bounds) return;
@@ -240,13 +229,19 @@ export function AnalysisChart({
             chartWindow,
           );
           if (candle) {
-            const cy = priceToY(candle.ohlc.close, bounds.minPrice, bounds.maxPrice, bounds.plotTop, bounds.plotHeight);
+            const cy = priceToY(
+              candle.ohlc.close,
+              bounds.minPrice,
+              bounds.maxPrice,
+              bounds.plotTop,
+              bounds.plotHeight,
+            );
             setCrosshair({ ...candle, y: cy });
           }
         }, LONG_PRESS_MS);
         longPressTimerRef.current = timer;
       } else if (activeTouchesRef.current.size === 2) {
-        // Two fingers - pinch zoom
+        // Two pointers: pinch zoom
         if (longPressTimerRef.current) {
           window.clearTimeout(longPressTimerRef.current);
           longPressTimerRef.current = null;
@@ -259,13 +254,12 @@ export function AnalysisChart({
         pinchStartRef.current = { distance: Math.max(1, dist), count: chartWindow.count, anchorX };
       }
     },
-    [candles, chartWindow, size, computePlotBounds],
+    [candles, chartWindow, computePlotBounds],
   );
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (!activeTouchesRef.current.has(e.pointerId)) return;
-
       e.preventDefault();
 
       const canvas = canvasRef.current;
@@ -275,29 +269,35 @@ export function AnalysisChart({
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
 
-      const previousTouch = activeTouchesRef.current.get(e.pointerId);
-      activeTouchesRef.current.set(e.pointerId, { x, y });
+      const touch = activeTouchesRef.current.get(e.pointerId);
+      if (!touch) return;
+
+      const dx = x - touch.x;
+      activeTouchesRef.current.set(e.pointerId, { x, y, startX: touch.startX, startY: touch.startY });
 
       const bounds = computePlotBounds();
       if (!bounds) return;
 
       if (activeTouchesRef.current.size === 1) {
-        if (previousTouch && !isDraggingRef.current && longPressTimerRef.current) {
-          const dx = x - previousTouch.x;
-          const dy = y - previousTouch.y;
-          if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_THRESHOLD) {
+        if (!isPanningRef.current && longPressTimerRef.current) {
+          const moveDist = Math.hypot(x - touch.startX, y - touch.startY);
+          if (moveDist > LONG_PRESS_MOVE_THRESHOLD) {
             window.clearTimeout(longPressTimerRef.current);
             longPressTimerRef.current = null;
-            isDraggingRef.current = true;
+            isPanningRef.current = true;
+            panStartRef.current = { start: chartWindow.start, startX: x };
           }
         }
 
-        if (isDraggingRef.current && previousTouch) {
-          const dx = x - previousTouch.x;
-          // Dragging right (positive dx) shows later candles → start decreases
-          queueWindowUpdate((prev) => panChartWindow(prev, candles.length, -dx, bounds.plotWidth));
+        if (isPanningRef.current && panStartRef.current) {
+          // Drag right (+dx) shows later candles → start increases
+          const pixelsPerBar = bounds.plotWidth / Math.max(1, Math.min(chartWindow.count, candles.length));
+          const totalDeltaX = x - panStartRef.current.startX;
+          const barsToMove = totalDeltaX / pixelsPerBar;
+          const newStart = panStartRef.current.start + barsToMove;
+          setChartWindow((prev) => clampChartWindow({ ...prev, start: newStart }, candles.length));
         } else if (longPressTimerRef.current) {
-          // Still potential long press - update crosshair preview position
+          // Still a potential long press: preview crosshair under the finger
           const candle = findCrosshairCandle(
             candles,
             x,
@@ -306,22 +306,30 @@ export function AnalysisChart({
             chartWindow,
           );
           if (candle) {
-            const cy = priceToY(candle.ohlc.close, bounds.minPrice, bounds.maxPrice, bounds.plotTop, bounds.plotHeight);
+            const cy = priceToY(
+              candle.ohlc.close,
+              bounds.minPrice,
+              bounds.maxPrice,
+              bounds.plotTop,
+              bounds.plotHeight,
+            );
             setCrosshair({ ...candle, y: cy });
           }
         }
       } else if (activeTouchesRef.current.size === 2 && pinchStartRef.current) {
-        // Pinch zoom
+        // Pinch zoom: scale = currentDistance / startDistance
+        // scale > 1 (fingers apart) → fewer bars = zoom in
+        // scale < 1 (fingers together) → more bars = zoom out
         const touches = Array.from(activeTouchesRef.current.values());
         const dist = getDistance(touches[0], touches[1]);
         const mid = getMidpoint(touches[0], touches[1]);
         const scale = dist / pinchStartRef.current.distance;
         const newCount = Math.round(pinchStartRef.current.count / Math.max(0.01, scale));
         const anchor = (mid.x - bounds.plotLeft) / bounds.plotWidth;
-        queueWindowUpdate((prev) => zoomChartWindow(prev, candles.length, newCount, anchor));
+        setChartWindow((prev) => zoomChartWindow(prev, candles.length, newCount, anchor));
       }
     },
-    [candles.length, chartWindow, size, computePlotBounds],
+    [candles.length, chartWindow, computePlotBounds],
   );
 
   const handlePointerUp = useCallback(
@@ -334,10 +342,11 @@ export function AnalysisChart({
       }
 
       if (activeTouchesRef.current.size === 0) {
-        isDraggingRef.current = false;
+        isPanningRef.current = false;
+        panStartRef.current = null;
         pinchStartRef.current = null;
 
-        // Check for double tap to reset
+        // Double tap to reset to latest candles
         const now = Date.now();
         if (now - lastTapRef.current < DOUBLE_TAP_MS) {
           setChartWindow(latestChartWindow(candles.length));
@@ -345,33 +354,26 @@ export function AnalysisChart({
         }
         lastTapRef.current = now;
 
-        // Hide crosshair on release unless it was explicitly set by long press
-        if (!isDraggingRef.current) {
+        // Hide crosshair on release unless we were panning
+        if (!isPanningRef.current) {
           setCrosshair(null);
         }
-      } else if (activeTouchesRef.current.size === 1 && pinchStartRef.current) {
-        // Went from 2 to 1 finger - reset pinch
-        pinchStartRef.current = null;
       }
     },
     [candles.length],
   );
 
-  const handlePointerLeave = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      activeTouchesRef.current.delete(e.pointerId);
-      if (longPressTimerRef.current) {
-        window.clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
-      if (activeTouchesRef.current.size === 0) {
-        isDraggingRef.current = false;
-        pinchStartRef.current = null;
-        setCrosshair(null);
-      }
-    },
-    [],
-  );
+  const handlePointerLeave = useCallback(() => {
+    if (longPressTimerRef.current) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    activeTouchesRef.current.clear();
+    isPanningRef.current = false;
+    panStartRef.current = null;
+    pinchStartRef.current = null;
+    setCrosshair(null);
+  }, []);
 
   // Mouse wheel zoom (desktop)
   const handleWheel = useCallback(
@@ -385,57 +387,14 @@ export function AnalysisChart({
       const bounds = computePlotBounds();
       if (!bounds) return;
 
-      // Zoom centered on mouse position
       const anchor = (x - bounds.plotLeft) / bounds.plotWidth;
       const zoomFactor = e.deltaY > 0 ? 1.2 : 1 / 1.2;
       const newCount = Math.round(chartWindow.count * zoomFactor);
 
       setChartWindow((prev) => zoomChartWindow(prev, candles.length, newCount, anchor));
     },
-    [candles.length, chartWindow.count, size, computePlotBounds],
+    [candles.length, chartWindow.count, computePlotBounds],
   );
-
-  // Mouse drag to pan (desktop)
-  const [isMouseDown, setIsMouseDown] = useState(false);
-  const lastMouseXRef = useRef<number>(0);
-
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
-      e.preventDefault();
-      setIsMouseDown(true);
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      lastMouseXRef.current = e.clientX - rect.left;
-    },
-    [],
-  );
-
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLCanvasElement>) => {
-      if (!isMouseDown) return;
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-
-      const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const dx = x - lastMouseXRef.current;
-      lastMouseXRef.current = x;
-
-      const bounds = computePlotBounds();
-      if (!bounds) return;
-      setChartWindow((prev) => panChartWindow(prev, candles.length, -dx, bounds.plotWidth));
-    },
-    [candles.length, isMouseDown, size, computePlotBounds],
-  );
-
-  const handleMouseUp = useCallback(() => {
-    setIsMouseDown(false);
-  }, []);
-
-  const handleMouseLeave = useCallback(() => {
-    setIsMouseDown(false);
-  }, []);
 
   const toggleOverlay = (key: keyof OverlayVisibility) => {
     setOverlays((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -462,7 +421,6 @@ export function AnalysisChart({
     }
   };
 
-  // Window preset buttons
   const setWindowPreset = (count: number) => {
     setChartWindow((prev) => clampChartWindow({ ...prev, count }, candles.length));
     setCrosshair(null);
@@ -474,7 +432,10 @@ export function AnalysisChart({
     trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
 
   return (
-    <div className="status-box">
+    <div
+      ref={fullscreenHostRef}
+      className={`status-box ${isFullscreen ? 'fullscreen' : ''}`}
+    >
       <div className="chart-header">
         <div className="chart-title-group">
           <h2 className="section-title">
@@ -500,6 +461,13 @@ export function AnalysisChart({
             disabled={loading}
           >
             {loading ? 'Loading...' : 'Refresh'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={toggleFullscreen}
+          >
+            {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
           </button>
           <button
             type="button"
@@ -552,11 +520,7 @@ export function AnalysisChart({
           onPointerLeave={handlePointerLeave}
           onPointerCancel={handlePointerLeave}
           onWheel={handleWheel}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseLeave}
-          style={{ touchAction: 'none' }}
+          style={{ touchAction: 'none', display: 'block', width: '100%' }}
         />
       </div>
 

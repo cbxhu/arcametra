@@ -334,6 +334,46 @@ body {
   border-radius: 8px;
 }
 
+/* Fullscreen mode for the chart */
+.status-box.fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1000;
+  background: var(--bg);
+  border: none;
+  border-radius: 0;
+  padding: 0.5rem;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.status-box.fullscreen .chart-canvas-wrap {
+  height: 70vh;
+  min-height: 400px;
+}
+
+.status-box.fullscreen .chart-canvas-wrap canvas {
+  width: 100%;
+  height: auto;
+}
+
+.status-box.fullscreen .btn {
+  padding: 0.5rem 0.9rem;
+  font-size: 0.95rem;
+}
+
+@media (max-width: 480px) {
+  .status-box.fullscreen {
+    padding: 0.25rem;
+  }
+  .status-box.fullscreen .chart-canvas-wrap {
+    height: 65vh;
+    min-height: 300px;
+  }
+}
+
 .chart-canvas-wrap canvas {
   display: block;
   width: 100%;
