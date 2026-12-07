@@ -26,12 +26,16 @@ export function AIChat({ context }: AIChatProps = {}) {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const engineRef = useRef<any>(null);
+  const mountedRef = useRef(true);
+  const initializedRef = useRef(false);
+  const initTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const SYSTEM_PROMPT = `You are Arcametra's trading assistant. You talk about markets, ICT/SMC concepts (order blocks, fair value gaps, liquidity, BOS, CHoCH, structure), crypto, forex, gold, and economic news.
 Keep answers short, clear, and practical. Do NOT give financial advice, buy/sell signals, or tell the user what to trade. Always end with a reminder that this is not financial advice.
 Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context?.timeframe ? `timeframe=${context.timeframe}, ` : ''}${context?.trend ? `trend=${context.trend}, ` : ''}${context?.recentNews ? `recent news: ${context.recentNews}` : ''}`;
 
   const initEngine = useCallback(async () => {
+    if (initializedRef.current) return;
     if (!('gpu' in navigator)) {
       setStatus('error');
       setError('WebGPU is not available on this device. AI chat requires a browser with WebGPU support.');
@@ -39,23 +43,62 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
     }
     setStatus('downloading');
     setError(null);
+    initializedRef.current = true;
+
+    // Safety timeout: if model doesn't settle within 60s, stop showing download UI
+    initTimeoutRef.current = setTimeout(() => {
+      if (mountedRef.current && status === 'downloading') {
+        setError('Model download is taking longer than expected. Please check your connection and try again.');
+      }
+    }, 60000);
+
     try {
       const { CreateMLCEngine } = await import('@mlc-ai/web-llm');
       const engine = await CreateMLCEngine(MODEL, {
         initProgressCallback: (report: any) => {
-          setDownloadProgress(report?.progress ?? 0);
+          if (!mountedRef.current) return;
+          const p = report?.progress ?? 0;
+          setDownloadProgress(p);
+          if (p >= 1) {
+            // Progress reached 1.0 — engine is ready (may have been loaded from cache)
+            setStatus('ready');
+            setDownloadProgress(100);
+            if (initTimeoutRef.current) {
+              clearTimeout(initTimeoutRef.current);
+              initTimeoutRef.current = null;
+            }
+          }
         },
       });
+      if (!mountedRef.current) return;
       engineRef.current = engine;
       setStatus('ready');
+      setDownloadProgress(100);
+      if (initTimeoutRef.current) {
+        clearTimeout(initTimeoutRef.current);
+        initTimeoutRef.current = null;
+      }
     } catch (err) {
+      if (!mountedRef.current) return;
       setStatus('error');
       setError(err instanceof Error ? err.message : 'Failed to load AI chat model.');
+      if (initTimeoutRef.current) {
+        clearTimeout(initTimeoutRef.current);
+        initTimeoutRef.current = null;
+      }
     }
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     void initEngine();
+    return () => {
+      mountedRef.current = false;
+      if (initTimeoutRef.current) {
+        clearTimeout(initTimeoutRef.current);
+        initTimeoutRef.current = null;
+      }
+    };
   }, [initEngine]);
 
   const sendMessage = useCallback(async () => {
@@ -114,7 +157,10 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
       {status === 'error' && (
         <div className="ai-error">
           <p className="error-text">{error}</p>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void initEngine()}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+            initializedRef.current = false;
+            void initEngine();
+          }}>
             Retry
           </button>
         </div>

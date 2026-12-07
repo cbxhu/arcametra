@@ -947,3 +947,72 @@ body {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* AI Chat responsive styles */
+.ai-chat {
+  padding: 0.5rem;
+}
+
+.ai-download {
+  gap: 0.5rem;
+}
+
+.ai-messages {
+  max-height: 260px;
+}
+
+.ai-message.ai-content {
+  max-width: 90%;
+}
+
+.ai-input-row {
+  flex-direction: column;
+}
+
+.ai-input {
+  width: 100%;
+}
+
+.ai-input-row .btn {
+  width: 100%;
+}
+
+/* Mobile responsive */
+@media (max-width: 480px) {
+  .ai-chat {
+    gap: 0.5rem;
+  }
+
+  .ai-download {
+    padding: 0.6rem;
+  }
+
+  .ai-messages {
+    max-height: 220px;
+    gap: 0.5rem;
+  }
+
+  .ai-message .ai-content {
+    max-width: 92%;
+    font-size: 0.85rem;
+    padding: 0.5rem 0.7rem;
+  }
+
+  .ai-input-row {
+    gap: 0.4rem;
+  }
+
+  .ai-input {
+    font-size: 0.85rem;
+    padding: 0.5rem 0.7rem;
+  }
+
+  .ai-input-row .btn {
+    padding: 0.5rem 0.8rem;
+    font-size: 0.85rem;
+  }
+
+  .muted-sm {
+    font-size: 0.78rem;
+  }
+}
