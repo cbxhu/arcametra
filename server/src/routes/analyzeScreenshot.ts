@@ -14,11 +14,13 @@ import {
   consumeAnalysisQuota,
   ensureProfile,
   getCurrentMonthUtc,
+  getMonthlyUsage,
   resolveEffectivePlan,
   type ConsumeQuotaResult,
   type ProfileRow,
 } from '../services/plans.js';
-import { deterministicExplanation, generateGeminiExplanation } from '../services/explanations.js';
+import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
+import { checkUserCooldown, llmFriendlyError } from '../lib/llm.js';
 
 export interface SavedAnalysis {
   id: string;
@@ -99,31 +101,38 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
 
       const planInfo = resolveEffectivePlan(profile);
 
-      // Super admins bypass analysis quota entirely.
-      let quotaResult: ConsumeQuotaResult;
-      if (planInfo.isSuperAdmin) {
-        quotaResult = {
-          allowed: true,
-          quota: buildQuotaSummary(month, null, 0),
-        };
-      } else {
-        quotaResult = deps.consumeQuota
-          ? await deps.consumeQuota(user.id, month, planInfo.monthlyLimit)
-          : await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
+      // Per-user cooldown (10s) on screenshot analysis to stay inside free-tier
+      // rate limits. Super admins bypass.
+      if (!planInfo.isSuperAdmin) {
+        const cooldown = checkUserCooldown(user.id, 10_000);
+        if (!cooldown.ok) {
+          res.status(429).json({
+            error: 'screenshot_cooldown',
+            message: 'Please wait a moment before analyzing another screenshot.',
+            retryAfterMs: cooldown.retryAfterMs,
+          });
+          return;
+        }
       }
 
-      if (!quotaResult.allowed) {
-        res.status(403).json({
-          error: 'quota_exceeded',
-          message:
-            'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: quotaResult.quota,
-        });
-        return;
+      // Pre-check quota (read only). Quota is consumed only after the provider
+      // call succeeds, so a failed analysis never deducts the monthly limit.
+      if (!planInfo.isSuperAdmin && !usingCustomDeps) {
+        const used = await getMonthlyUsage(supabase!, user.id, month);
+        if (planInfo.monthlyLimit !== null && used >= planInfo.monthlyLimit) {
+          res.status(403).json({
+            error: 'quota_exceeded',
+            message:
+              'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+            plan: planInfo.effectivePlan,
+            quota: buildQuotaSummary(month, planInfo.monthlyLimit, used),
+          });
+          return;
+        }
       }
 
-      // Step 1: Analyze the screenshot with Gemini vision to extract price levels
+      // Step 1: Analyze the screenshot with NVIDIA NIM vision to extract price levels.
+      // If this fails, no quota is consumed (see consume step below).
       const screenshotResult = deps.analyzeScreenshot
         ? await deps.analyzeScreenshot(imageBase64, mimeType)
         : await analyzeScreenshot(imageBase64, mimeType);
@@ -153,12 +162,35 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
       const result = analyzeIctSmc(symbol, timeframe, candles);
       const resultJson = result as unknown as Record<string, unknown>;
 
-      // Step 4: Generate explanation (Gemini or deterministic fallback)
+      // Step 4: Generate explanation (LLM or deterministic fallback).
+      // LLM failure is covered by the deterministic fallback, so analysis
+      // still counts as successful and consumes quota.
       const explanation =
-        (await generateGeminiExplanation(result, symbol, timeframe)) ??
+        (await generateLlmExplanation(result, symbol, timeframe)) ??
         deterministicExplanation(result, symbol, timeframe);
 
-      // Step 5: Save analysis record
+      // Step 5: Consume quota only after the provider call succeeded.
+      let quotaResult: ConsumeQuotaResult;
+      if (planInfo.isSuperAdmin) {
+        quotaResult = { allowed: true, quota: buildQuotaSummary(month, null, 0) };
+      } else if (usingCustomDeps) {
+        quotaResult = await deps.consumeQuota!(user.id, month, planInfo.monthlyLimit);
+      } else {
+        quotaResult = await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
+      }
+
+      if (!quotaResult.allowed) {
+        res.status(403).json({
+          error: 'quota_exceeded',
+          message:
+            'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          plan: planInfo.effectivePlan,
+          quota: quotaResult.quota,
+        });
+        return;
+      }
+
+      // Step 6: Save analysis record
       let analysis: SavedAnalysis;
       if (deps.saveAnalysis) {
         analysis = await deps.saveAnalysis({
@@ -196,9 +228,12 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         disclaimer: 'Not financial advice. Screenshot-extracted prices are approximate.',
       });
     } catch (err) {
-      res.status(500).json({
+      // Never surface raw provider JSON to the client. Log full details
+      // server-side and return a short friendly message.
+      const { statusCode, message } = llmFriendlyError(err);
+      res.status(statusCode).json({
         error: 'analyze_screenshot_failed',
-        message: err instanceof Error ? err.message : 'Unable to analyze screenshot',
+        message,
       });
     }
   });

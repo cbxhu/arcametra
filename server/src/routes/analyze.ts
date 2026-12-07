@@ -13,11 +13,13 @@ import {
   consumeAnalysisQuota,
   ensureProfile,
   getCurrentMonthUtc,
+  getMonthlyUsage,
   resolveEffectivePlan,
   type ConsumeQuotaResult,
   type ProfileRow,
 } from '../services/plans.js';
-import { deterministicExplanation, generateGeminiExplanation } from '../services/explanations.js';
+import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
+import { llmFriendlyError } from '../lib/llm.js';
 
 export interface SavedAnalysis {
   id: string;
@@ -92,28 +94,20 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
 
       const planInfo = resolveEffectivePlan(profile);
 
-      // Super admins bypass analysis quota entirely.
-      let quotaResult: ConsumeQuotaResult;
-      if (planInfo.isSuperAdmin) {
-        quotaResult = {
-          allowed: true,
-          quota: buildQuotaSummary(month, null, 0),
-        };
-      } else {
-        quotaResult = deps.consumeQuota
-          ? await deps.consumeQuota(user.id, month, planInfo.monthlyLimit)
-          : await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
-      }
-
-      if (!quotaResult.allowed) {
-        res.status(403).json({
-          error: 'quota_exceeded',
-          message:
-            'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: quotaResult.quota,
-        });
-        return;
+      // Pre-check quota (read only). Quota is consumed only after the analysis
+      // succeeds, so a failed run never deducts the monthly limit.
+      if (!planInfo.isSuperAdmin && !usingCustomDeps) {
+        const used = await getMonthlyUsage(supabase!, user.id, month);
+        if (planInfo.monthlyLimit !== null && used >= planInfo.monthlyLimit) {
+          res.status(403).json({
+            error: 'quota_exceeded',
+            message:
+              'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+            plan: planInfo.effectivePlan,
+            quota: buildQuotaSummary(month, planInfo.monthlyLimit, used),
+          });
+          return;
+        }
       }
 
       let candles: EngineCandle[];
@@ -147,8 +141,29 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         : analyzeIctSmc(rawSymbol, rawTimeframe, candles);
       const resultJson = result as unknown as Record<string, unknown>;
       const explanation =
-        (await generateGeminiExplanation(result, rawSymbol, rawTimeframe)) ??
+        (await generateLlmExplanation(result, rawSymbol, rawTimeframe)) ??
         deterministicExplanation(result, rawSymbol, rawTimeframe);
+
+      // Consume quota only after the analysis succeeded.
+      let quotaResult: ConsumeQuotaResult;
+      if (planInfo.isSuperAdmin) {
+        quotaResult = { allowed: true, quota: buildQuotaSummary(month, null, 0) };
+      } else if (usingCustomDeps) {
+        quotaResult = await deps.consumeQuota!(user.id, month, planInfo.monthlyLimit);
+      } else {
+        quotaResult = await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
+      }
+
+      if (!quotaResult.allowed) {
+        res.status(403).json({
+          error: 'quota_exceeded',
+          message:
+            'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          plan: planInfo.effectivePlan,
+          quota: quotaResult.quota,
+        });
+        return;
+      }
 
       let analysis: SavedAnalysis;
       if (deps.saveAnalysis) {
@@ -185,9 +200,12 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         disclaimer: 'Not financial advice.',
       });
     } catch (err) {
-      res.status(500).json({
+      // Never surface raw provider JSON to the client. Log full details
+      // server-side and return a short friendly message.
+      const { statusCode, message } = llmFriendlyError(err);
+      res.status(statusCode).json({
         error: 'analyze_failed',
-        message: err instanceof Error ? err.message : 'Unable to run analysis',
+        message,
       });
     }
   });
