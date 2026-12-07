@@ -26,8 +26,13 @@ Follow these steps in order from any web browser. Every service below uses a **f
    - **Port**: `465`
    - **Username**: your Gmail address
    - **Password**: the 16-character Gmail App Password
-3. In Supabase Dashboard → **Authentication → Email Templates**, make sure BOTH **Magic Link** and **Confirm signup** include `{{ .Token }}` (e.g., `Your Arcametra code is: {{ .Token }}`) so both new signups and returning logins receive a 6-digit numeric code they can type into the form.
+3. In Supabase Dashboard → **Authentication → Email Templates**, make sure these three templates include `{{ .Token }}`:
+   - **Confirm signup** — used when a new email+password account needs email confirmation before first sign-in.
+   - **Magic Link** — used for email OTP sign-in/sign-up (6-digit code).
+   - **Reset password** — used for the forgot-password flow (sends a reset link so the user can set a new password).
+   Example body: `Your Arcametra code is: {{ .Token }}` or `Reset your password: {{ .ConfirmationURL }}`.
 4. In Supabase Dashboard → **Authentication → Sign In / Providers** (and **User Signups**), ensure **Email** provider and **Allow new users to sign up** are enabled.
+5. (Optional but recommended) Under **Authentication → Email Templates → Reset password**, set the **Redirect URL** to your Vercel login page (e.g., `https://<your-vercel-app>.vercel.app/login`) so the reset link returns users to the sign-in page after they set a new password.
 
 ### 2b. Google Sign-In
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) → **APIs & Services → Credentials → Create Credentials → OAuth client ID** (Web application).

@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
-type AuthMode = 'signin' | 'signup';
+type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'reset-password' | 'verify-otp';
 
 export function AuthCard() {
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,6 +28,7 @@ export function AuthCard() {
 
   const client = supabase;
   const isSignUp = mode === 'signup';
+  const isSignIn = mode === 'signin';
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -35,9 +38,16 @@ export function AuthCard() {
     setError(null);
   };
 
-  const handleGoogleSignIn = async () => {
-    setError(null);
+  const clearMessages = useCallback(() => {
     setMessage(null);
+    setError(null);
+  }, []);
+
+  /*──────────────────────────────────────────────
+   * Google OAuth (unchanged)
+   *─────────────────────────────────────────────*/
+  const handleGoogleSignIn = async () => {
+    clearMessages();
     setBusy(true);
     const { error: oauthError } = await client.auth.signInWithOAuth({
       provider: 'google',
@@ -45,21 +55,147 @@ export function AuthCard() {
         redirectTo: window.location.origin,
       },
     });
+    setBusy(false);
     if (oauthError) {
       setError(oauthError.message);
-      setBusy(false);
     }
   };
 
+  /*──────────────────────────────────────────────
+   * Email + Password sign up
+   *─────────────────────────────────────────────*/
+  const handleSignUp = async (e: FormEvent) => {
+    e.preventDefault();
+    clearMessages();
+    const trimmedEmail = email.trim();
+    const pwd = password.trim();
+    if (!trimmedEmail || !pwd) {
+      setError('Please enter both email and password.');
+      return;
+    }
+    if (pwd.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    setBusy(true);
+    const { error: signUpError } = await client.auth.signUp({
+      email: trimmedEmail,
+      password: pwd,
+      options: {
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
+    });
+    setBusy(false);
+
+    if (signUpError) {
+      setError(signUpError.message);
+      return;
+    }
+
+    setMessage(
+      'Account created. Check your email to confirm your address, then sign in with your password.',
+    );
+    switchMode('signin');
+  };
+
+  /*──────────────────────────────────────────────
+   * Email + Password sign in
+   *─────────────────────────────────────────────*/
+  const handleSignIn = async (e: FormEvent) => {
+    e.preventDefault();
+    clearMessages();
+    const trimmedEmail = email.trim();
+    const pwd = password.trim();
+    if (!trimmedEmail || !pwd) {
+      setError('Please enter both email and password.');
+      return;
+    }
+
+    setBusy(true);
+    const { error: signInError } = await client.auth.signInWithPassword({
+      email: trimmedEmail,
+      password: pwd,
+    });
+    setBusy(false);
+
+    if (signInError) {
+      setError(signInError.message);
+      return;
+    }
+  };
+
+  /*──────────────────────────────────────────────
+   * Forgot password → send reset email
+   *─────────────────────────────────────────────*/
+  const handleForgotPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    clearMessages();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError('Please enter your email address.');
+      return;
+    }
+
+    setBusy(true);
+    const { error: resetError } = await client.auth.resetPasswordForEmail(trimmedEmail, {
+      redirectTo: `${window.location.origin}/login`,
+    });
+    setBusy(false);
+
+    if (resetError) {
+      setError(resetError.message);
+      return;
+    }
+
+    setMessage(
+      `Password reset instructions sent to ${trimmedEmail}. Check your inbox (and spam folder).`,
+    );
+    setMode('signin');
+  };
+
+  /*──────────────────────────────────────────────
+   * Reset password (from recovery link)
+   *─────────────────────────────────────────────*/
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    clearMessages();
+    const newPwd = password.trim();
+    const confirmPwd = confirmPassword.trim();
+    if (!newPwd || newPwd.length < 6) {
+      setError('Please enter a new password (at least 6 characters).');
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setBusy(true);
+    const { error: updateError } = await client.auth.updateUser({ password: newPwd });
+    setBusy(false);
+
+    if (updateError) {
+      setError(updateError.message);
+      return;
+    }
+
+    setMessage('Password reset successful. You can now sign in with your new password.');
+    switchMode('signin');
+  };
+
+  /*──────────────────────────────────────────────
+   * OTP (email code) — alternative login method
+   *─────────────────────────────────────────────*/
   const sendOtpCode = async (targetEmail: string) => {
     setBusy(true);
-    setError(null);
-    setMessage(null);
+    clearMessages();
 
     const { error: otpError } = await client.auth.signInWithOtp({
       email: targetEmail,
       options: {
         shouldCreateUser: true,
+        emailRedirectTo: `${window.location.origin}/login`,
       },
     });
 
@@ -91,8 +227,7 @@ export function AuthCard() {
     if (!trimmedEmail || !trimmedCode) return;
 
     setBusy(true);
-    setError(null);
-    setMessage(null);
+    clearMessages();
 
     const { error: verifyError } = await client.auth.verifyOtp({
       email: trimmedEmail,
@@ -106,14 +241,42 @@ export function AuthCard() {
     }
   };
 
+  /*──────────────────────────────────────────────
+   * Detect Supabase recovery URL params (?type=recovery&...)
+   *─────────────────────────────────────────────*/
+  useEffect(() => {
+    if (!supabase) return;
+    const params = new URLSearchParams(window.location.search);
+    const type = params.get('type');
+    if (type === 'recovery' || type === 'signup') {
+      const tokenHash = params.get('token_hash');
+      if (tokenHash) {
+        // Handle recovery/signup confirmation via token_hash
+        void client.auth.verifyOtp({ token_hash: tokenHash, type: type as any }).then(() => {
+          // Clean URL params without reload
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setMode('signin');
+          setMessage('Account verified. You can now sign in with your password.');
+        });
+      } else if (type === 'recovery') {
+        // No token_hash → show reset password form
+        setMode('reset-password');
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    }
+  }, [supabase]);
+
+  /*──────────────────────────────────────────────
+   * Render
+   *─────────────────────────────────────────────*/
   return (
     <section className="card">
       <div className="auth-tabs" role="tablist" aria-label="Account access">
         <button
           type="button"
           role="tab"
-          aria-selected={!isSignUp}
-          className={`auth-tab ${!isSignUp ? 'auth-tab-active' : ''}`}
+          aria-selected={isSignIn}
+          className={`auth-tab ${isSignIn ? 'auth-tab-active' : ''}`}
           onClick={() => switchMode('signin')}
           disabled={busy}
         >
@@ -131,13 +294,19 @@ export function AuthCard() {
         </button>
       </div>
 
-      <h1>{isSignUp ? 'Create your Arcametra account' : 'Sign in to Arcametra'}</h1>
+      <h1>
+        {isSignUp ? 'Create your Arcametra account' : isSignIn ? 'Sign in to Arcametra' : ''}
+      </h1>
+
       <p className="subtitle">
         {isSignUp
-          ? 'Enter your email for a 6-digit code or use Google. New accounts start on the Free plan with 5 analyses per month.'
-          : 'Sign in with Google or an email code. First-time emails also create a Free account with 5 analyses per month.'}
+          ? 'Sign up with email and password, or use Google. New accounts start on the Free plan with 5 analyses per month.'
+          : isSignIn
+            ? 'Sign in with your email and password, or use Google.'
+            : ''}
       </p>
 
+      {/* Google OAuth */}
       <button
         type="button"
         className="btn btn-secondary full-width"
@@ -148,11 +317,178 @@ export function AuthCard() {
       </button>
 
       <div className="divider">
-        <span>or use an email code</span>
+        <span>or use email</span>
       </div>
 
-      {!otpSent ? (
-        <form onSubmit={(e) => void handleSendOtp(e)} className="stack">
+      {/* ── Sign up form ── */}
+      {isSignUp && (
+        <form onSubmit={handleSignUp} className="stack">
+          <label className="field">
+            <span>Email address</span>
+            <input
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <label className="field">
+            <span>Password</span>
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              minLength={6}
+              placeholder="••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <button type="submit" className="btn full-width" disabled={busy}>
+            {busy ? 'Creating account...' : 'Create account'}
+          </button>
+          <p className="muted-sm">
+            Already have an account?{' '}
+            <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
+              Sign in
+            </button>
+          </p>
+        </form>
+      )}
+
+      {/* ── Sign in form ── */}
+      {isSignIn && (
+        <>
+          <form onSubmit={handleSignIn} className="stack">
+            <label className="field">
+              <span>Email address</span>
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <label className="field">
+              <span>Password</span>
+              <input
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <button type="submit" className="btn full-width" disabled={busy}>
+              {busy ? 'Signing in...' : 'Sign in'}
+            </button>
+          </form>
+
+          <div className="row-between" style={{ marginTop: '0.75rem' }}>
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => {
+                setMode('forgot-password');
+                clearMessages();
+              }}
+            >
+              Forgot password?
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => switchMode('signup')}
+            >
+              Create account
+            </button>
+          </div>
+
+          <div className="divider" style={{ marginTop: '1rem' }}>
+            <span>or use an email code</span>
+          </div>
+
+          {!otpSent ? (
+            <form onSubmit={handleSendOtp} className="stack">
+              <label className="field">
+                <span>Email address</span>
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <button type="submit" className="btn full-width" disabled={busy}>
+                {busy ? 'Sending code...' : 'Send sign-in code'}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleVerifyOtp} className="stack">
+              <label className="field">
+                <span>One-time numeric code</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  placeholder="123456"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  disabled={busy}
+                />
+              </label>
+              <button type="submit" className="btn full-width" disabled={busy}>
+                {busy ? 'Verifying...' : 'Verify & Sign In'}
+              </button>
+              <div className="row-between">
+                <button
+                  type="button"
+                  className="link-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setOtpSent(false);
+                    setOtpCode('');
+                    setMessage(null);
+                    setError(null);
+                  }}
+                >
+                  Use a different email
+                </button>
+                <button
+                  type="button"
+                  className="link-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    const trimmed = email.trim();
+                    if (trimmed) void sendOtpCode(trimmed);
+                  }}
+                >
+                  Resend code
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+
+      {/* ── Forgot password form ── */}
+      {mode === 'forgot-password' && (
+        <form onSubmit={handleForgotPassword} className="stack">
           <label className="field">
             <span>Email address</span>
             <input
@@ -166,61 +502,49 @@ export function AuthCard() {
             />
           </label>
           <button type="submit" className="btn full-width" disabled={busy}>
-            {busy
-              ? 'Sending code...'
-              : isSignUp
-                ? 'Send verification code'
-                : 'Send sign-in code'}
+            {busy ? 'Sending reset link...' : 'Send reset link'}
           </button>
+          <p className="muted-sm">
+            Remember your password?{' '}
+            <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
+              Sign in
+            </button>
+          </p>
         </form>
-      ) : (
-        <form onSubmit={(e) => void handleVerifyOtp(e)} className="stack">
+      )}
+
+      {/* ── Reset password form ── */}
+      {mode === 'reset-password' && (
+        <form onSubmit={handleResetPassword} className="stack">
           <label className="field">
-            <span>One-time numeric code</span>
+            <span>New password</span>
             <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
+              type="password"
               required
-              placeholder="123456"
-              value={otpCode}
-              onChange={(e) => setOtpCode(e.target.value)}
+              autoComplete="new-password"
+              minLength={6}
+              placeholder="••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <label className="field">
+            <span>Confirm new password</span>
+            <input
+              type="password"
+              required
+              autoComplete="new-password"
+              minLength={6}
+              placeholder="••••••"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
               disabled={busy}
             />
           </label>
           <button type="submit" className="btn full-width" disabled={busy}>
-            {busy
-              ? 'Verifying...'
-              : isSignUp
-                ? 'Verify & Create Account'
-                : 'Verify & Sign In'}
+            {busy ? 'Resetting...' : 'Reset password'}
           </button>
-          <div className="row-between">
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => {
-                setOtpSent(false);
-                setOtpCode('');
-                setMessage(null);
-                setError(null);
-              }}
-            >
-              Use a different email
-            </button>
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => {
-                const trimmed = email.trim();
-                if (trimmed) void sendOtpCode(trimmed);
-              }}
-            >
-              Resend code
-            </button>
-          </div>
         </form>
       )}
 

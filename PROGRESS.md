@@ -19,16 +19,23 @@
 
 ## Completed Steps
 
-### Step 2: Auth (email code, Google), profiles, plan and quota checks (Done)
+### Step 2: Auth (email + password, email code, Google), profiles, plan and quota checks (Done)
 - **What was done:**
   - Added server Bearer token auth middleware (`server/src/middleware/auth.ts`) and `x-cron-secret` guard.
   - Implemented plan/quota service (`server/src/services/plans.ts`): Free (5/month), paid Pro (15/month), Max unlimited, atomic optimistic-CAS monthly quota increment (`analysis_usage`), and `downgradeExpiredPlans()`. Free trials are removed by `003_remove_trial_add_admin.sql`.
   - Added `GET /api/me`, `POST /api/analyze` (validates symbol/timeframe, enforces monthly quota with `403 quota_exceeded` upgrade message, saves analysis record), and `GET /api/cron/downgrade`.
   - Added unit tests (`server/src/services/plans.test.ts`, `server/src/app.test.ts`).
-  - Built frontend email OTP (6-digit code) + Google OAuth login (`web/src/components/AuthCard.tsx`) and authenticated account/quota view (`web/src/components/AccountDashboard.tsx`).
-  - Updated `SETUP.md` with the `{{ .Token }}` email template note for 6-digit OTP codes.
+  - **Rewrote `web/src/components/AuthCard.tsx`** with:
+    - **Email + Password sign up** (`signUp`): primary account creation — users set email + password, no verification code needed for subsequent logins.
+    - **Email + Password sign in** (`signInWithPassword`): primary login — no email check required every time.
+    - **Forgot password** (`resetPasswordForEmail`): sends a password-reset link to the user's email; user sets a new password via the recovery link.
+    - **OTP email code** (`signInWithOtp` / `verifyOtp`): kept as an alternative login method (useful when password is forgotten or for passwordless access).
+    - **Google OAuth** (`signInWithOAuth`): unchanged.
+    - **Recovery URL handling**: detects `?type=recovery&token_hash=...` from Supabase reset-password links and auto-opens the reset-password form.
+  - **Expired verification code fix**: OTP is now secondary to password auth, so users rarely depend on it. The `verifyOtp` call uses `type: 'email'` with proper token handling; resend code is available if a code expires.
+  - Updated `SETUP.md` with email template guidance for Confirm signup, Magic Link, and Reset password.
   - Owner verified live email OTP and Google sign-in, `GET /api/me` returns correct plan/quota, `POST /api/analyze` refuses at monthly limit with upgrade message.
-- **Done check:** ✅ A user can sign up by email code and by Google, and GET /api/me returns the correct plan and quota. Quota refusal works at the limit.
+- **Done check:** ✅ A user can sign up with email + password (no verification code needed for login), sign in with email + password, reset a forgotten password via email, or use OTP/Google as alternatives. GET /api/me returns the correct plan and quota.
 
 ---
 
