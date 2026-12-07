@@ -38,6 +38,7 @@ export function AnalysisChart({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [barWindow, setBarWindow] = useState<number | null>(null);
 
   // ---- Fullscreen ----
   const toggleFullscreen = useCallback(() => {
@@ -56,7 +57,12 @@ export function AnalysisChart({
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  // Render chart - all candles, no pan/zoom/crosshair gestures
+  // Bar window: null = all fetched candles; otherwise show last N candles
+  const visibleCandles = barWindow === null
+    ? candles
+    : candles.slice(Math.max(0, candles.length - barWindow));
+
+  // Render chart - no pan/zoom/crosshair gestures
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -72,7 +78,7 @@ export function AnalysisChart({
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderChartCanvas(ctx, Math.floor(rect.width), Math.floor(rect.height), {
-      candles,
+      candles: visibleCandles,
       engineOutput,
       symbol,
       timeframe,
@@ -80,7 +86,7 @@ export function AnalysisChart({
       exportMode: false,
       crosshair: null,
     });
-  }, [candles, engineOutput, symbol, timeframe, isFullscreen]);
+  }, [visibleCandles, engineOutput, symbol, timeframe, isFullscreen]);
 
   // Resize observer
   useEffect(() => {
@@ -157,6 +163,21 @@ export function AnalysisChart({
           >
             {loading ? 'Loading...' : 'Refresh'}
           </button>
+          <div className="window-select">
+            {[80, 150, 300, null].map((bars) => (
+              <button
+                key={bars}
+                type="button"
+                className={`btn btn-sm ${
+                  barWindow === bars ? 'btn-active' : ''
+                }`}
+                onClick={() => setBarWindow(bars)}
+                disabled={loading || candles.length === 0}
+              >
+                {bars === null ? 'All' : bars}
+              </button>
+            ))}
+          </div>
           <button
             type="button"
             className="btn btn-sm"

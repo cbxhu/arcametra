@@ -288,6 +288,18 @@ body {
   font-size: 0.82rem;
 }
 
+.window-select {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.window-select .btn-active {
+  background: var(--accent);
+  color: #06101a;
+  border-color: var(--accent);
+}
+
 .chart-toolbar {
   display: flex;
   flex-wrap: wrap;

@@ -155,7 +155,13 @@
 - **News upcoming events**: Updated `NewsPanel.tsx` to show `event_time` for upcoming economic calendar events (formatted as "in 3 h", "in 2 d", etc.) instead of `published_at` "ago" timestamps. Added color-coded importance badges (Low=gray, Medium=amber, High=red) and highlighted upcoming events with an accent border and future-time styling. Added `formatEventTime()` helper. Added `.news-upcoming` and `.news-time-upcoming` CSS in `web/src/styles.css`.
 - **Verification:** server typecheck ✅, build ✅, **76/76 tests pass**; web typecheck ✅, build ✅, **25/25 tests pass**.
 
-### Next: Step 8: Telegram bot for Max plan
+### WebLLM AI chat (Done)
+- **Frontend component** (`web/src/components/AIChat.tsx`): chat interface using the same WebLLM model as LocalExplanation (`Llama-3.2-1B-Instruct-q4f16_1-MLC`, ~500 MB one-time browser install). Shows download progress indicator, retry on load failure, message history (last 10 context), send/clear controls, and "Not financial advice" disclaimer.
+- **System prompt**: scoped to trading, ICT/SMC concepts (order blocks, FVG, liquidity, BOS/CHoCH, structure), crypto, forex, gold, and economic news. Explicitly instructs the model to avoid financial advice, buy/sell signals, or telling the user what to trade.
+- **Context awareness**: receives current symbol/timeframe/trend from the chart dashboard so answers can reference the active market.
+- **Integrated** into `web/src/components/AccountDashboard.tsx` below the UpgradeCheckout section.
+- **CSS** (`web/src/styles.css`): `.ai-chat`, `.ai-download`, `.ai-messages`, `.ai-message`, `.ai-input-row`, `.ai-input`, `.progress-track`, `.progress-fill`, `.ai-error` styles.
+- **Verification:** web typecheck ✅, `vite build` ✅, **25/25 web tests pass**; server typecheck ✅, build ✅, **76/76 server tests pass**.
 - Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.
 
 ### Next: Step 10: Landing page, disclaimers & final polish
