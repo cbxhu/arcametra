@@ -236,3 +236,25 @@
 - **Verification:** server typecheck ✅, build ✅, **78/78 tests pass**; web typecheck ✅, build ✅, **25/25 tests pass**
 - **Owner setup:** add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CONTACT_CHAT_ID` to Render environment variables; create a Telegram bot via @BotFather and get your chat ID
 
+---
+
+### Creative UI redesign — boxes, lines, placeholders (Done)
+- **`web/src/styles.css`** — complete redesign with alive design tokens:
+  - **Gradient border boxes**: `.glow-box`, `.alive-card` (hover lift + glow + border change), `.glass-card` (backdrop blur + inner glow)
+  - **Gradient/divider lines**: `.line-gradient`, `.line-glow`, `.line-dashed-animated` (animated dashed line)
+  - **Shimmer/skeleton placeholders**: `.shimmer`, `.skeleton`, `.skeleton-circle`, `.skeleton-text` (animated gradient shimmer)
+  - **Placeholder box**: `.placeholder-box` with animated conic gradient background
+  - **Creative badges**: `.badge-gradient` (red/amber/emerald/accent), `.badge-pill` (hover glow), `.badge-pulse` / `.badge-pulse-blue` (pulsing animation)
+  - **Animations**: `.float`, `@keyframes shimmer`, `@keyframes skeleton-pulse`, `@keyframes pulse-glow`, `@keyframes pulse-glow-blue`, `@keyframes rotate-conic`, `@keyframes dash-move`
+  - **Page container**: subtle animated radial gradient background blobs
+- **shadcn/ui components** — all updated with creative styling:
+  - **Button**: rounded-xl, glow shadows, hover lift, rotate effect on icon buttons
+  - **Card**: `variant="default" | "glow" | "glass" | "elevated"` — gradient borders, glassmorphism, hover shadows
+  - **Input/Textarea/Select**: rounded-xl, focus ring glow, transition-all
+  - **Separator**: `variant="default" | "gradient" | "glow" | "dashed"`
+  - **Label**: text-text color
+  - **Dialog/Tabs**: zoom/slide-in animations, glow shadows
+- **All pages updated** — Login, Profile, News, Contact, About, Analysis, Plans, Admin, Screenshot, AIChat — each uses `.alive-card`, `.glass-card`, `.card variant="glow|elevated|glass"`, gradient lines, creative placeholders, and lucide-react icons throughout
+- **Verification:** web typecheck ✅, build ✅, **22/22 tests pass**; server typecheck ✅, build ✅, **78/78 tests pass**
+
+

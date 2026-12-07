@@ -5,21 +5,27 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 
 export function LoginPage() {
   return (
-    <section className="page-container flex flex-col items-center justify-center min-h-screen pt-16 pb-24">
-      <Card className="w-full max-w-md p-8">
-        <CardHeader className="text-center space-y-2">
+    <section className="page-container flex flex-col items-center justify-center min-h-screen pt-16 pb-24 relative">
+      {/* Decorative alive background blobs */}
+      <div className="absolute top-0 left-1/4 w-96 h-96 bg-accent/10 rounded-full blur-3xl -z-10 animate-pulse" />
+      <div className="absolute bottom-0 right-1/4 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl -z-10 animate-pulse" style={{ animationDelay: '2s' }} />
+
+      <Card className="w-full max-w-md p-8 glow-box accent-gradient">
+        <CardHeader className="text-center space-y-3">
           <div className="flex items-center justify-center gap-2 mb-2">
-            <ShieldCheck className="w-8 h-8 text-accent" />
-            <CardTitle className="text-2xl">Arcametra</CardTitle>
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent via-accent/90 to-[#1d4ed8] flex items-center justify-center shadow-lg shadow-accent/30">
+              <ShieldCheck className="w-5 h-5 text-slate-900" />
+            </div>
+            <CardTitle className="text-2xl text-gradient">Arcametra</CardTitle>
           </div>
-          <CardDescription>
+          <CardDescription className="text-muted">
             Sign in to access ICT/SMC market analysis, charts, and your account.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <AuthCard />
         </CardContent>
-        <CardFooter className="pt-6 text-center border-t border-border">
+        <CardFooter className="pt-6 text-center border-t border-border/50">
           <CardDescription className="text-sm">
             <Terminal className="w-4 h-4 inline mr-1 text-muted" /> New accounts start on the Free plan with 5 analyses per month.
           </CardDescription>

@@ -38,14 +38,12 @@ function formatRelative(iso: string): string {
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
 
-  // Future dates (upcoming events)
   if (diffMs > 0) {
     if (diffMins < 60) return `in ${diffMins} min`;
     if (diffHours < 24) return `in ${diffHours} h`;
     return `in ${diffDays} d`;
   }
 
-  // Past dates
   const pastMs = -diffMs;
   const pastMins = Math.floor(pastMs / 60000);
   const pastHours = Math.floor(pastMs / 3600000);
@@ -123,16 +121,23 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
     crypto: { label: 'Crypto', icon: DollarSign },
   };
 
+  const importanceVariant = (importance: number) => {
+    if (importance === 3) return 'text-red-400 bg-red-500/10 border-red-500/20 badge-pulse';
+    if (importance === 2) return 'text-amber-400 bg-amber-500/10 border-amber-500/20';
+    return 'text-slate-400 bg-slate-500/10 border-slate-500/20';
+  };
+
   return (
-    <section className="card">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
+    <section className="alive-card p-0">
+      {/* Header */}
+      <div className="p-6 border-b border-border/50 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 mb-1">
-            <span className="mr-2 inline-block w-6 h-6 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-bold">
-              N
-            </span>
-            Market News
-          </h2>
+          <div className="flex items-center gap-2 mb-2">
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
+              <span className="text-white text-xs font-bold">N</span>
+            </div>
+            <h2 className="text-xl font-bold text-gradient">Market News</h2>
+          </div>
           <p className="text-muted text-sm">
             Economic calendar events and headlines affecting gold, crypto, and crude oil.
           </p>
@@ -141,7 +146,7 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
           type="button"
           onClick={() => void loadNews()}
           disabled={loading}
-          className="flex items-center gap-2 px-4 py-2 bg-white border border-border rounded-xl text-sm font-semibold hover:bg-surface/50 hover:border-accent transition-all active:scale-95"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-surface border border-border text-sm font-semibold hover:bg-accent/10 hover:border-accent transition-all duration-200 active:scale-95"
         >
           <RefreshCw className="w-4 h-4" />
           {loading ? 'Refreshing...' : 'Refresh'}
@@ -149,14 +154,14 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
       </div>
 
       {error && (
-        <div className="p-4 mb-6 bg-red-50 border border-red-100 rounded-xl flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
+        <div className="p-6 mb-4 flex items-start gap-3 bg-red-500/10 border border-red-500/20 rounded-xl">
+          <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
           <div>
-            <p className="text-sm text-red-700 font-medium">{error}</p>
+            <p className="text-sm text-red-400 font-medium">{error}</p>
             <button
               type="button"
               onClick={() => void loadNews()}
-              className="mt-2 text-xs text-red-600 hover:underline font-medium"
+              className="mt-2 text-xs text-red-400 hover:underline font-medium"
             >
               Try again
             </button>
@@ -164,59 +169,62 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-        <label className="field-group">
+      {/* Filters */}
+      <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="field-group">
           <span className="block text-xs font-semibold text-muted mb-2 uppercase tracking-wider">Markets</span>
           <select
             value={filterMarkets}
             onChange={(e) => setFilterMarkets(e.target.value as string)}
-            className="w-full px-3 py-2.5 bg-surface border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
+            className="w-full px-4 py-3 rounded-xl bg-surface border border-border text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all duration-200"
           >
             <option value="all">All Markets</option>
             <option value="gold">Gold (XAUUSD)</option>
             <option value="crude">Crude Oil</option>
             <option value="crypto">Crypto (BTC/ETH)</option>
           </select>
-        </label>
-        <label className="field-group">
+        </div>
+        <div className="field-group">
           <span className="block text-xs font-semibold text-muted mb-2 uppercase tracking-wider">Min Importance</span>
           <select
             value={filterImportance ?? ''}
             onChange={(e) =>
               setFilterImportance(e.target.value ? Number(e.target.value) : null)
             }
-            className="w-full px-3 py-2.5 bg-surface border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
+            className="w-full px-4 py-3 rounded-xl bg-surface border border-border text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all duration-200"
           >
             <option value="">Any Importance</option>
             <option value={1}>1 — Low</option>
             <option value={2}>2 — Medium</option>
             <option value={3}>3 — High</option>
           </select>
-        </label>
+        </div>
         <div className="field-group flex flex-col justify-end">
           <span className="block text-xs font-semibold text-muted mb-2 uppercase tracking-wider">Results</span>
-          <span className="px-3 py-2.5 bg-surface border border-border rounded-lg text-sm font-semibold text-slate-700">
+          <span className="px-4 py-3 rounded-xl bg-surface border border-border text-sm font-semibold text-text">
             {filteredItems.length} of {total}
           </span>
         </div>
       </div>
 
       {loading && (
-        <div className="flex flex-col items-center justify-center py-12">
-          <div className="w-8 h-8 border-4 border-border border-t-accent rounded-full animate-spin mb-3" />
+        <div className="p-12 flex flex-col items-center justify-center">
+          <div className="w-10 h-10 border-4 border-border border-t-accent rounded-full animate-spin mb-4" />
           <p className="text-muted text-sm">Loading news...</p>
         </div>
       )}
 
       {!loading && filteredItems.length === 0 && (
-        <div className="py-16 text-center">
-          <Info className="w-10 h-10 text-muted mx-auto mb-3" />
-          <p className="text-lg text-muted font-medium">No news items found.</p>
-          <p className="text-muted text-sm">Try adjusting your market or importance filters.</p>
+        <div className="p-16 text-center">
+          <div className="placeholder-box h-48 flex flex-col items-center justify-center gap-3">
+            <Info className="w-10 h-10 text-muted mx-auto" />
+            <p className="text-lg text-muted font-medium">No news items found.</p>
+            <p className="text-muted text-sm">Try adjusting your market or importance filters.</p>
+          </div>
         </div>
       )}
 
-      <div className="space-y-3">
+      <div className="p-6 space-y-3">
         {filteredItems.map((item) => {
           const hasEventTime = Boolean(item.event_time);
           const displayTime = hasEventTime
@@ -226,42 +234,46 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
           const marketTag = item.markets[0] || 'all';
           const marketInfo = MARKET_LABELS[marketTag] || { label: 'All', icon: Info };
 
+          const MarketIcon = marketInfo.icon;
+
           return (
             <article
               key={item.id}
-              className={`news-card group relative overflow-hidden rounded-xl border border-border bg-white transition-all hover:border-accent/50 hover:shadow-lg hover:-translate-y-1`}
+              className="group relative overflow-hidden rounded-2xl border border-border bg-surface transition-all duration-300 hover:border-accent/60 hover:shadow-xl hover:shadow-accent/10 hover:-translate-y-1"
             >
               {/* Importance accent border */}
               <div
-                className={`absolute top-0 left-0 h-0.5 w-full bg-gradient-to-r from-transparent ${
+                className={`absolute -top-1 -left-1 -right-1 h-1 bg-gradient-to-r from-transparent ${
                   item.importance === 3
                     ? 'via-red-400 to-red-400'
                     : item.importance === 2
                       ? 'via-amber-400 to-amber-400'
-                      : 'via-slate-200 to-slate-200'
+                      : 'via-accent to-accent'
                 }`}
               />
 
-              <div className="p-4">
+              <div className="p-5">
                 <div className="flex flex-wrap items-start gap-2 mb-3">
                   <span
-                    className={`px-2 py-0.5 rounded text-xs font-bold uppercase tracking-tighter text-slate-700 bg-surface border border-border`}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-tighter ${
+                      item.lean === 'bullish'
+                        ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
+                        : item.lean === 'bearish'
+                          ? 'text-red-400 bg-red-500/10 border-red-500/20'
+                          : 'text-slate-400 bg-slate-500/10 border-slate-500/20'
+                    }`}
                   >
                     {LEARN_LABELS[item.lean]}
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded text-xs font-bold uppercase tracking-tighter ${
-                      item.importance === 3
-                        ? 'text-red-600 bg-red-50 border-red-100'
-                        : item.importance === 2
-                          ? 'text-amber-600 bg-amber-50 border-amber-100'
-                          : 'text-slate-600 bg-slate-50 border-slate-100'
-                    }`}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-tighter ${importanceVariant(
+                      item.importance,
+                    )}`}
                   >
                     {IMPORTANCE_LABELS[item.importance]}
                   </span>
                   {isUpcoming && (
-                    <span className="ml-auto px-2 py-0.5 rounded text-xs font-bold uppercase tracking-tighter text-blue-600 bg-blue-50 border-blue-100">
+                    <span className="ml-auto px-3 py-1 rounded-lg text-xs font-bold uppercase tracking-tighter text-blue-400 bg-blue-500/10 border-blue-500/20 badge-pulse-blue">
                       Upcoming
                     </span>
                   )}
@@ -271,35 +283,35 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
                   {item.markets.map((m) => (
                     <span
                       key={m}
-                      className="px-2 py-0.5 rounded bg-surface/50 border border-border/50 text-muted text-xs font-medium uppercase tracking-tighter"
+                      className="px-3 py-1 rounded-lg bg-surface/50 border border-border/50 text-muted text-xs font-medium uppercase tracking-tighter"
                     >
                       {m.toUpperCase()}
                     </span>
                   ))}
                 </div>
 
-                <h3 className="text-lg font-bold text-slate-900 mb-2 group-hover:text-accent transition-colors line-clamp-2">
+                <h3 className="text-lg font-bold text-text mb-2 group-hover:text-accent transition-colors duration-200 line-clamp-2">
                   {item.title}
                 </h3>
 
                 {item.summary && (
-                  <p className="text-muted text-sm mb-3 line-clamp-2 leading-relaxed">
+                  <p className="text-muted text-sm mb-4 line-clamp-2 leading-relaxed">
                     {item.summary}
                   </p>
                 )}
 
-                <div className="flex items-center justify-between pt-3 border-t border-border/50">
+                <div className="flex items-center justify-between pt-4 border-t border-border/50">
                   <div className="flex items-center gap-2 text-xs text-muted">
                     <Clock className="w-3 h-3" />
                     <span>{displayTime}</span>
-                    <span className="mx-1">•</span>
+                    <span className="mx-1 opacity-50">•</span>
                     <span>{item.source}</span>
                   </div>
                   <a
                     href={item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-1 px-3 py-1.5 bg-accent text-slate-900 rounded-lg text-xs font-bold hover:bg-accent/90 hover:shadow-md transition-all active:scale-95"
+                    className="flex items-center gap-1 px-3 py-2 bg-gradient-to-r from-accent to-blue-600 text-slate-900 rounded-xl text-xs font-bold shadow-lg shadow-accent/25 hover:shadow-accent/40 hover:-translate-y-0.5 transition-all duration-200 active:scale-95"
                   >
                     Read more <span className="text-[10px]">→</span>
                   </a>

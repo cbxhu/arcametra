@@ -305,8 +305,9 @@ export function AuthCard() {
    * Render
    *─────────────────────────────────────────────*/
   return (
-    <section className="card">
-      <div className="auth-tabs" role="tablist" aria-label="Account access">
+    <section className="alive-card p-0">
+      <div className="p-6">
+        <div className="auth-tabs" role="tablist" aria-label="Account access">
         <button
           type="button"
           role="tab"
@@ -666,6 +667,7 @@ export function AuthCard() {
 
       {message && <p className="success-text">{message}</p>}
       {error && <p className="error-text">{error}</p>}
-    </section>
+        </div>
+      </section>
   );
 }

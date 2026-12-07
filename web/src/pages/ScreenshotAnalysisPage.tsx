@@ -118,49 +118,55 @@ export function ScreenshotAnalysisPage() {
   };
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
-      <Card className="flex flex-col gap-4">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Link to="/analysis">
-                <Button variant="outline" size="sm">
-                  <ArrowLeft className="w-3 h-3" /> Back to Analysis
-                </Button>
-              </Link>
-              <ImageIcon className="w-5 h-5 text-muted shrink-0" />
-              <CardTitle className="text-xl">Chart Screenshot Analysis</CardTitle>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
-              Sign out
-            </Button>
-          </div>
-        </CardHeader>
-        <CardDescription className="text-sm">
-          Upload a screenshot of any trading chart. The system reads approximate price
-          levels from the image, runs the ICT/SMC engine, and generates an annotated
-          chart you can download.
-        </CardDescription>
+    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
+      <div className="absolute inset-0 -z-10 radial-gradient [background-image:radial-gradient(circle_at_50%_0%_rgba(56,189,248,0.04)_0%_,transparent_50%)] pointer-events-none" />
 
-        <CardContent>
-          <div className="space-y-6">
-            {/* Step 1: Upload */}
-            <Card className="p-4">
-              <CardHeader>
-                <CardTitle className="text-sm">1. Upload Chart Screenshot</CardTitle>
-              </CardHeader>
-              <div className="mt-4">
-                <div className="border-2 border-dashed border-muted rounded-lg p-6 text-center cursor-pointer hover:border-accent transition-colors" onClick={() => void fileInputRef(null)}>
-                  <input
-                    ref={fileInputRef as unknown as React.Ref<HTMLInputElement>}
-                    type="file"
-                    accept={ACCEPTED_IMAGE_TYPES.join(',')}
-                    onChange={handleFileChange}
-                    hidden
-                  />
+      <Card variant="glass">
+        <CardHeader className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link to="/analysis">
+              <Button variant="outline" size="sm">
+                <ArrowLeft className="w-3 h-3" /> Back to Analysis
+              </Button>
+            </Link>
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
+              <ImageIcon className="w-5 h-5 text-slate-900" />
+            </div>
+            <div>
+              <CardTitle className="text-xl text-gradient">Chart Screenshot Analysis</CardTitle>
+              <CardDescription>
+                Upload a screenshot of any trading chart. The system reads approximate price
+                levels from the image, runs the ICT/SMC engine, and generates an annotated chart you can download.
+              </CardDescription>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
+            Sign out
+          </Button>
+        </CardHeader>
+
+        <CardContent className="space-y-6">
+          {/* Step 1: Upload */}
+          <Card variant="elevated" className="p-5">
+            <CardHeader>
+              <CardTitle className="text-sm">1. Upload Chart Screenshot</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 mt-4">
+              <div className="border-2 border-dashed border-border rounded-2xl p-8 text-center cursor-pointer transition-all duration-200 hover:border-accent hover:bg-accent/5 group" onClick={() => void fileInputRef(null)}>
+                <input
+                  ref={fileInputRef as unknown as React.Ref<HTMLInputElement>}
+                  type="file"
+                  accept={ACCEPTED_IMAGE_TYPES.join(',')}
+                  onChange={handleFileChange}
+                  hidden
+                />
+                <div className="flex flex-col items-center gap-2">
+                  <div className="w-12 h-12 rounded-full bg-surface flex items-center justify-center text-accent group-hover:rotate-12 transition-transform">
+                    <ImageIcon className="w-6 h-6" />
+                  </div>
                   <button
                     type="button"
-                    className="btn"
+                    className="btn btn-lg text-left flex items-center justify-center w-full gap-2"
                     onClick={() => {
                       const input = document.querySelector('input[type=file]') as HTMLInputElement | null;
                       void input?.click();
@@ -170,9 +176,9 @@ export function ScreenshotAnalysisPage() {
                     {file ? 'Change image' : 'Choose screenshot'}
                   </button>
                   {file && (
-                    <div className="mt-3 flex items-center gap-4 bg-muted/50 p-3 rounded">
-                      <span className="text-sm font-medium">{file.name}</span>
-                      <span className="text-xs text-muted">
+                    <div className="flex items-center gap-4 p-3 rounded-xl bg-surface border border-border text-sm">
+                      <span className="font-medium">{file.name}</span>
+                      <span className="text-muted">
                         {((file.size ?? 0) / 1024 / 1024).toFixed(2)} MB
                       </span>
                     </div>
@@ -180,7 +186,7 @@ export function ScreenshotAnalysisPage() {
                   {error && <p className="error-text mt-2">{error}</p>}
                   <button
                     type="button"
-                    className="btn btn-sm mt-2"
+                    className="btn btn-sm mt-4 w-full"
                     disabled={uploading || !file}
                     onClick={handleUpload}
                   >
@@ -188,76 +194,58 @@ export function ScreenshotAnalysisPage() {
                   </button>
                 </div>
               </div>
-            </Card>
+            </CardContent>
+          </Card>
 
-            <Separator />
+          <Separator variant="gradient" className="my-1" />
 
-            {/* Step 2: Results */}
-            {result && (
-              <>
-                <Card className="p-4">
-                  <CardHeader>
-                    <CardTitle className="text-sm">2. Extracted from Screenshot</CardTitle>
-                  </CardHeader>
-                  <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="p-3 rounded bg-muted/50 border border-muted/30">
-                      <div className="text-xs text-muted">Symbol</div>
-                      <div className="font-semibold">{result.analysis.symbol}</div>
-                    </div>
-                    <div className="p-3 rounded bg-muted/50 border border-muted/30">
-                      <div className="text-xs text-muted">Timeframe</div>
-                      <div className="font-semibold">{result.analysis.timeframe}</div>
-                    </div>
-                    <div className="p-3 rounded bg-muted/50 border border-muted/30">
-                      <div className="text-xs text-muted">Trend</div>
-                      <div className="font-semibold">{result.extractedLevels.trend}</div>
-                    </div>
-                    {result.extractedLevels.recentHigh != null && (
-                      <div className="p-3 rounded bg-muted/50 border border-muted/30">
-                        <div className="text-xs text-muted">Recent High</div>
-                        <div className="font-semibold">{result.extractedLevels.recentHigh.toFixed(2)}</div>
-                      </div>
-                    )}
-                    {result.extractedLevels.recentLow != null && (
-                      <div className="p-3 rounded bg-muted/50 border border-muted/30">
-                        <div className="text-xs text-muted">Recent Low</div>
-                        <div className="font-semibold">{result.extractedLevels.recentLow.toFixed(2)}</div>
-                      </div>
-                    )}
-                    {result.extractedLevels.currentPrice != null && (
-                      <div className="p-3 rounded bg-muted/50 border border-muted/30">
-                        <div className="text-xs text-muted">Current Price</div>
-                        <div className="font-semibold">{result.extractedLevels.currentPrice.toFixed(2)}</div>
-                      </div>
-                    )}
-                  </CardContent>
-                  <CardFooter>
-                    <p className="muted-sm text-xs">{result.disclaimer}</p>
-                  </CardFooter>
-                </Card>
+          {/* Step 2: Results */}
+          {result && (
+            <>
+              <Card variant="elevated" className="p-5">
+                <CardHeader>
+                  <CardTitle className="text-sm">2. Extracted from Screenshot</CardTitle>
+                </CardHeader>
+                <CardContent className="pt-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <StatBox label="Symbol" value={result.analysis.symbol} color="accent" />
+                  <StatBox label="Timeframe" value={result.analysis.timeframe} color="accent" />
+                  <StatBox label="Trend" value={result.extractedLevels.trend} color="blue" />
+                  {result.extractedLevels.recentHigh != null && (
+                    <StatBox label="Recent High" value={result.extractedLevels.recentHigh.toFixed(2)} color="emerald" />
+                  )}
+                  {result.extractedLevels.recentLow != null && (
+                    <StatBox label="Recent Low" value={result.extractedLevels.recentLow.toFixed(2)} color="red" />
+                  )}
+                  {result.extractedLevels.currentPrice != null && (
+                    <StatBox label="Current Price" value={result.extractedLevels.currentPrice.toFixed(2)} color="purple" />
+                  )}
+                </CardContent>
+                <CardFooter>
+                  <p className="muted-sm text-xs">{result.disclaimer}</p>
+                </CardFooter>
+              </Card>
 
-                {engineOutput ? (
-                  <AnalysisChart
-                    symbol={result.analysis.symbol}
-                    timeframe={result.analysis.timeframe}
-                    candles={[] as CandleItem[]}
-                    engineOutput={engineOutput}
-                    loading={false}
-                    cached={false}
-                    delayed={false}
-                    error={null}
-                    onRefresh={handleUpload}
-                  />
-                ) : (
-                  <p className="muted-sm">
-                    ICT/SMC analysis did not produce qualified setups from the extracted
-                    chart data. The screenshot was still processed ({result.source}).
-                  </p>
-                )}
-              </>
-            )}
-          </div>
+              {engineOutput ? (
+                <AnalysisChart
+                  symbol={result.analysis.symbol}
+                  timeframe={result.analysis.timeframe}
+                  candles={[] as CandleItem[]}
+                  engineOutput={engineOutput}
+                  loading={false}
+                  cached={false}
+                  delayed={false}
+                  error={null}
+                  onRefresh={handleUpload}
+                />
+              ) : (
+                <p className="muted-sm">
+                  ICT/SMC analysis did not produce qualified setups from the extracted chart data. The screenshot was still processed ({result.source}).
+                </p>
+              )}
+            </>
+          )}
         </CardContent>
+
         <CardFooter>
           <div className="flex justify-end">
             <Button variant="outline" onClick={handleReset}>
@@ -267,5 +255,21 @@ export function ScreenshotAnalysisPage() {
         </CardFooter>
       </Card>
     </section>
+  );
+}
+
+function StatBox({ label, value, color }: { label: string; value: string | number; color: 'accent' | 'blue' | 'emerald' | 'red' | 'purple' }) {
+  const colorMap = {
+    accent: 'text-blue-400 border-blue-500/20 bg-blue-500/5',
+    blue: 'text-blue-400 border-blue-500/20 bg-blue-500/5',
+    emerald: 'text-emerald-400 border-emerald-500/20 bg-emerald-500/5',
+    red: 'text-red-400 border-red-500/20 bg-red-500/5',
+    purple: 'text-purple-400 border-purple-500/20 bg-purple-500/5',
+  };
+  return (
+    <div className={`p-3 rounded-xl border border-border bg-surface ${colorMap[color]}`}>
+      <div className="text-xs text-muted uppercase tracking-wider">{label}</div>
+      <div className="text-lg font-semibold text-text">{value}</div>
+    </div>
   );
 }

@@ -72,6 +72,13 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
 
   if (!isOpen) return null;
 
+  const statusVariant = (status: string) => {
+    if (status === 'ready') return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20 badge-pulse';
+    if (status === 'downloading') return 'text-blue-400 bg-blue-500/10 border-blue-500/20 badge-pulse-blue';
+    if (status === 'error') return 'text-red-400 bg-red-500/10 border-red-500/20 badge-pulse';
+    return 'text-slate-400 bg-slate-500/10 border-slate-500/20';
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
@@ -80,39 +87,41 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in"
         onClick={onClose}
       />
       {/* Dialog */}
       <div
-        className="relative w-full max-w-2xl max-h-[90vh] bg-card border border-border rounded-2xl shadow-2xl flex flex-col"
+        className="relative w-full max-w-2xl max-h-[90vh] bg-card border border-border rounded-2xl shadow-2xl flex flex-col animate-in zoom-in slide-in-from-top-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between p-5 border-b border-border bg-surface/50">
           <div className="flex items-center gap-2">
-            <Bot className="w-5 h-5 text-accent" />
-            <h2 className="text-lg font-semibold">Chart Explanation (WebLLM)</h2>
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center">
+              <Bot className="w-4 h-4 text-slate-900" />
+            </div>
+            <h2 className="text-lg font-semibold text-gradient">Chart Explanation (WebLLM)</h2>
           </div>
           <button type="button" onClick={onClose} className="text-muted hover:text-text">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 overflow-y-auto p-5">
           {/* Server explanation (if available) */}
           {serverExplanation && (
-            <div className="mb-4 p-3 bg-surface/30 border border-border/50 rounded-xl">
-              <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+            <div className="mb-5 p-4 rounded-2xl border border-border/50 bg-surface/30 animate-in fade-in slide-in-from-left-4">
+              <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-2">
                 Server analysis
               </p>
-              <p className="text-sm">{serverExplanation}</p>
+              <p className="text-sm leading-relaxed">{serverExplanation}</p>
             </div>
           )}
 
           {/* Chat messages */}
-          <div className="h-64 overflow-y-auto border border-border rounded-lg bg-surface/50 p-3 mb-4 space-y-3">
+          <div className="h-64 overflow-y-auto border border-border rounded-2xl bg-surface/50 p-4 mb-5 space-y-4">
             {messages.length === 0 && !serverExplanation && (
-              <p className="text-muted text-sm text-center py-4">
+              <p className="text-muted text-sm text-center py-8">
                 Ask me about this chart — trend, zones, liquidity, setups, or anything else.
               </p>
             )}
@@ -124,13 +133,13 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
                   {msg.role === 'user' ? 'You' : 'Arcametra AI'}
                 </span>
                 <div
-                  className={`max-w-[85%] px-3 py-2 rounded-lg rounded-tr-none ${
+                  className={`max-w-[85%] px-4 py-2.5 rounded-2xl ${
                     msg.role === 'user'
-                      ? 'bg-accent text-slate-900 rounded-tl-none'
-                      : 'bg-surface border border-border rounded-tl-none'
+                      ? 'bg-gradient-to-br from-accent to-blue-600 text-slate-900 rounded-tl-none shadow-lg shadow-accent/25'
+                      : 'bg-surface border border-border rounded-tr-none'
                   }`}
                 >
-                  <p className="text-sm">{msg.content}</p>
+                  <p className="text-sm leading-relaxed">{msg.content}</p>
                 </div>
               </div>
             ))}
@@ -138,7 +147,7 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
 
           {/* Download status */}
           {status === 'idle' && (
-            <div className="p-4 bg-surface border border-border rounded-xl mb-4 text-center">
+            <div className="p-5 rounded-2xl border border-dashed border-border bg-surface/50 mb-5 text-center animate-in fade-in slide-in-from-bottom-4">
               <p className="text-muted text-sm mb-3">
                 The on-device AI model (~500 MB) runs in your browser via WebGPU. Download once — it's shared
                 with AI Chat and cached locally.
@@ -147,12 +156,12 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
                 type="button"
                 onClick={startDownload}
                 disabled={status !== 'idle' || !isWebGPUAvailable}
-                className="w-full py-3 bg-accent text-slate-900 rounded-xl font-semibold hover:bg-accent/90 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
+                className="w-full py-3.5 btn-primary text-sm font-semibold"
               >
                 {(status as string) === 'downloading' ? 'Downloading...' : (status as string) === 'ready' ? 'Downloaded' : 'Download AI Model'}
               </button>
               {!isWebGPUAvailable && (
-                <p className="text-xs text-red-400 mt-2">
+                <p className="text-xs text-red-400 mt-3">
                   WebGPU not available — server explanation shown above instead.
                 </p>
               )}
@@ -160,11 +169,11 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
           )}
 
           {status === 'downloading' && (
-            <div className="p-4 bg-blue-500/10 border border-blue-500/20 rounded-xl mb-4">
-              <p className="text-sm text-blue-400 mb-2">Downloading AI model (~500 MB). This happens once per browser.</p>
-              <div className="w-full bg-surface/50 rounded-full h-2 mb-2 overflow-hidden">
+            <div className="p-5 rounded-2xl border border-blue-500/20 bg-blue-500/5 mb-5">
+              <p className="text-sm text-blue-400 mb-3">Downloading AI model (~500 MB). This happens once per browser.</p>
+              <div className="w-full h-2.5 rounded-full bg-surface border border-border mb-2 overflow-hidden">
                 <div
-                  className="h-full bg-accent rounded-full transition-all duration-300"
+                  className="h-full bg-gradient-to-r from-accent to-blue-600 rounded-full transition-all duration-300 animate-[shimmer_1.5s_infinite]"
                   style={{ width: `${Math.min(downloadProgress, 100)}%` }}
                 />
               </div>
@@ -173,12 +182,12 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
           )}
 
           {status === 'error' && (
-            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl mb-4">
-              <p className="text-sm text-red-400 mb-2">{error}</p>
+            <div className="p-5 rounded-2xl border border-red-500/20 bg-red-500/5 mb-5">
+              <p className="text-sm text-red-400 mb-3">{error}</p>
               <button
                 type="button"
                 onClick={retry}
-                className="text-sm text-blue-400 hover:underline"
+                className="text-sm text-blue-400 hover:underline font-medium"
               >
                 Retry download
               </button>
@@ -189,7 +198,7 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
           {status === 'ready' && (
             <div className="flex gap-2 border-t border-border pt-4">
               <input
-                className="flex-1 px-3 py-2 bg-surface/50 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-accent"
+                className="flex-1 px-4 py-3 rounded-xl bg-surface border border-border text-sm focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-200"
                 type="text"
                 placeholder="Ask about this chart..."
                 value={input}
@@ -204,14 +213,14 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
                 type="button"
                 disabled={sending || !input.trim()}
                 onClick={() => void handleSendMessage()}
-                className="px-4 py-2 bg-accent text-slate-900 rounded-xl font-semibold hover:bg-accent/90 disabled:opacity-60 disabled:cursor-not-allowed transition-colors text-sm"
+                className="px-5 py-3 btn-primary text-sm font-semibold"
               >
                 {sending ? 'Sending...' : 'Send'}
               </button>
               <button
                 type="button"
                 onClick={resetChat}
-                className="px-4 py-2 bg-surface border border-border rounded-xl text-sm text-muted hover:bg-surface/80 transition-colors"
+                className="px-5 py-3 rounded-xl bg-surface border border-border text-sm text-muted hover:bg-surface/80 transition-colors"
               >
                 Clear
               </button>

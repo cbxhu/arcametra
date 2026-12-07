@@ -11,7 +11,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      'inline-flex h-10 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground',
+      'inline-flex h-10 items-center justify-center rounded-xl bg-surface p-1 text-muted-foreground border border-border',
       className,
     )}
     {...props}
@@ -26,7 +26,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      'rounded-md px-3 py-1 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus-ring-ring focus:ring-offset-1 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm',
+      'rounded-lg px-3 py-1 text-sm font-medium transition-all duration-200 focus:outline-none focus:ring-2 focus-ring-ring focus:ring-offset-1 data-[state=active]:bg-accent data-[state=active]:text-accent-foreground data-[state=active]:shadow-lg data-[state=active]:shadow-accent/25',
       className,
     )}
     {...props}
@@ -41,7 +41,7 @@ const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      'mt-2 ring-offset-background focus:outline-none focus:ring-2 focus-ring-ring focus:ring-offset-1',
+      'mt-2 ring-offset-background focus:outline-none focus:ring-2 focus-ring-ring focus:ring-offset-1 animate-in fade-in slide-in-from-top-4 data-[state=closed]:fade-out data-[state=closed]:slide-out-to-top-4',
       className,
     )}
     {...props}

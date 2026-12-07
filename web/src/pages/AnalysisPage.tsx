@@ -122,13 +122,20 @@ export function AnalysisPage() {
     : `${me.quota.used} / ${me.quota.limit} used (${me.quota.remaining ?? 0} left)`;
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
-      <Card className="flex flex-col gap-4">
+    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
+      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
+
+      <Card variant="glass" className="flex flex-col gap-4">
         <CardHeader>
           <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-xl">Chart Analysis</CardTitle>
-              <CardDescription>{me.profile.email}</CardDescription>
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
+                <BarChart3 className="w-4 h-4 text-slate-900" />
+              </div>
+              <div>
+                <CardTitle className="text-xl text-gradient">Chart Analysis</CardTitle>
+                <CardDescription>{me.profile.email}</CardDescription>
+              </div>
             </div>
             <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
               <LogOut className="w-3 h-3 mr-1.5" /> Sign out
@@ -137,9 +144,12 @@ export function AnalysisPage() {
         </CardHeader>
         <CardContent className="grid grid-cols-1 md:grid-cols-12 gap-4">
           <div className="md:col-span-3 space-y-4">
-            <Card className="p-4">
+            {/* Plan card */}
+            <Card variant="elevated" className="p-4">
               <CardHeader className="flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-muted shrink-0" />
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-purple-500 via-purple-600 to-purple-700 flex items-center justify-center text-white">
+                  <CreditCard className="w-4 h-4" />
+                </div>
                 <CardTitle className="text-sm">Active Plan</CardTitle>
               </CardHeader>
               <CardContent>
@@ -151,7 +161,8 @@ export function AnalysisPage() {
                 )}
               </CardContent>
             </Card>
-            <Card className="p-4">
+            {/* Quota card */}
+            <Card variant="elevated" className="p-4">
               <CardHeader className="flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-muted shrink-0" />
                 <CardTitle className="text-sm">Monthly Quota ({me.quota.month})</CardTitle>
@@ -162,7 +173,8 @@ export function AnalysisPage() {
             </Card>
           </div>
           <div className="md:col-span-9 space-y-4">
-            <Card className="p-4">
+            {/* Controls card */}
+            <Card variant="elevated" className="p-4">
               <CardHeader className="flex flex-row items-center justify-between">
                 <CardTitle className="text-sm">Market &amp; ICT/SMC Analysis</CardTitle>
                 <div className="flex gap-2">
@@ -176,9 +188,7 @@ export function AnalysisPage() {
                     </SelectTrigger>
                     <SelectContent>
                       {SYMBOLS.map((item) => (
-                        <SelectItem key={item} value={item}>
-                          {item}
-                        </SelectItem>
+                        <SelectItem key={item} value={item}>{item}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -192,15 +202,14 @@ export function AnalysisPage() {
                     </SelectTrigger>
                     <SelectContent>
                       {TIMEFRAMES.map((tf) => (
-                        <SelectItem key={tf} value={tf}>
-                          {tf}
-                        </SelectItem>
+                        <SelectItem key={tf} value={tf}>{tf}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   <Button
                     disabled={running}
                     onClick={() => void handleRunAnalysis()}
+                    className="btn-primary"
                   >
                     {running ? (
                       <><Play className="w-3 h-3 mr-1.5 animate-spin" /> Running...</>
@@ -216,6 +225,7 @@ export function AnalysisPage() {
               </CardContent>
             </Card>
 
+            {/* Chart */}
             <AnalysisChart
               symbol={symbol}
               timeframe={timeframe}

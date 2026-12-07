@@ -1,5 +1,29 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../App';
+import {
+  BarChart3,
+  Image as ImageIcon,
+  Newspaper,
+  Bot,
+  User,
+  DollarSign,
+  Shield,
+  Info,
+  Mail,
+  LogOut,
+} from 'lucide-react';
+
+const navLinks = [
+  { path: '/analysis', label: 'Analysis', icon: BarChart3 },
+  { path: '/screenshot-analysis', label: 'Screenshot Analysis', icon: ImageIcon },
+  { path: '/news', label: 'News', icon: Newspaper },
+  { path: '/ai-chat', label: 'AI Chat', icon: Bot },
+  { path: '/profile', label: 'Profile', icon: User },
+  { path: '/plans', label: 'Plans & Billing', icon: DollarSign },
+  { path: '/admin', label: 'Admin', icon: Shield, adminOnly: true },
+  { path: '/about', label: 'About', icon: Info },
+  { path: '/contact', label: 'Contact', icon: Mail },
+];
 
 export function Navbar() {
   const { session, me, handleSignOut } = useAuthContext();
@@ -25,53 +49,39 @@ export function Navbar() {
         <div className="navbar-links">
           {isAuthenticated ? (
             <>
-              <Link to="/analysis" className="navbar-link">
-                Analysis
-              </Link>
-              <Link to="/screenshot-analysis" className="navbar-link">
-                Screenshot Analysis
-              </Link>
-              <Link to="/news" className="navbar-link">
-                News
-              </Link>
-              <Link to="/ai-chat" className="navbar-link">
-                AI Chat
-              </Link>
-              <Link to="/profile" className="navbar-link">
-                Profile
-              </Link>
-              <Link to="/plans" className="navbar-link">
-                Plans &amp; Billing
-              </Link>
-              {isSuperAdmin && (
-                <Link to="/admin" className="navbar-link navbar-link-admin">
-                  Admin
-                </Link>
-              )}
-              <Link to="/about" className="navbar-link">
-                About
-              </Link>
-              <Link to="/contact" className="navbar-link">
-                Contact
-              </Link>
+              {navLinks
+                .filter((link) => !link.adminOnly || isSuperAdmin)
+                .map((link) => {
+                  const Icon = link.icon;
+                  return (
+                    <Link
+                      key={link.path}
+                      to={link.path}
+                      className="navbar-link flex items-center gap-1.5"
+                    >
+                      <Icon className="w-4 h-4" />
+                      {link.label}
+                    </Link>
+                  );
+                })}
               <button
                 type="button"
-                className="btn btn-secondary navbar-signout"
+                className="btn btn-secondary btn-sm navbar-signout"
                 onClick={handleSignOutAndNavigate}
               >
-                Sign out
+                <LogOut className="w-3 h-3 mr-1" /> Sign out
               </button>
             </>
           ) : (
             <>
-              <Link to="/login" className="navbar-link">
-                Sign in / Create account
+              <Link to="/login" className="navbar-link flex items-center gap-1.5">
+                <LogOut className="w-4 h-4" /> Sign in / Create account
               </Link>
-              <Link to="/about" className="navbar-link">
-                About
+              <Link to="/about" className="navbar-link flex items-center gap-1.5">
+                <Info className="w-4 h-4" /> About
               </Link>
-              <Link to="/contact" className="navbar-link">
-                Contact
+              <Link to="/contact" className="navbar-link flex items-center gap-1.5">
+                <Mail className="w-4 h-4" /> Contact
               </Link>
             </>
           )}
