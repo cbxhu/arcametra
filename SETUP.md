@@ -110,12 +110,16 @@ Add these to **Render → Environment Variables** as we reach each build step:
 5. **Telegram Bot & Max Group (Step 8)**
    - Message `@BotFather` on Telegram, run `/newbot`, and copy the token → `TELEGRAM_BOT_TOKEN`.
    - Create a **private Telegram Group** (not a channel), add your bot as an **Administrator** (with permission to invite and ban users), obtain the group chat ID (starts with `-100...`), and set → `TELEGRAM_MAX_CHAT_ID`.
-6. **LLM configuration (WebLLM primary, Gemini secondary)**
+6. **LLM configuration (WebLLM primary, NVIDIA NIM secondary)
    - In **Render → your server service → Environment**, add:
-     - `GEMINI_API_KEY` = your Google AI Studio Gemini API key
-     - `GEMINI_MODEL` = `gemini-1.5-flash` (optional; this is the default, vision-capable on free tier)
-   - Keep both values on Render. Do not put them in Vercel, `web/.env`, `VITE_*` variables, the browser, or git.
-   - WebLLM (~500 MB, `Llama-3.2-1B-Instruct`) is the browser-side primary for chart explanations. It downloads its model once when you tap **Explanation**, then runs locally through WebGPU — unlimited free AI chats, one-time install per browser.
-   - Gemini is the server-side secondary. It provides a one-time explanation per unique analysis result and caches it in server memory. If WebGPU or the model is unavailable, the saved server explanation uses Gemini, then the deterministic ICT/SMC explanation if Gemini is unavailable.
+     - \`NVIDIA_API_KEY\` = your NVIDIA NIM API key
+     - \`NVIDIA_BASE_URL\` = https://integrate.api.nvidia.com/v1 (optional; this is the default)
+     - \`NVIDIA_VISION_MODEL\` = meta/llama-3.2-90b-vision-instruct (optional; auto-discovered if unset)
+     - \`NVIDIA_TEXT_MODEL\` = mistralai/mistral-large-4-instruct (optional; auto-discovered if unset)
+     - \`LLM_DAILY_CAP\` = 300 (optional; max LLM calls per day per server process)
+   - Keep all values on Render. Do not put them in Vercel, \`web/.env\`, \`VITE_*\` variables, the browser, or git.
+   - To select **Mistral Large 4 exclusively**, set \`NVIDIA_TEXT_MODEL=mistralai/mistral-large-4-instruct\` (and optionally \`NVIDIA_VISION_MODEL\` to a vision model). When set, the model is used exclusively — no auto-fallback to other models.
+   - WebLLM (~500 MB, \`Llama-3.2-1B-Instruct\`) is the browser-side primary for chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
+   - NVIDIA NIM is the server-side secondary for screenshot vision, chart explanation fallback, and news tagging. It receives only compact ICT/SMC results or chart screenshots, has short timeouts/output caps, and falls back to deterministic explanations on failure.
 7. **News API (Step 9 — Optional)**
    - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.

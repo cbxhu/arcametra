@@ -41,6 +41,27 @@ Returns candlestick OHLCV data for a symbol/timeframe. Requires Bearer auth.
 
 Quota-gated. Server fetches candles itself (from Supabase for gold, from exchange for crypto). Client candles are never trusted.
 
-## POST /api/analyze-screenshot — Screenshot analysis (unchanged)
+## POST /api/analyze-screenshot — Screenshot analysis
 
-Quota-gated. Server fetches candles itself. Gemini Vision extracts levels from uploaded chart image.
+Quota-gated. Server fetches candles itself. NVIDIA NIM vision extracts levels from uploaded chart image.
+
+### Vision provider (NVIDIA NIM)
+- Endpoint: `POST {NVIDIA_BASE_URL}/chat/completions` (OpenAI-compatible)
+- Model: `NVIDIA_VISION_MODEL` env var (default: auto-discovered via `GET {NVIDIA_BASE_URL}/models`, cached once per process)
+- Image: sent as an OpenAI `image_url` content block with a base64 data URL
+- Response: strict JSON with `symbol`, `timeframe`, `recentHigh`, `recentLow`, `currentPrice`, `trend`
+- Schema validation + one repair-prompt retry on invalid JSON
+- Friendly error messages only; raw provider errors logged server-side
+
+### Daily cap
+- `LLM_DAILY_CAP` (default 300) limits total LLM calls per server process per day.
+- When reached, vision/explanation/news-tagging calls return a friendly "busy" message.
+
+### Concurrency and cooldown
+- Global concurrency limit: 2 simultaneous LLM requests.
+- Per-user cooldown: 10s on `/api/analyze-screenshot`.
+- On HTTP 429: back off and retry once.
+
+### Quota consumption
+- User monthly analysis quota is consumed ONLY after a successful provider call.
+- Provider failures do NOT reduce quota.

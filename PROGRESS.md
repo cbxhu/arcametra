@@ -124,19 +124,27 @@
 
 ### LLM configuration decision (confirmed)
 - WebLLM (~500 MB, `Llama-3.2-1B-Instruct-q4f16_1-MLC`) is the browser-side primary for on-demand chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
-- Google Gemini (`gemini-1.5-flash`) is the one server-side secondary provider, configured with `GEMINI_API_KEY` and optional `GEMINI_MODEL`.
-- Gemini provides a **one-time explanation per unique analysis result** and caches it in server memory. It receives only a compact ICT/SMC result (or a chart screenshot for vision analysis), has a short timeout/output cap, and falls back to the deterministic explanation on failure.
-- The WebLLM control and Gemini explanation service are implemented; a broader chat experience and news tagging remain pending.
+- NVIDIA NIM (OpenAI-compatible) is the server-side secondary provider for screenshot vision, chart explanation fallback, and news tagging. Configured with `NVIDIA_API_KEY`, optional `NVIDIA_BASE_URL`, `NVIDIA_VISION_MODEL`, `NVIDIA_TEXT_MODEL`, and `LLM_DAILY_CAP`.
+- NVIDIA NIM provides a **one-time explanation per unique analysis result** and caches it in server memory. It receives only a compact ICT/SMC result (or a chart screenshot for vision analysis), has a short timeout/output cap, and falls back to the deterministic explanation on failure.
+- To select **Mistral Large 4 exclusively**, set `NVIDIA_TEXT_MODEL=mistralai/mistral-large-4-instruct`. The model is used exclusively — no auto-fallback.
+- The WebLLM control and NVIDIA NIM explanation service are implemented.
 
 ### Screenshot upload → ICT/SMC analysis (Done)
-- **Server service** (`server/src/services/screenshotAnalysis.ts`): sends user-uploaded chart screenshots to Gemini vision, extracts approximate price levels (recent high/low/current price, trend, symbol, timeframe), synthesizes a candle series matching the visible range, and runs the ICT/SMC engine.
-- **Gemini key fallback**: when `GEMINI_API_KEY` is not configured, returns neutral fallback candles instead of throwing a 500 error — the frontend still works and shows the uploaded chart without analysis overlays.
-- **Server route** (`server/src/routes/analyzeScreenshot.ts`): `POST /api/analyze-screenshot` accepts base64-encoded image JSON, enforces monthly analysis quota (Free: 5, Pro: 15, Max: unlimited; super admins bypass), saves the analysis record, and returns `EngineOutput` + extracted levels + explanation.
+- **Server service** (`server/src/services/screenshotAnalysis.ts`): sends user-uploaded chart screenshots to NVIDIA NIM vision, extracts approximate price levels (recent high/low/current price, trend, symbol, timeframe), synthesizes a candle series matching the visible range, and runs the ICT/SMC engine.
+- **Strict JSON + repair**: vision response is validated against a schema; one repair-prompt retry on invalid JSON, then a friendly failure message.
+- **Image size guard**: server rejects uploads over ~1 MB; client should downscale to max 1280px before upload.
+- **NVIDIA NIM key fallback**: when `NVIDIA_API_KEY` is not configured, returns neutral fallback candles instead of throwing a 500 error — the frontend still works and shows the uploaded chart without analysis overlays.
+- **Server route** (`server/src/routes/analyze-screenshot.ts`): `POST /api/analyze-screenshot` accepts base64-encoded image JSON, enforces monthly analysis quota (Free: 5, Pro: 15, Max: unlimited; super admins bypass), saves the analysis record, and returns `EngineOutput` + extracted levels + explanation.
+- **Quota safety**: monthly quota is consumed ONLY after a successful provider call. Provider failures do NOT reduce quota.
+- **Free-tier protection**: global concurrency limit 2, per-user cooldown 10s, global daily cap (`LLM_DAILY_CAP`, default 300). On 429, back off and retry once.
 - **Frontend component** (`web/src/components/ScreenshotAnalyzer.tsx`): file upload with image preview, upload button, extracted level display, and renders the `AnalysisChart` with ICT/SMC overlays on the extracted data. PNG export works via the existing "Download analysis" button.
-- **Frontend crash fix**: replaced the slow O(n²) byte-to-base64 string-concatenation loop (which froze the main thread on larger images) with `FileReader.readAsDataURL` native base64 encoding. Added `isValidEngineOutput()` guard to prevent crashes from malformed `result_json`.
+- **Frontend crash fix**: replaced the slow O(n²) byte-to-base64 string-concatenation loop with `FileReader.readAsDataURL` native base64 encoding. Added `isValidEngineOutput()` guard.
 - **Integrated** into `web/src/components/AccountDashboard.tsx` below the live chart analysis section.
-- **Tests**: `server/src/services/screenshotAnalysis.test.ts` (pure functions: JSON parsing, price extraction, candle synthesis) and 4 route tests in `server/src/app.test.ts` (invalid input, quota refusal, super admin bypass, successful analysis).
-- **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
+- **Tests**: `server/src/services/screenshotAnalysis.test.ts` (pure functions) and route tests in `server/src/app.test.ts` (invalid input, quota refusal, super admin bypass, successful analysis, quota-not-consumed-on-failure). New `server/src/lib/llm.test.ts` (200, 404, 429, 500, invalid-JSON, daily cap).
+- **Verification:** server typecheck clean; build emits dist; server tests pass (4 pre-existing `telegram.test.ts` failures unrelated); web unaffected.
+- **Local eval script:** `server/scripts/vision-eval.ts` runs the vision model on screenshots in a supplied folder and prints extracted candle count and min/max price for comparison with the real chart. Usage: `NVIDIA_API_KEY=<key> npx tsx server/scripts/vision-eval.ts <folder>`.
+
+**Privacy TODO:** Uploaded chart screenshots are sent to NVIDIA's NIM API for vision analysis. Check NVIDIA's terms for data use and commercial use before enabling in production. Add disclosure to `/privacy` page.
 
 ### Step 7: Admin dashboard (Done)
 - **Migration** (`supabase/migrations/004_admin_features.sql`): adds `is_banned`, `banned_at`, `banned_reason`, `updated_at` columns to `profiles`; RLS policies so super admins can SELECT/UPDATE all profiles and manage `admins`/`audit_log`; browser clients remain restricted to their own row.
