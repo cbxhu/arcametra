@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Copy, RefreshCw, Send, DollarSign } from 'lucide-react';
+import { Copy, RefreshCw, Send, DollarSign, ExternalLink, ShieldCheck } from 'lucide-react';
 import {
   ApiError,
   createInvoice,
@@ -21,6 +21,9 @@ const NETWORK_OPTIONS: { value: PaymentNetwork; label: string; hint: string }[] 
   { value: 'bep20', label: 'BEP20 (BNB Smart Chain)', hint: 'Recommended · low fees' },
   { value: 'erc20', label: 'ERC20 (Ethereum)', hint: 'High gas fees' },
 ];
+
+// Max plan subscribers get this permanent Telegram channel link (never expires).
+const TELEGRAM_CHANNEL_LINK = 'https://t.me/ARCAMETRA';
 
 function formatCountdown(expiresAt: string, nowMs: number): string {
   const diffSec = Math.max(0, Math.floor((Date.parse(expiresAt) - nowMs) / 1000));
@@ -140,6 +143,16 @@ export function UpgradeCheckout({
 
   const showErc20Warning =
     selectedNetwork === 'erc20' || (invoice?.network === 'erc20' && invoice.status === 'pending');
+
+  const handleCopyChannelLink = async () => {
+    try {
+      await navigator.clipboard.writeText(TELEGRAM_CHANNEL_LINK);
+      setCopiedField('wallet');
+      window.setTimeout(() => setCopiedField(null), 2000);
+    } catch {
+      setCopiedField(null);
+    }
+  };
 
   return (
     <div className="status-box">
@@ -281,6 +294,61 @@ export function UpgradeCheckout({
           </p>
         </div>
       )}
+
+      {/* Max plan: permanent Telegram channel link (never expires, no API calls) */}
+      {invoice &&
+        invoice.status === 'paid' &&
+        invoice.plan === 'max' && (
+          <section className="telegram-box">
+            <div className="row-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-purple-400" />
+                <h3 className="section-title">Telegram Private Channel</h3>
+              </div>
+              <p className="muted-sm text-sm">
+                Max subscribers get a permanent link to our Telegram channel, where our service
+                bot and specialized agents handle your requests. The link never expires.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div className="input-wrap">
+                <label className="field-label">Invite Link</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={TELEGRAM_CHANNEL_LINK}
+                    readOnly
+                    className="mono-link flex-1"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-icon-sm"
+                    onClick={handleCopyChannelLink}
+                    title="Copy invite link"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                  <a
+                    href={TELEGRAM_CHANNEL_LINK}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-4 h-4" /> Join Channel
+                  </a>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs text-muted">
+                <span className="w-2 h-2 rounded-full bg-purple-500" />
+                <span>
+                  Permanent link · never expires · {TELEGRAM_CHANNEL_LINK}
+                </span>
+              </div>
+            </div>
+          </section>
+        )}
     </div>
   );
 }

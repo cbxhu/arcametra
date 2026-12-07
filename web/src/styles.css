@@ -881,6 +881,90 @@
   }
 }
 
+/* ---------- Telegram channel access ---------- */
+.telegram-box {
+  background: #121826;
+  border: 1px solid #222c3f;
+  border-radius: 14px;
+  padding: 1.125rem 1.25rem;
+  margin-top: 1rem;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.35);
+}
+.telegram-box .section-title {
+  color: #a78bfa;
+}
+.telegram-box p {
+  color: #98a4b8;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.input-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.field-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #98a4b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.mono-link {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  background: #0b1019;
+  border: 1px solid #222c3f;
+  border-radius: 10px;
+  padding: 0.55rem 0.75rem;
+  color: #38bdf8;
+  overflow-wrap: break-word;
+}
+
+.border-box {
+  border: 1px solid #222c3f;
+  border-radius: 10px;
+  background: #0b1019;
+}
+
+.mono-address {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  color: #38bdf8;
+  overflow-wrap: break-word;
+}
+
+.mono-highlight {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.9rem;
+  color: #e6edf7;
+}
+
+.invoice-card {
+  background: #0f1522;
+  border: 1px solid #222c3f;
+  border-radius: 12px;
+  padding: 1rem;
+  margin-top: 1rem;
+}
+
+.invoice-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid #222c3f;
+}
+
+.wallet-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 @layer components {
   /* Tailwind component layer for shadcn/ui overrides */
 }

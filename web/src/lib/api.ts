@@ -513,3 +513,49 @@ export async function fetchNews(
   }
   return data;
 }
+
+export interface TelegramChannelLink {
+  ok: boolean;
+  link: string;
+  createdAt: string | null;
+  expiresAt: string | null;
+  source: 'stored' | 'created';
+}
+
+export interface LinkTelegramUserBody {
+  telegramUserId: number;
+}
+
+export async function fetchChannelLink(
+  accessToken: string,
+): Promise<TelegramChannelLink> {
+  const res = await fetch(`${webEnv.apiUrl}/api/telegram/channel-link`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as TelegramChannelLink & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function linkTelegramUser(
+  accessToken: string,
+  body: LinkTelegramUserBody,
+): Promise<{ ok: boolean; telegramUserId: number }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/telegram/link-user`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as { ok: boolean; telegramUserId: number } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}

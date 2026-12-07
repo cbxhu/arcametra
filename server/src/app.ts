@@ -22,6 +22,7 @@ import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from '
 import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
 import { createContactRouter, type ContactRouteDeps } from './routes/contact.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
+import { createTelegramRouter, type TelegramRouteDeps } from './routes/telegram.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
@@ -29,6 +30,7 @@ export interface AppOptions {
   cronDeps?: CronRouteDeps;
   newsDeps?: NewsRouteDeps;
   contactDeps?: ContactRouteDeps;
+  telegramDeps?: TelegramRouteDeps;
   meDeps?: MeRouteDeps;
   analyzeDeps?: AnalyzeRouteDeps;
   candlesDeps?: CandlesRouteDeps;
@@ -142,6 +144,8 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
 
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
+
+  app.use('/api', authMiddleware, createTelegramRouter(options.telegramDeps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });

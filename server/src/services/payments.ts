@@ -791,6 +791,8 @@ export interface PaymentWatcherDeps {
   now?: Date;
   wallets?: Partial<Record<PaymentNetwork, string>>;
   fetchTransfers?: (network: PaymentNetwork, wallet: string) => Promise<OnChainTransfer[]>;
+  /** Best-effort callback fired when a Max plan is activated via payment. */
+  onMaxPlanActivated?: (userId: string) => Promise<void>;
 }
 
 async function recordPaymentRow(
@@ -955,6 +957,15 @@ export async function runPaymentWatcher(
         await recordPaymentRow(supabase, inv.id, transfer, nowIso);
         await activatePaidPlan(supabase, inv.user_id, inv.plan, now);
         summary.matchedPaid += 1;
+
+        // Best-effort: provision Telegram channel access for newly paid Max plans.
+        if (inv.plan === 'max' && deps.onMaxPlanActivated) {
+          try {
+            await deps.onMaxPlanActivated(inv.user_id);
+          } catch {
+            // Never fail a payment because Telegram provisioning failed.
+          }
+        }
         continue;
       }
 

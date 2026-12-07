@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
-import { User, Mail, Calendar, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { User, Mail, Calendar, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft, ExternalLink, Copy } from 'lucide-react';
 import { useAuthContext } from '../App';
 import {
   Button,
@@ -10,6 +11,9 @@ import {
   CardTitle,
   Separator,
 } from '../components/ui';
+
+// Max plan subscribers get this permanent Telegram channel link (never expires).
+const TELEGRAM_CHANNEL_LINK = 'https://t.me/ARCAMETRA';
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—';
@@ -24,10 +28,19 @@ function planVariant(effective: string) {
 }
 
 export function ProfilePage() {
-  const { me, handleSignOut } = useAuthContext();
+  const { me, session, handleSignOut } = useAuthContext();
   if (!me) throw new Error('ProfilePage requires authenticated user');
 
+  const accessToken = session?.access_token ?? '';
   const { profile, plan, quota } = me;
+
+  const handleCopyChannelLink = async () => {
+    try {
+      await navigator.clipboard.writeText(TELEGRAM_CHANNEL_LINK);
+    } catch {
+      // noop
+    }
+  };
 
   return (
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
@@ -162,6 +175,55 @@ export function ProfilePage() {
           <Button variant="outline" className="w-full" onClick={() => void handleSignOut()}>
             <LogOut className="w-4 h-4 mr-2" /> Sign out
           </Button>
+
+          {/* Max plan: permanent Telegram channel link (never expires) */}
+          {plan.effective === 'max' && (
+            <Card variant="glow" className="p-4">
+              <CardHeader className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-purple-400" />
+                <CardTitle className="text-sm">Telegram Private Channel</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted">
+                  Max subscribers get a permanent link to our Telegram channel, where our service
+                  bot and specialized agents handle your requests. The link never expires.
+                </p>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={TELEGRAM_CHANNEL_LINK}
+                    readOnly
+                    className="mono-link flex-1"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-icon btn-icon-sm"
+                    onClick={handleCopyChannelLink}
+                    title="Copy invite link"
+                  >
+                    <Copy className="w-4 h-4" />
+                  </button>
+                  <a
+                    href={TELEGRAM_CHANNEL_LINK}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-4 h-4" /> Join Channel
+                  </a>
+                </div>
+
+                <p className="text-xs text-muted">
+                  Permanent link · never expires · {TELEGRAM_CHANNEL_LINK}
+                </p>
+
+                <p className="text-xs text-muted">
+                  Find your Telegram user ID by messaging @userinfobot on Telegram.
+                </p>
+              </CardContent>
+            </Card>
+          )}
 
           <p className="muted-sm text-center">
             Disclaimer: Arcametra provides technical market-structure tools and news summaries for informational purposes only. Not financial advice.
