@@ -5,11 +5,12 @@
  * (zero Render/Supabase load for crypto chart data). Falls back through
  * Binance data-api → Binance main → Coinbase → our own /api/candles.
  *
- * Remembers the working source for the session so repeated requests skip
- * dead endpoints. Designed so the Phase B3 Binance websocket can be added
- * here later; no websocket is used in this phase.
+ * Phase B3: also opens a Binance public websocket for live kline updates
+ * (data-stream.binance.vision → stream.binance.com). On socket failure,
+ * polls the exchange REST directly every 5s (never our server).
  *
- * No API keys are used — all endpoints are public.
+ * Remembers the working source for the session so repeated requests skip
+ * dead endpoints. No API keys are used — all endpoints are public.
  */
 
 export interface Candle {
@@ -21,7 +22,12 @@ export interface Candle {
   volume: number;
 }
 
+export interface LiveCandle extends Candle {
+  closed: boolean; // true when the kline closed (new candle starts)
+}
+
 export type FeedSource = 'binance-data-api' | 'binance' | 'coinbase' | 'server' | null;
+export type FeedStatus = 'connecting' | 'live' | 'delayed' | 'error';
 
 const BINANCE_HOSTS = [
   'https://data-api.binance.vision',
@@ -262,4 +268,392 @@ export async function getCandles(
     .slice(-limit);
   setSessionSource('server');
   return { candles, source: 'server' };
+}
+
+// ============================================================================
+// Phase B3 — Binance public websocket live feed (zero server/Supabase load)
+// ============================================================================
+
+const WS_HOSTS = [
+  'wss://data-stream.binance.vision/ws',
+  'wss://stream.binance.com:9443/ws',
+  'wss://stream.binance.com/ws',
+];
+
+const INTERVAL_TO_BINANCE: Record<string, string> = {
+  '15m': '15m',
+  '1h': '1h',
+  '4h': '4h',
+  '1d': '1d',
+};
+
+interface BinanceKlineEvent {
+  e: string;
+  s: string;
+  k: {
+    t: number; // kline start time
+    T: number; // kline close time
+    s: string;
+    i: string;
+    o: string;
+    h: string;
+    l: string;
+    c: string;
+    v: string;
+    n: number;
+    x: boolean; // true = kline closed
+    q: string;
+    V: string;
+    Q: string;
+    B: number;
+  };
+}
+
+/**
+ * Live crypto candle feed via Binance public websocket with REST polling fallback.
+ *
+ * - Connects to Binance websocket (data-stream → stream.binance.com).
+ * - On each kline update, calls onUpdate with the forming candle (closed=false).
+ * - When a kline closes (x=true), calls onUpdate with closed=true; the next
+ *   message starts the new candle.
+ * - Auto-reconnects with exponential backoff on close/error.
+ * - Pauses when the browser tab is hidden; reconnects + backfills via REST
+ *   when it becomes visible again.
+ * - If the websocket cannot connect or stays silent, falls back to polling
+ *   the exchange REST directly every 5s for the latest candle only.
+ * - Exposes status: 'connecting' | 'live' | 'delayed' | 'error'.
+ *
+ * No API keys — all endpoints are public. Never calls our own server.
+ */
+export class CryptoLiveFeed {
+  private ws: WebSocket | null = null;
+  private wsHostIndex = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private pollTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectDelay = 1000;
+  private maxReconnectDelay = 30000;
+  private subscribed = false;
+  private _paused = false; // set true when tab hidden — prevents reconnect
+
+  private symbol = '';
+  private timeframe = '';
+  private onUpdate: ((candle: LiveCandle, status: FeedStatus) => void) | null = null;
+  private status: FeedStatus = 'connecting';
+  private lastMessageTime = 0;
+  private lastClosedTs = 0; // last closed candle start time (for backfill dedup)
+
+  /** Current feed status. */
+  getStatus(): FeedStatus {
+    return this.status;
+  }
+
+  /** Is the feed currently live (websocket open and receiving)? */
+  isLive(): boolean {
+    return this.status === 'live';
+  }
+
+  /**
+   * Subscribe to live kline updates for a symbol/timeframe.
+   * Call unsubscribe() before subscribing to a different symbol/timeframe.
+   */
+  subscribe(
+    symbol: string,
+    timeframe: string,
+    onUpdate: (candle: LiveCandle, status: FeedStatus) => void,
+  ): void {
+    this.unsubscribe();
+    this.symbol = symbol;
+    this.timeframe = timeframe;
+    this.onUpdate = onUpdate;
+    this.lastClosedTs = 0;
+    this.status = 'connecting';
+    this.subscribed = true;
+    if (onUpdate) onUpdate(this.currentCandle(), this.status);
+    this.connectWebSocket();
+    this.scheduleReconnectIfNeeded();
+    this.startVisibilityHandling();
+  }
+
+  /** Stop the feed and close all connections/timers. */
+  unsubscribe(): void {
+    this.stopVisibilityHandling();
+    this.stopPolling();
+    this.closeWebSocket();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.symbol = '';
+    this.timeframe = '';
+    this.onUpdate = null;
+    this.status = 'connecting';
+    this.lastMessageTime = 0;
+    this.lastClosedTs = 0;
+    this.reconnectDelay = 1000;
+    this._paused = false;
+  }
+
+  // ---- WebSocket ----
+
+  private connectWebSocket(): void {
+    if (this._paused) return;
+    if (typeof WebSocket === 'undefined') {
+      this.status = 'error';
+      this.notify();
+      this.startPollingFallback();
+      return;
+    }
+    if (this.ws?.readyState === WebSocket.OPEN) return;
+    if (!this.symbol || !this.timeframe) return;
+
+    const interval = INTERVAL_TO_BINANCE[this.timeframe];
+    if (!interval) {
+      this.status = 'error';
+      this.notify();
+      this.startPollingFallback();
+      return;
+    }
+
+    const stream = `${this.symbol.toLowerCase()}@kline_${interval}`;
+    const host = WS_HOSTS[this.wsHostIndex % WS_HOSTS.length];
+    const url = `${host}/${stream}`;
+
+    this.status = 'connecting';
+    this.notify();
+
+    try {
+      this.ws = new WebSocket(url);
+    } catch {
+      this.handleWsError();
+      return;
+    }
+
+    this.ws.binaryType = 'arraybuffer';
+    this.ws.onopen = () => {
+      this.wsHostIndex = 0; // reset host rotation on success
+      this.status = 'live';
+      this.lastMessageTime = Date.now();
+      this.reconnectDelay = 1000;
+      this.stopPolling();
+      this.notify();
+    };
+
+    this.ws.onmessage = (event: MessageEvent) => {
+      this.lastMessageTime = Date.now();
+      if (this.status !== 'live') {
+        this.status = 'live';
+      }
+      this.handleKlineMessage(event.data as string);
+    };
+
+    this.ws.onclose = () => {
+      this.ws = null;
+      if (this.subscribed && !this._paused) {
+        this.status = 'connecting';
+        this.notify();
+        this.scheduleReconnect();
+      } else if (this.subscribed && this._paused) {
+        this.status = 'delayed';
+        this.notify();
+      }
+    };
+
+    this.ws.onerror = () => {
+      // onclose will fire; handle reconnect there.
+      this.handleWsError();
+    };
+  }
+
+  private closeWebSocket(): void {
+    if (this.ws) {
+      try {
+        this.ws.close();
+      } catch {
+        /* ignore */
+      }
+      this.ws = null;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this._paused) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+    }
+    this.reconnectTimer = setTimeout(() => {
+      if (this._paused) return;
+      this.reconnectDelay = Math.min(this.reconnectDelay * 1.5, this.maxReconnectDelay);
+      this.wsHostIndex = (this.wsHostIndex + 1) % WS_HOSTS.length;
+      this.connectWebSocket();
+    }, this.reconnectDelay);
+  }
+
+  private handleWsError(): void {
+    this.closeWebSocket();
+    if (this.subscribed && !this._paused) {
+      this.status = 'error';
+      this.notify();
+      this.scheduleReconnect();
+      this.startPollingFallback();
+    }
+  }
+
+  private scheduleReconnectIfNeeded(): void {
+    // Kick off an immediate reconnect attempt on next tick if not yet connected.
+    if (!this.ws && this.subscribed) {
+      this.connectWebSocket();
+    }
+  }
+
+  // ---- Kline message handling ----
+
+  private handleKlineMessage(raw: string): void {
+    let parsed: BinanceKlineEvent;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (parsed.e !== 'kline' || parsed.s !== this.symbol) return;
+
+    const k = parsed.k;
+    const isClosed = k.x === true;
+    const candle: LiveCandle = {
+      ts: k.t,
+      open: Number(k.o),
+      high: Number(k.h),
+      low: Number(k.l),
+      close: Number(k.c),
+      volume: Number(k.v),
+      closed: isClosed,
+    };
+
+    // Validate the candle before passing it up.
+    if (
+      !Number.isFinite(candle.open) ||
+      !Number.isFinite(candle.high) ||
+      !Number.isFinite(candle.low) ||
+      !Number.isFinite(candle.close) ||
+      candle.high < candle.low ||
+      (candle.open === candle.high && candle.high === candle.low && candle.low === candle.close)
+    ) {
+      return;
+    }
+
+    // Only emit closed candles newer than the last closed one (backfill dedup).
+    // For forming candles (closed=false), always emit so the chart moves live.
+    if (isClosed) {
+      if (candle.ts <= this.lastClosedTs && this.lastClosedTs > 0) return;
+      this.lastClosedTs = candle.ts;
+    }
+    if (this.onUpdate) this.onUpdate(candle, this.status);
+  }
+
+  private currentCandle(): LiveCandle {
+    return {
+      ts: Date.now(),
+      open: 0,
+      high: 0,
+      low: 0,
+      close: 0,
+      volume: 0,
+      closed: false,
+    } as LiveCandle;
+  }
+
+  // ---- Polling fallback (REST, every 5s, latest candle only) ----
+
+  private startPollingFallback(): void {
+    this.stopPolling();
+    if (!this.subscribed) return;
+    this.status = 'delayed';
+    this.notify();
+    this.pollOnce();
+    this.pollTimer = setInterval(() => this.pollOnce(), 5000);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  private async pollOnce(): Promise<void> {
+    if (!this.subscribed || !this.symbol || !this.timeframe) return;
+    try {
+      const result = await tryBinance(this.symbol, this.timeframe);
+      if (result) {
+        const latest = result.candles[result.candles.length - 1];
+        if (this.onUpdate) {
+          this.onUpdate({ ...latest, closed: true }, 'delayed');
+        }
+      }
+    } catch {
+      // Silently retry on next tick.
+    }
+  }
+
+  // ---- Visibility handling ----
+
+  private startVisibilityHandling(): void {
+    if (typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  private stopVisibilityHandling(): void {
+    if (typeof document === 'undefined') return;
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  private readonly onVisibilityChange = (): void => {
+    if (!this.subscribed) return;
+    if (document.hidden) {
+      // Tab hidden: pause the feed to save battery/data.
+      this._paused = true;
+      this.closeWebSocket();
+      this.stopPolling();
+      this.status = 'delayed';
+      this.notify();
+    } else {
+      // Tab visible again: reconnect and backfill missed candles via REST.
+      this._paused = false;
+      this.stopPolling();
+      this.connectWebSocket();
+      void this.backfillMissedCandles();
+    }
+  };
+
+  private async backfillMissedCandles(): Promise<void> {
+    if (!this.subscribed || !this.symbol || !this.timeframe) return;
+    try {
+      const result = await tryBinance(this.symbol, this.timeframe);
+      if (result && result.candles.length > 0) {
+        // Emit the last few candles so the chart catches up.
+        const recent = result.candles.slice(-5);
+        for (const c of recent) {
+          if (this.onUpdate) this.onUpdate({ ...c, closed: true }, 'live');
+        }
+      }
+    } catch {
+      // Fall back to polling if REST also fails.
+      this.startPollingFallback();
+    }
+  }
+
+  private notify(): void {
+    if (this.onUpdate) {
+      this.onUpdate(this.currentCandle(), this.status);
+    }
+  }
+}
+
+/** Shared singleton feed instance. */
+const liveFeed = new CryptoLiveFeed();
+
+/**
+ * Get the shared live feed instance. Call subscribe()/unsubscribe() on it.
+ */
+export function getLiveFeed(): CryptoLiveFeed {
+  return liveFeed;
 }

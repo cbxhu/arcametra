@@ -23,6 +23,7 @@ interface AnalysisChartProps {
   loading: boolean;
   cached: boolean;
   delayed: boolean;
+  feedStatus?: 'connecting' | 'live' | 'delayed' | 'error';
   error: string | null;
   onRefresh: () => void;
   onTimeframeChange?: (timeframe: string) => void;
@@ -67,6 +68,7 @@ export function AnalysisChart({
   loading,
   cached,
   delayed,
+  feedStatus = 'connecting',
   error,
   onRefresh,
   onTimeframeChange,
@@ -326,6 +328,9 @@ export function AnalysisChart({
                 <span className={trendClass}>Trend: {trend.toUpperCase()}</span>
                 <span className="pill">{cached ? 'Cached' : 'Live'}</span>
                 {delayed && <span className="pill pill-warn">Delayed data</span>}
+                {feedStatus === 'live' && <span className="pill pill-live">● LIVE</span>}
+                {feedStatus === 'delayed' && <span className="pill pill-warn">Delayed</span>}
+                {feedStatus === 'error' && <span className="pill pill-warn">Feed error</span>}
               </>
             ) : (
               <span className="pill pill-warn">No analysis run yet</span>

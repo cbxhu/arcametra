@@ -8,7 +8,7 @@ import {
   type CandleItem,
   type EngineOutput,
 } from '../lib/api';
-import { getCandles, type Candle as CryptoCandle } from '../lib/cryptoFeed';
+import { getCandles, getLiveFeed, type Candle as CryptoCandle, type LiveCandle, type FeedStatus } from '../lib/cryptoFeed';
 import { useAuthContext } from '../App';
 import { AnalysisChart } from '../components/AnalysisChart';
 import {
@@ -55,6 +55,9 @@ export function AnalysisPage() {
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
   const [analysisReady, setAnalysisReady] = useState(false);
+  const [feedStatus, setFeedStatus] = useState<FeedStatus>('connecting');
+
+  const liveFeed = getLiveFeed();
 
   const [running, setRunning] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
@@ -114,6 +117,55 @@ export function AnalysisPage() {
   useEffect(() => {
     void loadCandles(symbol, timeframe);
   }, [symbol, timeframe, loadCandles]);
+
+  // ---- Live crypto feed (zero server/Supabase load) ----
+  useEffect(() => {
+    const isCrypto = symbol === 'BTCUSDT' || symbol === 'ETHUSDT';
+    if (!isCrypto) {
+      liveFeed.unsubscribe();
+      setFeedStatus('connecting');
+      return;
+    }
+
+    liveFeed.subscribe(symbol, timeframe, (candle, status) => {
+      setFeedStatus(status);
+      const item: CandleItem = {
+        symbol,
+        timeframe,
+        ts: new Date(candle.ts).toISOString(),
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        volume: candle.volume,
+      };
+      setCandles((prev) => {
+        const last = prev[prev.length - 1];
+        const sameTs = last && last.ts === item.ts;
+
+        if (candle.closed) {
+          // Closed candle: append if not already present (by ts).
+          if (sameTs && last.close !== item.close) {
+            return [...prev.slice(0, -1), { ...last, ...item }];
+          }
+          if (!sameTs) {
+            return [...prev, item];
+          }
+          return prev;
+        }
+
+        // Forming candle (closed=false): replace last candle with same ts, or append.
+        if (sameTs) {
+          return [...prev.slice(0, -1), item];
+        }
+        return [...prev, item];
+      });
+    });
+
+    return () => {
+      liveFeed.unsubscribe();
+    };
+  }, [symbol, timeframe, liveFeed]);
 
   const handleRunAnalysis = async () => {
     setRunning(true);
@@ -247,6 +299,7 @@ export function AnalysisPage() {
               loading={chartLoading}
               cached={chartCached}
               delayed={chartDelayed}
+              feedStatus={feedStatus}
               error={chartError}
               onRefresh={() => {
                 clearClientCandlesCache();
