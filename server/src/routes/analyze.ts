@@ -9,6 +9,7 @@ import { getSupabaseAdmin } from '../lib/supabase.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
+  buildQuotaSummary,
   consumeAnalysisQuota,
   ensureProfile,
   getCurrentMonthUtc,
@@ -91,9 +92,18 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
 
       const planInfo = resolveEffectivePlan(profile);
 
-      const quotaResult = deps.consumeQuota
-        ? await deps.consumeQuota(user.id, month, planInfo.monthlyLimit)
-        : await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
+      // Super admins bypass analysis quota entirely.
+      let quotaResult: ConsumeQuotaResult;
+      if (planInfo.isSuperAdmin) {
+        quotaResult = {
+          allowed: true,
+          quota: buildQuotaSummary(month, null, 0),
+        };
+      } else {
+        quotaResult = deps.consumeQuota
+          ? await deps.consumeQuota(user.id, month, planInfo.monthlyLimit)
+          : await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
+      }
 
       if (!quotaResult.allowed) {
         res.status(403).json({
