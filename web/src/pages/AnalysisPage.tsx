@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CreditCard, BarChart3, RefreshCw, Download } from 'lucide-react';
 import {
   ApiError,
   fetchCandles,
@@ -10,7 +11,6 @@ import { useAuthContext } from '../App';
 import { AnalysisChart } from '../components/AnalysisChart';
 import { ScreenshotAnalyzer } from '../components/ScreenshotAnalyzer';
 import { NewsPanel } from '../components/NewsPanel';
-import { AIChat } from '../components/AIChat';
 import {
   Button,
   Card,
@@ -141,7 +141,8 @@ export function AnalysisPage() {
         <CardContent className="grid grid-cols-1 md:grid-cols-12 gap-4">
           <div className="md:col-span-3 space-y-4">
             <Card className="p-4">
-              <CardHeader>
+              <CardHeader className="flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-muted shrink-0" />
                 <CardTitle className="text-sm">Active Plan</CardTitle>
               </CardHeader>
               <CardContent>
@@ -154,7 +155,8 @@ export function AnalysisPage() {
               </CardContent>
             </Card>
             <Card className="p-4">
-              <CardHeader>
+              <CardHeader className="flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-muted shrink-0" />
                 <CardTitle className="text-sm">Monthly Quota ({me.quota.month})</CardTitle>
               </CardHeader>
               <CardContent>
@@ -249,21 +251,6 @@ export function AnalysisPage() {
         </CardHeader>
         <CardContent>
           <NewsPanel accessToken={accessToken} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">AI Chat (WebLLM)</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <AIChat
-            context={{
-              symbol,
-              timeframe,
-              trend: engineOutput?.trend ?? 'range',
-            }}
-          />
         </CardContent>
       </Card>
     </section>

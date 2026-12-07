@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { Users, Shield, List, ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { AdminDashboard } from '../components/AdminDashboard';
 import {
@@ -18,16 +19,18 @@ export function AdminPage() {
   return (
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-xl">Admin Dashboard</CardTitle>
-          <CardDescription>
-            Manage users, plans, bans, and audit log.
-          </CardDescription>
+        <CardHeader className="flex items-center gap-3">
+          <Shield className="w-6 h-6 text-accent" />
+          <div>
+            <CardTitle className="text-xl">Admin Dashboard</CardTitle>
+            <CardDescription>
+              Manage users, plans, bans, and audit log.
+            </CardDescription>
+          </div>
         </CardHeader>
         <CardContent className="flex items-center justify-between pt-0">
-          <div />
-          <Link to="/analysis" className="text-accent hover:underline text-sm">
-            ← Back to Analysis
+          <Link to="/analysis" className="text-accent hover:underline text-sm flex items-center gap-1">
+            <ArrowLeft className="w-4 h-4" /> Back to Analysis
           </Link>
         </CardContent>
         <CardContent className="pt-0">

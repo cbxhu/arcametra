@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Mail, MessageCircle, Send, ArrowLeft } from 'lucide-react';
 import { webEnv } from '../config/env';
 import {
   Button,
@@ -58,22 +59,27 @@ export function ContactPage() {
   return (
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-xl">Contact Us</CardTitle>
-          <CardDescription>
-            Have a question, feature request, or need support? Send us a message.
-          </CardDescription>
+        <CardHeader className="flex items-center gap-3">
+          <Mail className="w-6 h-6 text-accent" />
+          <div>
+            <CardTitle className="text-xl">Contact Us</CardTitle>
+            <CardDescription>
+              Have a question, feature request, or need support? Send us a message.
+            </CardDescription>
+          </div>
         </CardHeader>
-        <CardContent className="flex items-center justify-between">
-          <div />
-          <Link to="/about" className="text-accent hover:underline text-sm">
-            ← Back to About
+        <CardContent className="flex items-center justify-between pt-0">
+          <Link to="/about" className="text-accent hover:underline text-sm flex items-center gap-1">
+            <ArrowLeft className="w-4 h-4" /> Back to About
           </Link>
         </CardContent>
         <CardContent className="pt-0 space-y-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="email">Your email address</Label>
+              <div className="flex items-center gap-2">
+                <Mail className="w-4 h-4 text-muted shrink-0" />
+                <Label htmlFor="email">Your email address</Label>
+              </div>
               <Input
                 id="email"
                 type="email"
@@ -87,7 +93,10 @@ export function ContactPage() {
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="message">Message</Label>
+              <div className="flex items-center gap-2">
+                <MessageCircle className="w-4 h-4 text-muted shrink-0" />
+                <Label htmlFor="message">Message</Label>
+              </div>
               <Textarea
                 id="message"
                 required
@@ -104,6 +113,7 @@ export function ContactPage() {
               type="submit"
               disabled={sending}
             >
+              <Send className="w-4 h-4 mr-2" />
               {sending ? 'Sending...' : 'Send Message'}
             </Button>
           </form>

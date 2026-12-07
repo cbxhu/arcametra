@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../App';
+import { MessageSquare } from 'lucide-react';
 
 export function Navbar() {
   const { session, me, handleSignOut } = useAuthContext();
@@ -39,6 +40,9 @@ export function Navbar() {
               </Link>
               <Link to="/news" className="navbar-link">
                 News
+              </Link>
+              <Link to="/ai-chat" className="navbar-link">
+                <MessageSquare className="w-4 h-4 mr-1.5" /> AI Chat
               </Link>
               <Link to="/profile" className="navbar-link">
                 Profile

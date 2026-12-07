@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { Info, CheckCircle, ArrowLeft } from 'lucide-react';
 import {
   Button,
   Card,
@@ -14,15 +15,19 @@ export function AboutPage() {
   return (
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-xl">About Arcametra</CardTitle>
-          <CardDescription>
-            Technical market-structure analysis for traders.
-          </CardDescription>
+        <CardHeader className="flex items-center gap-3">
+          <Info className="w-6 h-6 text-accent" />
+          <div>
+            <CardTitle className="text-xl">About Arcametra</CardTitle>
+            <CardDescription>
+              Technical market-structure analysis for traders.
+            </CardDescription>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <Card className="p-4">
-            <CardHeader>
+            <CardHeader className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-success" />
               <CardTitle className="text-sm">What is Arcametra?</CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
@@ -38,7 +43,8 @@ export function AboutPage() {
           <Separator />
 
           <Card className="p-4">
-            <CardHeader>
+            <CardHeader className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-success" />
               <CardTitle className="text-sm">Features</CardTitle>
             </CardHeader>
             <CardContent className="pt-0 space-y-2">
@@ -59,7 +65,8 @@ export function AboutPage() {
           <Separator />
 
           <Card className="p-4">
-            <CardHeader>
+            <CardHeader className="flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 text-muted" />
               <CardTitle className="text-sm">Disclaimer</CardTitle>
             </CardHeader>
             <CardContent className="pt-0">
@@ -76,8 +83,8 @@ export function AboutPage() {
         </CardContent>
         <CardFooter className="pt-6 border-t border-border">
           <div className="flex justify-center">
-            <Link to="/login" className="text-accent hover:underline text-sm">
-              ← Back to Login
+            <Link to="/login" className="text-accent hover:underline text-sm flex items-center gap-1">
+              <ArrowLeft className="w-4 h-4" /> Back to Login
             </Link>
           </div>
         </CardFooter>

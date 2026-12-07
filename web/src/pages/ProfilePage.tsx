@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { User, Mail, Calendar, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import {
   Button,
@@ -16,6 +17,10 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
 }
 
+function IconWrapper({ icon: Icon, className }: { icon: React.ComponentType<{ className?: string }>; className?: string }) {
+  return <Icon className={className} />;
+}
+
 export function ProfilePage() {
   const { me, handleSignOut } = useAuthContext();
   if (!me) throw new Error('ProfilePage requires authenticated user');
@@ -25,13 +30,17 @@ export function ProfilePage() {
   return (
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-xl">Profile</CardTitle>
-          <CardDescription>Your account details and subscription information.</CardDescription>
+        <CardHeader className="flex items-center gap-3">
+          <User className="w-6 h-6 text-accent" />
+          <div>
+            <CardTitle className="text-xl">Profile</CardTitle>
+            <CardDescription>Your account details and subscription information.</CardDescription>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <Card>
-            <CardHeader>
+            <CardHeader className="flex items-center gap-2">
+              <Mail className="w-4 h-4 text-muted" />
               <CardTitle className="text-sm">Account</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -55,7 +64,8 @@ export function ProfilePage() {
           <Separator />
 
           <Card>
-            <CardHeader>
+            <CardHeader className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-muted" />
               <CardTitle className="text-sm">Plan</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -85,7 +95,8 @@ export function ProfilePage() {
           <Separator />
 
           <Card>
-            <CardHeader>
+            <CardHeader className="flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-muted" />
               <CardTitle className="text-sm">Monthly Usage</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
@@ -113,7 +124,7 @@ export function ProfilePage() {
           </Card>
 
           <Button variant="outline" onClick={() => void handleSignOut()}>
-            Sign out
+            <LogOut className="w-4 h-4 mr-2" /> Sign out
           </Button>
 
           <p className="muted-sm text-center">
@@ -124,8 +135,8 @@ export function ProfilePage() {
       </Card>
 
       <div className="flex justify-center">
-        <Link to="/analysis" className="text-accent hover:underline">
-          ← Back to Analysis
+        <Link to="/analysis" className="text-accent hover:underline flex items-center gap-1">
+          <ArrowLeft className="w-4 h-4" /> Back to Analysis
         </Link>
       </div>
     </section>

@@ -169,12 +169,11 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
           <button
             type="button"
             onClick={startDownload}
-            disabled
+            disabled={status !== 'idle'}
             className="w-full py-3 bg-accent text-slate-900 rounded-xl font-semibold hover:bg-accent/90 disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
           >
-            Download AI Model
-          </button>
-        </div>
+            {(status as string) === 'downloading' ? 'Downloading...' : (status as string) === 'ready' ? 'Downloaded' : 'Download AI Model'}
+          </button>        </div>
       )}
 
       {status === 'downloading' && (
