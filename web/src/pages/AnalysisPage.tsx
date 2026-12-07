@@ -8,6 +8,7 @@ import {
   type CandleItem,
   type EngineOutput,
 } from '../lib/api';
+import { getCandles, type Candle as CryptoCandle } from '../lib/cryptoFeed';
 import { useAuthContext } from '../App';
 import { AnalysisChart } from '../components/AnalysisChart';
 import {
@@ -65,10 +66,35 @@ export function AnalysisPage() {
       setChartError(null);
       setCandles([]); // clear old candles when switching timeframe/symbol
       try {
-        const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
-        setCandles(data.candles);
-        setChartCached(data.cached);
-        setChartDelayed(Boolean(data.delayed));
+        const isCrypto = targetSymbol === 'BTCUSDT' || targetSymbol === 'ETHUSDT';
+
+        if (isCrypto) {
+          // Crypto: fetch directly from the exchange (zero Render/Supabase load).
+          const { candles } = await getCandles(
+            targetSymbol,
+            targetTimeframe,
+            options?.forceFresh ? 500 : 300,
+          );
+          const mapped: CandleItem[] = candles.map((c) => ({
+            symbol: targetSymbol,
+            timeframe: targetTimeframe,
+            ts: new Date(c.ts).toISOString(),
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume,
+          }));
+          setCandles(mapped);
+          setChartCached(false);
+          setChartDelayed(false);
+        } else {
+          // Gold: server-backed /api/candles (Twelve Data, stored in Supabase).
+          const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
+          setCandles(data.candles);
+          setChartCached(data.cached);
+          setChartDelayed(Boolean(data.delayed));
+        }
         setEngineOutput(null);
         setServerExplanation(null);
         setAnalysisReady(false);
