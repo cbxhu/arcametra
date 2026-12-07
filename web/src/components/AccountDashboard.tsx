@@ -8,6 +8,7 @@ import {
   type MeResponse,
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
+import { ScreenshotAnalyzer } from './ScreenshotAnalyzer';
 import { UpgradeCheckout } from './UpgradeCheckout';
 
 const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
@@ -198,6 +199,8 @@ export function AccountDashboard({
         error={chartError}
         onRefresh={() => void loadCandles(symbol, timeframe)}
       />
+
+      <ScreenshotAnalyzer accessToken={accessToken} />
 
       <UpgradeCheckout
         accessToken={accessToken}

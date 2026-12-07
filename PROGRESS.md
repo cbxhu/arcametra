@@ -90,8 +90,16 @@
 ### LLM configuration decision (confirmed)
 - WebLLM is the browser-side primary for on-demand chart explanations; it runs locally through WebGPU.
 - Google Gemini is the one server-side secondary provider, configured with `GEMINI_API_KEY` and optional `GEMINI_MODEL`.
-- Gemini receives only a compact ICT/SMC result, has a short timeout/output cap, and falls back to the deterministic explanation on failure.
+- Gemini receives only a compact ICT/SMC result (or a chart screenshot for vision analysis), has a short timeout/output cap, and falls back to the deterministic explanation on failure.
 - The WebLLM control and Gemini explanation service are implemented; a broader chat experience and news tagging remain pending.
+
+### Screenshot upload → ICT/SMC analysis (Done)
+- **Server service** (`server/src/services/screenshotAnalysis.ts`): sends user-uploaded chart screenshots to Gemini vision, extracts approximate price levels (recent high/low/current price, trend, symbol, timeframe), synthesizes a candle series matching the visible range, and runs the ICT/SMC engine.
+- **Server route** (`server/src/routes/analyzeScreenshot.ts`): `POST /api/analyze-screenshot` accepts base64-encoded image JSON, enforces monthly analysis quota (Free: 5, Pro: 15, Max: unlimited; super admins bypass), saves the analysis record, and returns `EngineOutput` + extracted levels + explanation.
+- **Frontend component** (`web/src/components/ScreenshotAnalyzer.tsx`): file upload with image preview, upload button, extracted level display, and renders the `AnalysisChart` with ICT/SMC overlays on the extracted data. PNG export works via the existing "Download analysis" button.
+- **Integrated** into `web/src/components/AccountDashboard.tsx` below the live chart analysis section.
+- **Tests**: `server/src/services/screenshotAnalysis.test.ts` (pure functions: JSON parsing, price extraction, candle synthesis) and 4 route tests in `server/src/app.test.ts` (invalid input, quota refusal, super admin bypass, successful analysis).
+- **Verification:** server typecheck, build, and **61/61 tests** pass; web typecheck, build, and **25/25 tests** pass.
 
 ### Next: Step 7: Admin dashboard
 - Implement `/api/admin/*` routes (`admins`, `audit_log`, `SUPER_ADMIN_EMAIL`, 2FA enforcement, user/plan management, payment review queue, news moderation, signals) and admin UI.

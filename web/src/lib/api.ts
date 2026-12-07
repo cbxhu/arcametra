@@ -103,6 +103,27 @@ export interface AnalyzeSuccessResponse {
   disclaimer: string;
 }
 
+export interface ScreenshotAnalysisResponse {
+  analysis: {
+    id: string;
+    symbol: string;
+    timeframe: string;
+    result_json?: EngineOutput;
+    explanation: string | null;
+    created_at: string;
+  };
+  plan: PlanTier;
+  quota: MeResponse['quota'];
+  extractedLevels: {
+    recentHigh: number | null;
+    recentLow: number | null;
+    currentPrice: number | null;
+    trend: 'bullish' | 'bearish' | 'range';
+  };
+  source: string;
+  disclaimer: string;
+}
+
 export interface ApiErrorPayload {
   error: string;
   message: string;
@@ -244,6 +265,26 @@ export async function fetchInvoices(accessToken: string): Promise<InvoiceListRes
     },
   });
   const data = (await res.json()) as InvoiceListResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function uploadScreenshot(
+  accessToken: string,
+  imageBase64: string,
+  mimeType: string,
+): Promise<ScreenshotAnalysisResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/analyze-screenshot`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ image: imageBase64, mimeType }),
+  });
+  const data = (await res.json()) as ScreenshotAnalysisResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }

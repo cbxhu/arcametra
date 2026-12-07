@@ -424,3 +424,225 @@ test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRE
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('POST /api/analyze-screenshot rejects missing image with 400', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
+    analyzeScreenshotDeps: {
+      getProfile: async () => makeProfile(),
+      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', 5, 0) }),
+      saveAnalysis: async () => ({
+        id: 'analysis-1',
+        symbol: 'XAUUSD',
+        timeframe: '15m',
+        result_json: {},
+        explanation: null,
+        created_at: new Date().toISOString(),
+      }),
+      analyzeScreenshot: async () => ({
+        candles: [
+          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+        ],
+        symbol: 'XAUUSD',
+        timeframe: '15m',
+        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
+        rawGeminiResponse: '{}',
+      }),
+    },
+  });
+
+  try {
+    const noImage = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ mimeType: 'image/png' }),
+    });
+    assert.equal(noImage.status, 400);
+    assert.equal(noImage.body.error, 'invalid_image');
+
+    const badMime = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ image: 'abc123', mimeType: 'text/plain' }),
+    });
+    assert.equal(badMime.status, 400);
+    assert.equal(badMime.body.error, 'invalid_mime_type');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/analyze-screenshot enforces monthly quota and refuses at the limit', async () => {
+  const freeProfile = makeProfile();
+  let used = 4;
+
+  const server = await startTestServer({
+    verifyToken: async (token) =>
+      token === 'valid-token' ? { id: freeProfile.id, email: freeProfile.email } : null,
+    analyzeScreenshotDeps: {
+      getProfile: async () => freeProfile,
+      consumeQuota: async (_userId, month, limit) => {
+        if (limit !== null && used >= limit) {
+          return { allowed: false, quota: buildQuotaSummary(month, limit, used) };
+        }
+        used += 1;
+        return { allowed: true, quota: buildQuotaSummary(month, limit, used) };
+      },
+      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
+        id: 'analysis-1',
+        symbol,
+        timeframe,
+        result_json: resultJson,
+        explanation,
+        created_at: new Date().toISOString(),
+      }),
+      analyzeScreenshot: async () => ({
+        candles: [
+          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+        ],
+        symbol: 'XAUUSD',
+        timeframe: '15m',
+        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
+        rawGeminiResponse: '{}',
+      }),
+    },
+  });
+
+  try {
+    // 5th analysis succeeds
+    const okRes = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
+    });
+    assert.equal(okRes.status, 201);
+    assert.equal((okRes.body.quota as Record<string, unknown>).remaining, 0);
+
+    // 6th analysis is refused with 403 upgrade message
+    const blockedRes = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ image: 'def456', mimeType: 'image/png' }),
+    });
+    assert.equal(blockedRes.status, 403);
+    assert.equal(blockedRes.body.error, 'quota_exceeded');
+    assert.match(String(blockedRes.body.message), /Upgrade/i);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/analyze-screenshot super admin bypasses quota entirely', async () => {
+  const adminProfile = makeProfile({ is_super_admin: true });
+  let consumeCalls = 0;
+
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: adminProfile.id, email: adminProfile.email }),
+    analyzeScreenshotDeps: {
+      getProfile: async () => adminProfile,
+      consumeQuota: async () => {
+        consumeCalls += 1;
+        return { allowed: true, quota: buildQuotaSummary('2026-12', null, 0) };
+      },
+      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
+        id: 'analysis-1',
+        symbol,
+        timeframe,
+        result_json: resultJson,
+        explanation,
+        created_at: new Date().toISOString(),
+      }),
+      analyzeScreenshot: async () => ({
+        candles: [
+          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+        ],
+        symbol: 'XAUUSD',
+        timeframe: '15m',
+        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
+        rawGeminiResponse: '{}',
+      }),
+    },
+  });
+
+  try {
+    const res = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.body.plan, 'free');
+    const quota = res.body.quota as Record<string, unknown>;
+    assert.equal(quota.unlimited, true);
+    // Super admin should not consume quota
+    assert.equal(consumeCalls, 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/analyze-screenshot returns analysis with extracted levels', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
+    analyzeScreenshotDeps: {
+      getProfile: async () => makeProfile({ plan: 'max', plan_expires_at: null }),
+      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', null, 0) }),
+      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
+        id: 'analysis-1',
+        symbol,
+        timeframe,
+        result_json: resultJson,
+        explanation,
+        created_at: new Date().toISOString(),
+      }),
+      analyzeScreenshot: async () => ({
+        candles: [
+          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+        ],
+        symbol: 'XAUUSD',
+        timeframe: '15m',
+        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
+        rawGeminiResponse: '{}',
+      }),
+    },
+  });
+
+  try {
+    const res = await requestJson(server, '/api/analyze-screenshot', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
+    });
+    assert.equal(res.status, 201);
+    assert.equal((res.body.analysis as Record<string, unknown>).symbol, 'XAUUSD');
+    assert.equal((res.body.analysis as Record<string, unknown>).timeframe, '15m');
+    assert.equal(res.body.source, 'screenshot');
+    assert.deepEqual(res.body.extractedLevels, {
+      recentHigh: 2010,
+      recentLow: 1995,
+      currentPrice: 2005,
+      trend: 'bullish',
+    });
+    assert.match(String(res.body.disclaimer), /Not financial advice/i);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

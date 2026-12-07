@@ -13,6 +13,7 @@ import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js'
 import { createCronRouter, handleTick, type CronRouteDeps } from './routes/cron.js';
 import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.js';
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
+import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
@@ -22,6 +23,7 @@ export interface AppOptions {
   analyzeDeps?: AnalyzeRouteDeps;
   candlesDeps?: CandlesRouteDeps;
   invoicesDeps?: InvoicesRouteDeps;
+  analyzeScreenshotDeps?: AnalyzeScreenshotRouteDeps;
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -82,6 +84,11 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createAnalyzeRouter(options.analyzeDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
   app.use('/api', authMiddleware, createInvoicesRouter(options.invoicesDeps));
+  app.use(
+    '/api',
+    authMiddleware,
+    createAnalyzeScreenshotRouter(options.analyzeScreenshotDeps),
+  );
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
