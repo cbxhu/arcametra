@@ -313,3 +313,85 @@ export async function downgradeExpiredPlans(
   }
   return data?.length ?? 0;
 }
+
+/**
+ * Deletes a user's profile row and their Supabase auth account.
+ * Uses the service_role client so it can delete from auth.users (browser clients cannot).
+ * Returns the deleted user's email for audit logging.
+ */
+export async function deleteProfile(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<{ id: string; email: string } | null> {
+  // Read the profile first (for the email / audit record) using only needed columns.
+  const { data: profile, error: readError } = await supabase
+    .from('profiles')
+    .select('id, email')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (readError) {
+    throw new Error(`Failed to read profile for deletion: ${readError.message}`);
+  }
+  if (!profile) {
+    return null;
+  }
+
+  // Delete the profile row (cascade deletes analyses, usage, invoices via FK on delete cascade).
+  const { error: deleteError } = await supabase.from('profiles').delete().eq('id', userId);
+
+  if (deleteError) {
+    throw new Error(`Failed to delete profile: ${deleteError.message}`);
+  }
+
+  // Delete the Supabase auth account (service_role only).
+  const { error: authError } = await supabase.auth.admin.deleteUser(userId);
+
+  if (authError) {
+    throw new Error(`Failed to delete auth account: ${authError.message}`);
+  }
+
+  return { id: profile.id, email: profile.email };
+}
+
+/**
+ * Exports all of a user's data for GDPR-style portability.
+ * Selects only the columns needed for each table to keep Supabase egress minimal.
+ */
+export async function exportUserData(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<{
+  profile: { id: string; email: string; plan: string; created_at: string; is_super_admin: boolean } | null;
+  analyses: Array<{ id: string; symbol: string; timeframe: string; explanation: string | null; created_at: string }>;
+  usage: Array<{ month: string; count: number }>;
+  invoices: Array<{ id: string; plan: string; network: string; amount_usdt: number; status: string; created_at: string }>;
+  exportedAt: string;
+}> {
+  const [profileResult, analysesResult, usageResult, invoicesResult] = await Promise.all([
+    // Profile: only the columns we need.
+    supabase.from('profiles').select('id, email, plan, created_at, is_super_admin').eq('id', userId).maybeSingle(),
+
+    // Analyses: exclude heavy result_json to keep the export lightweight.
+    supabase.from('analyses').select('id, symbol, timeframe, explanation, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
+
+    // Monthly usage.
+    supabase.from('analysis_usage').select('month, count').eq('user_id', userId).order('month', { ascending: true }),
+
+    // Invoices.
+    supabase.from('invoices').select('id, plan, network, amount_usdt, status, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
+  ]);
+
+  if (profileResult.error) throw new Error(`Failed to read profile: ${profileResult.error.message}`);
+  if (analysesResult.error) throw new Error(`Failed to read analyses: ${analysesResult.error.message}`);
+  if (usageResult.error) throw new Error(`Failed to read usage: ${usageResult.error.message}`);
+  if (invoicesResult.error) throw new Error(`Failed to read invoices: ${invoicesResult.error.message}`);
+
+  return {
+    profile: profileResult.data,
+    analyses: analysesResult.data ?? [],
+    usage: usageResult.data ?? [],
+    invoices: invoicesResult.data ?? [],
+    exportedAt: new Date().toISOString(),
+  };
+}

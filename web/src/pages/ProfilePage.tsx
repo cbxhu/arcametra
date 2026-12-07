@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
-import { useEffect, useState } from 'react';
-import { User, Mail, Calendar, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft, ExternalLink, Copy } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { User, Mail, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft, ExternalLink, Copy, Trash2, Download } from 'lucide-react';
 import { useAuthContext } from '../App';
 import {
   Button,
@@ -11,6 +11,12 @@ import {
   CardTitle,
   Separator,
 } from '../components/ui';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import {
+  clearClientApiCaches,
+  fetchDeleteMe,
+  fetchExportMe,
+} from '../lib/api';
 
 // Max plan subscribers get this permanent Telegram channel link (never expires).
 const TELEGRAM_CHANNEL_LINK = 'https://t.me/ARCAMETRA';
@@ -34,13 +40,54 @@ export function ProfilePage() {
   const accessToken = session?.access_token ?? '';
   const { profile, plan, quota } = me;
 
-  const handleCopyChannelLink = async () => {
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleCopyChannelLink = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(TELEGRAM_CHANNEL_LINK);
     } catch {
       // noop
     }
-  };
+  }, []);
+
+  const handleDownloadData = useCallback(async () => {
+    try {
+      const data = await fetchExportMe(accessToken);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `arcametra-profile-${profile.email.replace(/[^a-z0-9]/gi, '_')}-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Failed to download your data.');
+    }
+  }, [accessToken, profile.email]);
+
+  const handleDeleteRequest = useCallback(async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await fetchDeleteMe(accessToken);
+      // Clear all client caches and sign out.
+      clearClientApiCaches();
+      await handleSignOut();
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete account.');
+    } finally {
+      setDeleting(false);
+    }
+  }, [accessToken, handleSignOut]);
+
+  const handleCloseDelete = useCallback(() => {
+    setDeleteOpen(false);
+    setDeleteError(null);
+  }, []);
 
   return (
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
@@ -172,9 +219,63 @@ export function ProfilePage() {
             </CardContent>
           </Card>
 
-          <Button variant="outline" className="w-full" onClick={() => void handleSignOut()}>
-            <LogOut className="w-4 h-4 mr-2" /> Sign out
-          </Button>
+          <Separator variant="gradient" className="my-1" />
+
+          {/* Data actions card */}
+          <Card variant="elevated" className="p-4">
+            <CardHeader className="flex items-center gap-2">
+              <Download className="w-4 h-4 text-muted" />
+              <CardTitle className="text-sm">Your Data</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-muted">
+                Download a JSON copy of your profile, analyses, monthly usage, and invoices.
+                Only the columns needed for each table are fetched, keeping Supabase egress low.
+              </p>
+              <Button variant="outline" className="w-full" onClick={handleDownloadData} size="sm">
+                <Download className="w-4 h-4 mr-2" /> Download my data (.json)
+              </Button>
+
+              <Separator variant="gradient" className="my-2" />
+
+              <p className="text-sm text-muted text-destructive">
+                Deleting your account cannot be undone. Your profile, analyses, usage
+                records, and invoices will be permanently removed.
+              </p>
+              <Dialog>
+                <DialogTrigger asChild>
+                  <Button variant="destructive" className="w-full" size="sm">
+                    <Trash2 className="w-4 h-4 mr-2" /> Delete my account
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>Delete your account?</DialogTitle>
+                    <DialogDescription>
+                      This will permanently delete your profile and all associated data
+                      (analyses, usage, invoices). You will be signed out and cannot
+                      recover this account.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter>
+                    <Button variant="outline" onClick={handleCloseDelete}>
+                      Cancel
+                    </Button>
+                    <Button variant="destructive" onClick={handleDeleteRequest} disabled={deleting} isLoading={deleting}>
+                      Delete account
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+              {deleteError && (
+                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
+                  {deleteError}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Separator variant="gradient" className="my-1" />
 
           {/* Max plan: permanent Telegram channel link (never expires) */}
           {plan.effective === 'max' && (
@@ -224,6 +325,10 @@ export function ProfilePage() {
               </CardContent>
             </Card>
           )}
+
+          <Button variant="outline" className="w-full" onClick={() => void handleSignOut()}>
+            <LogOut className="w-4 h-4 mr-2" /> Sign out
+          </Button>
 
           <p className="muted-sm text-center">
             Disclaimer: Arcametra provides technical market-structure tools and news summaries for informational purposes only. Not financial advice.

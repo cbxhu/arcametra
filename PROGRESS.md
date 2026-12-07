@@ -291,5 +291,32 @@
 - **Verification:** web typecheck ✅, build ✅, **0 web test files** (old renderer tests removed with the renderer); server tests 84/88 (4 pre-existing telegram failures).
 - **To verify by hand on phone:** each timeframe (15m/1h/4h/1d) loads current candles (not stale/flat), zoom + pinch + drag work, fullscreen fills screen, overlays (zones/levels/structure/setups) appear, PNG export downloads with disclaimer, header symbol/timeframe/Save button don't clip, Telegram link shows for Max.
 
+---
+
+### Profile deletion + data download (Done)
+
+**Server (`server/src/services/plans.ts`, `server/src/routes/me.ts`):**
+- Added `deleteProfile(supabase, userId)` — deletes the profile row (cascade deletes analyses/usage/invoices via FK `on delete cascade`) and the Supabase auth account via `supabase.auth.admin.deleteUser()`. Service-role only; browser clients cannot call this.
+- Added `exportUserData(supabase, userId)` — exports profile, analyses (excluding heavy `result_json` to keep egress small), monthly usage, and invoices as lightweight JSON with only needed columns per table.
+- **`DELETE /api/me`** — permanently deletes the current user's profile + auth account, clears the `/api/me` cache for that user, returns `ok` + `deletedUserId`.
+- **`GET /api/me/export`** — returns the full data export as JSON with `Cache-Control: private, no-store`; records approximate outbound bytes in egress stats.
+- **`GET /api/me/egress`** — returns in-memory per-endpoint request/byte counts (reset on restart) so operators can monitor Supabase egress limits without calling Supabase.
+
+**Egress tracking (`server/src/app.ts`):**
+- Added `compression()` middleware (gzip on all responses).
+- Added response middleware that records approximate outbound bytes per API route path into the egress stats map.
+
+**Client (`web/src/lib/api.ts`, `web/src/pages/ProfilePage.tsx`):**
+- Added `fetchExportMe(accessToken)` → `GET /api/me/export` and `fetchDeleteMe(accessToken)` → `DELETE /api/me`.
+- **ProfilePage** now has a "Your Data" card with:
+  - **Download my data (.json)** — fetches the export and triggers a browser download (blob + anchor click), filename includes email and date.
+  - **Delete my account** — opens a confirmation dialog; on confirm calls `DELETE /api/me`, clears all client caches, signs out, and redirects. Errors show inline in red.
+- No new Supabase migration needed (uses existing tables + FK cascade).
+
+**Verification:**
+- Server typecheck clean (only pre-existing `telegram.test.ts` errors remain); server build emits dist; server tests **88 pass, 4 fail** (all 4 pre-existing `telegram.test.ts` env-var failures, untouched).
+- Web typecheck ✅; web `vite build` ✅; no web test files exist.
+- **To verify by hand:** sign in → `/profile` → click "Download my data" (should trigger a JSON download with profile/analyses/usage/invoices); click "Delete my account" → confirm → signed out and redirected to `/login`; account no longer exists in Supabase.
+
 
 

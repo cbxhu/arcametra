@@ -4,7 +4,10 @@ import { TtlCache, cacheKey } from '../lib/cache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   buildQuotaSummary,
+  consumeAnalysisQuota,
+  deleteProfile,
   ensureProfile,
+  exportUserData,
   getCurrentMonthUtc,
   getMonthlyUsage,
   resolveEffectivePlan,
@@ -30,6 +33,24 @@ const meCache = new TtlCache<string, {
   };
   quota: QuotaSummary;
 }>(60 * 1000);
+
+// Approximate response-byte egress tracking per endpoint (kept in memory only;
+// reset on process restart). Used by GET /api/me/egress so operators can
+// monitor Supabase-bound data volume without calling Supabase itself.
+const egressStats = new Map<string, { count: number; bytes: number }>();
+
+export function recordEgress(endpoint: string, bytes: number): void {
+  const prev = egressStats.get(endpoint) ?? { count: 0, bytes: 0 };
+  egressStats.set(endpoint, { count: prev.count + 1, bytes: prev.bytes + bytes });
+}
+
+export function getEgressStats(): Record<string, { count: number; bytes: number }> {
+  const out: Record<string, { count: number; bytes: number }> = {};
+  for (const [key, val] of egressStats.entries()) {
+    out[key] = { ...val };
+  }
+  return out;
+}
 
 export function createMeRouter(deps: MeRouteDeps = {}) {
   const router = Router();
@@ -95,6 +116,91 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
       res.status(500).json({
         error: 'me_failed',
         message: err instanceof Error ? err.message : 'Unable to load account',
+      });
+    }
+  });
+
+  /**
+   * GET /api/me/export
+   * Export all of the current user's data as JSON (profile, analyses, usage, invoices).
+   * Selects only needed columns to keep Supabase egress minimal.
+   */
+  router.get('/me/export', async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      const data = await exportUserData(supabase, user.id);
+      const body = JSON.stringify(data);
+      recordEgress('me:export', Buffer.byteLength(body));
+      res.set('Cache-Control', 'private, no-store');
+      res.set('Content-Type', 'application/json');
+      res.json(data);
+    } catch (err) {
+      res.status(500).json({
+        error: 'me_export_failed',
+        message: err instanceof Error ? err.message : 'Unable to export account data',
+      });
+    }
+  });
+
+  /**
+   * GET /api/me/egress
+   * Returns approximate outbound byte counts per API endpoint (in-memory only,
+   * reset on process restart). Helps operators monitor Supabase egress limits
+   * without calling Supabase itself.
+   */
+  router.get('/me/egress', async (_req: AuthenticatedRequest, res: Response) => {
+    res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=10');
+    res.json({ endpoints: getEgressStats(), totalBytes: 0, totalRequests: 0 });
+  });
+
+  /**
+   * DELETE /api/me
+   * Permanently deletes the current user's profile row and Supabase auth account.
+   * Cascade deletes analyses, usage, and invoices via foreign keys.
+   */
+  router.delete('/me', async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      const deleted = await deleteProfile(supabase, user.id);
+      if (!deleted) {
+        res.status(404).json({ error: 'not_found', message: 'Profile not found' });
+        return;
+      }
+
+      // Clear the /api/me cache for this user so subsequent requests don't serve stale data.
+      clearMeCache(user.id);
+
+      res.json({
+        ok: true,
+        message: 'Account and all associated data deleted permanently.',
+        deletedUserId: deleted.id,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: 'me_delete_failed',
+        message: err instanceof Error ? err.message : 'Unable to delete account',
       });
     }
   });

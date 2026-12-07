@@ -559,3 +559,42 @@ export async function linkTelegramUser(
   }
   return data;
 }
+
+/**
+ * Export all of the current user's profile data as JSON.
+ */
+export async function fetchExportMe(accessToken: string): Promise<{
+  profile: { id: string; email: string; plan: string; created_at: string; is_super_admin: boolean } | null;
+  analyses: Array<{ id: string; symbol: string; timeframe: string; explanation: string | null; created_at: string }>;
+  usage: Array<{ month: string; count: number }>;
+  invoices: Array<{ id: string; plan: string; network: string; amount_usdt: number; status: string; created_at: string }>;
+  exportedAt: string;
+}> {
+  const res = await fetch(`${webEnv.apiUrl}/api/me/export`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data as never;
+}
+
+/**
+ * Permanently delete the current user's profile and auth account.
+ */
+export async function fetchDeleteMe(accessToken: string): Promise<{ ok: boolean; message: string; deletedUserId: string }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/me`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data as never;
+}

@@ -24,6 +24,7 @@ import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
 import { createContactRouter, type ContactRouteDeps } from './routes/contact.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 import { createTelegramRouter, type TelegramRouteDeps } from './routes/telegram.js';
+import { recordEgress } from './routes/me.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
@@ -149,6 +150,19 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 
   app.use('/api', authMiddleware, createTelegramRouter(options.telegramDeps));
+
+  // Egress tracking: record approximate outbound bytes for /api responses so
+  // operators can monitor Supabase-bound data volume without calling Supabase.
+  app.use((_req, res, next) => {
+    const originalSend = res.send;
+    res.send = function (body) {
+      const endpoint = (_req as any).route?.path ?? 'unknown';
+      const bytes = body ? Buffer.byteLength(body) : 0;
+      if (endpoint) recordEgress(endpoint, bytes);
+      return originalSend.call(this, body);
+    };
+    next();
+  });
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
