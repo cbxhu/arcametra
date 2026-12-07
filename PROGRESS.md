@@ -97,11 +97,13 @@
 
 ### Screenshot upload → ICT/SMC analysis (Done)
 - **Server service** (`server/src/services/screenshotAnalysis.ts`): sends user-uploaded chart screenshots to Gemini vision, extracts approximate price levels (recent high/low/current price, trend, symbol, timeframe), synthesizes a candle series matching the visible range, and runs the ICT/SMC engine.
+- **Gemini key fallback**: when `GEMINI_API_KEY` is not configured, returns neutral fallback candles instead of throwing a 500 error — the frontend still works and shows the uploaded chart without analysis overlays.
 - **Server route** (`server/src/routes/analyzeScreenshot.ts`): `POST /api/analyze-screenshot` accepts base64-encoded image JSON, enforces monthly analysis quota (Free: 5, Pro: 15, Max: unlimited; super admins bypass), saves the analysis record, and returns `EngineOutput` + extracted levels + explanation.
 - **Frontend component** (`web/src/components/ScreenshotAnalyzer.tsx`): file upload with image preview, upload button, extracted level display, and renders the `AnalysisChart` with ICT/SMC overlays on the extracted data. PNG export works via the existing "Download analysis" button.
+- **Frontend crash fix**: replaced the slow O(n²) byte-to-base64 string-concatenation loop (which froze the main thread on larger images) with `FileReader.readAsDataURL` native base64 encoding. Added `isValidEngineOutput()` guard to prevent crashes from malformed `result_json`.
 - **Integrated** into `web/src/components/AccountDashboard.tsx` below the live chart analysis section.
 - **Tests**: `server/src/services/screenshotAnalysis.test.ts` (pure functions: JSON parsing, price extraction, candle synthesis) and 4 route tests in `server/src/app.test.ts` (invalid input, quota refusal, super admin bypass, successful analysis).
-- **Verification:** server typecheck, build, and **61/61 tests** pass; web typecheck, build, and **25/25 tests** pass.
+- **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
 
 ### Step 7: Admin dashboard (Done)
 - **Migration** (`supabase/migrations/004_admin_features.sql`): adds `is_banned`, `banned_at`, `banned_reason`, `updated_at` columns to `profiles`; RLS policies so super admins can SELECT/UPDATE all profiles and manage `admins`/`audit_log`; browser clients remain restricted to their own row.
