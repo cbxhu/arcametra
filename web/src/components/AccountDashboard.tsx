@@ -47,6 +47,7 @@ export function AccountDashboard({
 
   const [candles, setCandles] = useState<CandleItem[]>([]);
   const [engineOutput, setEngineOutput] = useState<EngineOutput | null>(null);
+  const [serverExplanation, setServerExplanation] = useState<string | null>(null);
   const [chartCached, setChartCached] = useState(false);
   const [chartDelayed, setChartDelayed] = useState(false);
   const [chartLoading, setChartLoading] = useState(false);
@@ -67,6 +68,7 @@ export function AccountDashboard({
         setChartCached(data.cached);
         setChartDelayed(Boolean(data.delayed));
         setEngineOutput(null);
+        setServerExplanation(null);
         setAnalysisReady(false);
       } catch (err) {
         if (err instanceof ApiError) {
@@ -95,6 +97,7 @@ export function AccountDashboard({
         setEngineOutput(res.analysis.result_json as EngineOutput);
         setAnalysisReady(true);
       }
+      setServerExplanation(res.analysis.explanation ?? null);
       const explanation = res.analysis.explanation ? ` ${res.analysis.explanation}` : '';
       setResultMsg(
         `Saved ${res.analysis.symbol} (${res.analysis.timeframe}) analysis.${explanation} Remaining this month: ${
@@ -196,6 +199,7 @@ export function AccountDashboard({
         timeframe={timeframe}
         candles={candles}
         engineOutput={analysisReady ? engineOutput : null}
+        serverExplanation={serverExplanation}
         loading={chartLoading}
         cached={chartCached}
         delayed={chartDelayed}

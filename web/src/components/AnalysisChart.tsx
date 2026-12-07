@@ -14,6 +14,7 @@ interface AnalysisChartProps {
   timeframe: string;
   candles: CandleItem[];
   engineOutput: EngineOutput | null;
+  serverExplanation?: string | null;
   loading: boolean;
   cached: boolean;
   delayed: boolean;
@@ -26,6 +27,7 @@ export function AnalysisChart({
   timeframe,
   candles,
   engineOutput,
+  serverExplanation,
   loading,
   cached,
   delayed,
@@ -234,7 +236,12 @@ export function AnalysisChart({
       )}
 
       {hasAnalysis && (
-        <LocalExplanation symbol={symbol} timeframe={timeframe} engineOutput={engineOutput} />
+        <LocalExplanation
+          symbol={symbol}
+          timeframe={timeframe}
+          engineOutput={engineOutput}
+          serverExplanation={serverExplanation}
+        />
       )}
       <p className="muted-sm">Not financial advice.</p>
     </div>

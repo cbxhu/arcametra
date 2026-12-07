@@ -7,9 +7,15 @@ interface LocalExplanationProps {
   symbol: string;
   timeframe: string;
   engineOutput: EngineOutput | null;
+  serverExplanation?: string | null;
 }
 
-export function LocalExplanation({ symbol, timeframe, engineOutput }: LocalExplanationProps) {
+export function LocalExplanation({
+  symbol,
+  timeframe,
+  engineOutput,
+  serverExplanation,
+}: LocalExplanationProps) {
   const [text, setText] = useState<string | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -46,8 +52,15 @@ export function LocalExplanation({ symbol, timeframe, engineOutput }: LocalExpla
       setStatus('ready');
     } catch (err) {
       setStatus('error');
-      setError(err instanceof Error ? err.message : 'On-device explanation unavailable.');
+      const msg = err instanceof Error ? err.message : 'On-device explanation unavailable.';
+      setError(msg);
     }
+  };
+
+  const retry = () => {
+    setError(null);
+    setStatus('idle');
+    setText(null);
   };
 
   return (
@@ -56,8 +69,21 @@ export function LocalExplanation({ symbol, timeframe, engineOutput }: LocalExpla
         {status === 'loading' ? 'Loading on-device model...' : 'Explanation'}
       </button>
       <span className="muted-sm">One-time ~500 MB model install in your browser. After that, unlimited free AI chats — no API key needed.</span>
+      {serverExplanation && (
+        <p className="muted-sm">{serverExplanation}</p>
+      )}
       {text && <p className="muted-sm">{text}</p>}
-      {error && <p className="error-text">{error} The saved analysis explanation remains available above.</p>}
+      {error && (
+        <div className="explanation-error">
+          <p className="error-text">{error}</p>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => void retry()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!text && !error && !serverExplanation && (
+        <p className="muted-sm">Run "Save &amp; Run Analysis" to get a server explanation, or click "Explanation" for an on-device summary.</p>
+      )}
     </div>
   );
 }
