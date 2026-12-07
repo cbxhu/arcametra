@@ -99,9 +99,9 @@ Add these to **Render → Environment Variables** as we reach each build step:
 6. **LLM configuration (WebLLM primary, Gemini secondary)**
    - In **Render → your server service → Environment**, add:
      - `GEMINI_API_KEY` = your Google AI Studio Gemini API key
-     - `GEMINI_MODEL` = `gemini-2.0-flash-lite` (optional; this is the default)
+     - `GEMINI_MODEL` = `gemini-1.5-flash` (optional; this is the default, vision-capable on free tier)
    - Keep both values on Render. Do not put them in Vercel, `web/.env`, `VITE_*` variables, the browser, or git.
-   - WebLLM is the browser-side primary for **Explain on device**. It downloads its model only after the user taps the button and runs locally through WebGPU.
-   - If WebGPU or the model is unavailable, the saved server explanation uses Gemini, then the deterministic ICT/SMC explanation if Gemini is unavailable.
+   - WebLLM (~500 MB, `Llama-3.2-1B-Instruct`) is the browser-side primary for chart explanations. It downloads its model once when you tap **Explanation**, then runs locally through WebGPU — unlimited free AI chats, one-time install per browser.
+   - Gemini is the server-side secondary. It provides a one-time explanation per unique analysis result and caches it in server memory. If WebGPU or the model is unavailable, the saved server explanation uses Gemini, then the deterministic ICT/SMC explanation if Gemini is unavailable.
 7. **News API (Step 9 — Optional)**
    - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.

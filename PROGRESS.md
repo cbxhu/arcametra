@@ -91,9 +91,9 @@
 - **Owner done check:** Configure `ETHERSCAN_API_KEY`, `TRONGRID_API_KEY`, `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20`, and the cron-job.org `GET /api/cron/payments` job (see `SETUP.md`), create a test invoice, verify a real small USDT transfer on TRC20 or BEP20 activates the plan once only, and confirm wrong/late transfers land in `'review'`. Also flag paid trading-signal subscriptions for legal review before charging real users.
 
 ### LLM configuration decision (confirmed)
-- WebLLM is the browser-side primary for on-demand chart explanations; it runs locally through WebGPU.
-- Google Gemini is the one server-side secondary provider, configured with `GEMINI_API_KEY` and optional `GEMINI_MODEL`.
-- Gemini receives only a compact ICT/SMC result (or a chart screenshot for vision analysis), has a short timeout/output cap, and falls back to the deterministic explanation on failure.
+- WebLLM (~500 MB, `Llama-3.2-1B-Instruct-q4f16_1-MLC`) is the browser-side primary for on-demand chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
+- Google Gemini (`gemini-1.5-flash`) is the one server-side secondary provider, configured with `GEMINI_API_KEY` and optional `GEMINI_MODEL`.
+- Gemini provides a **one-time explanation per unique analysis result** and caches it in server memory. It receives only a compact ICT/SMC result (or a chart screenshot for vision analysis), has a short timeout/output cap, and falls back to the deterministic explanation on failure.
 - The WebLLM control and Gemini explanation service are implemented; a broader chat experience and news tagging remain pending.
 
 ### Screenshot upload → ICT/SMC analysis (Done)

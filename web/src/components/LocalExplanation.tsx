@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { EngineOutput } from '../lib/api';
 
-const MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC';
+const MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC'; // ~500 MB, one-time browser install
 
 interface LocalExplanationProps {
   symbol: string;
@@ -53,9 +53,9 @@ export function LocalExplanation({ symbol, timeframe, engineOutput }: LocalExpla
   return (
     <div className="local-explanation">
       <button type="button" className="btn btn-secondary btn-sm" onClick={() => void explain()} disabled={status === 'loading'}>
-        {status === 'loading' ? 'Loading on-device model...' : 'Explain on device'}
+        {status === 'loading' ? 'Loading on-device model...' : 'Explanation'}
       </button>
-      <span className="muted-sm">WebLLM stays in this browser and uses no API key.</span>
+      <span className="muted-sm">One-time ~500 MB model install in your browser. After that, unlimited free AI chats — no API key needed.</span>
       {text && <p className="muted-sm">{text}</p>}
       {error && <p className="error-text">{error} The saved analysis explanation remains available above.</p>}
     </div>
