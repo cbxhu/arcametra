@@ -10,7 +10,6 @@ import {
   type SupportedTimeframe,
 } from '../config/markets.js';
 import { bootstrapCandles, type CandleRow } from '../services/marketData.js';
-import { analyzeIctSmc, type EngineOutput } from '../engine/ictSmc.js';
 
 interface CandleResponse {
   symbol: string;
@@ -18,12 +17,10 @@ interface CandleResponse {
   candles: CandleRow[];
   cached: boolean;
   delayed?: boolean;
-  engineOutput: EngineOutput | Record<string, unknown> | null;
 }
 
 export interface CandlesRouteDeps {
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<CandleRow[]>;
-  getEngineOutput?: (symbol: string, timeframe: string) => Promise<Record<string, unknown> | null>;
 }
 
 // In-memory cache for candles (max 5 minutes TTL)
@@ -113,21 +110,6 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
         }
       }
 
-      let engineOutput: EngineOutput | Record<string, unknown> | null = null;
-      if (deps.getEngineOutput) {
-        engineOutput = await deps.getEngineOutput(rawSymbol, rawTimeframe);
-      } else {
-        const engineCandles = candles.map((c) => ({
-          ts: new Date(c.ts),
-          open: Number(c.open),
-          high: Number(c.high),
-          low: Number(c.low),
-          close: Number(c.close),
-          volume: Number(c.volume ?? 0),
-        }));
-        engineOutput = analyzeIctSmc(rawSymbol, rawTimeframe, engineCandles);
-      }
-
       const delayed = candles.some((c) => c.delayed === true);
 
       const response: CandleResponse = {
@@ -136,7 +118,6 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
         candles,
         cached: false,
         delayed,
-        engineOutput,
       };
 
       // Update cache

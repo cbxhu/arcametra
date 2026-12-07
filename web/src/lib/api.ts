@@ -87,7 +87,6 @@ export interface CandlesResponse {
   candles: CandleItem[];
   cached: boolean;
   delayed?: boolean;
-  engineOutput: EngineOutput | null;
 }
 
 export interface AnalyzeSuccessResponse {

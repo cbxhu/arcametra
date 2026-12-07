@@ -419,6 +419,7 @@ export function AnalysisChart({
   };
 
   const trend = engineOutput?.trend ?? 'range';
+  const hasAnalysis = engineOutput !== null;
   const trendClass =
     trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
 
@@ -430,9 +431,15 @@ export function AnalysisChart({
             {symbol} · {timeframe}
           </h2>
           <div className="pill-row">
-            <span className={trendClass}>Trend: {trend.toUpperCase()}</span>
-            <span className="pill">{cached ? 'Cached' : 'Live'}</span>
-            {delayed && <span className="pill pill-warn">Delayed data</span>}
+            {hasAnalysis ? (
+              <>
+                <span className={trendClass}>Trend: {trend.toUpperCase()}</span>
+                <span className="pill">{cached ? 'Cached' : 'Live'}</span>
+                {delayed && <span className="pill pill-warn">Delayed data</span>}
+              </>
+            ) : (
+              <span className="pill pill-warn">No analysis run yet</span>
+            )}
           </div>
         </div>
         <div className="chart-actions">
@@ -503,7 +510,12 @@ export function AnalysisChart({
         />
       </div>
 
-      {engineOutput && engineOutput.setups.length > 0 ? (
+      {!hasAnalysis ? (
+        <p className="muted-sm">
+          Click <strong>"Save &amp; Run Analysis"</strong> to generate ICT/SMC analysis (counts
+          against your monthly quota).
+        </p>
+      ) : engineOutput.setups.length > 0 ? (
         <div className="setup-list">
           {engineOutput.setups.map((setup, idx) => (
             <div key={idx} className="setup-card">
@@ -524,7 +536,9 @@ export function AnalysisChart({
         </p>
       )}
 
-      <LocalExplanation symbol={symbol} timeframe={timeframe} engineOutput={engineOutput} />
+      {hasAnalysis && (
+        <LocalExplanation symbol={symbol} timeframe={timeframe} engineOutput={engineOutput} />
+      )}
       <p className="muted-sm">Not financial advice.</p>
     </div>
   );

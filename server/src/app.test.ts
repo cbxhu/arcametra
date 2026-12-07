@@ -269,9 +269,9 @@ test('GET /api/candles returns engine output and serves subsequent requests from
     assert.equal(first.status, 200);
     assert.equal(first.body.cached, false);
     assert.equal(fetchCalls, 1);
-    const engineOutput = first.body.engineOutput as Record<string, unknown>;
-    assert.equal(engineOutput.symbol, 'BTCUSDT');
-    assert.ok(Array.isArray(engineOutput.zones));
+    const candles = first.body.candles as unknown[];
+    assert.ok(Array.isArray(candles));
+    assert.ok(candles.length > 0);
 
     const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },

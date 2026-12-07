@@ -47,6 +47,7 @@ export function AccountDashboard({
   const [chartDelayed, setChartDelayed] = useState(false);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
+  const [analysisReady, setAnalysisReady] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
@@ -59,9 +60,10 @@ export function AccountDashboard({
       try {
         const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe);
         setCandles(data.candles);
-        setEngineOutput(data.engineOutput);
         setChartCached(data.cached);
         setChartDelayed(Boolean(data.delayed));
+        setEngineOutput(null);
+        setAnalysisReady(false);
       } catch (err) {
         if (err instanceof ApiError) {
           setChartError(err.payload.message || err.message);
@@ -86,7 +88,8 @@ export function AccountDashboard({
     try {
       const res = await runAnalysis(accessToken, symbol, timeframe);
       if (res.analysis.result_json) {
-        setEngineOutput(res.analysis.result_json);
+        setEngineOutput(res.analysis.result_json as EngineOutput);
+        setAnalysisReady(true);
       }
       const explanation = res.analysis.explanation ? ` ${res.analysis.explanation}` : '';
       setResultMsg(
@@ -188,7 +191,7 @@ export function AccountDashboard({
         symbol={symbol}
         timeframe={timeframe}
         candles={candles}
-        engineOutput={engineOutput}
+        engineOutput={analysisReady ? engineOutput : null}
         loading={chartLoading}
         cached={chartCached}
         delayed={chartDelayed}

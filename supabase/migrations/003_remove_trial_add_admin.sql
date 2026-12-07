@@ -1,6 +1,11 @@
 -- Arcametra migration 003: remove free trial, add super_admin, cleanup non-profile data
 -- Run AFTER 001_init.sql and 002_profile_trigger.sql in Supabase SQL Editor.
 
+-- 0. Allow trial_ends_at to be NULL (free users have no trial end)
+alter table public.profiles
+  alter column trial_ends_at drop not null,
+  alter column trial_ends_at drop default;
+
 -- 1. Update handle_new_user trigger to NOT give a free trial (plan = 'free', trial_ends_at = NULL)
 create or replace function public.handle_new_user()
 returns trigger
