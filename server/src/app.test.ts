@@ -1023,3 +1023,42 @@ test('GET /api/admin/audit-log returns entries for super admin', async () => {
   }
 });
 
+test('POST /api/contact rejects missing email or message with 400', async () => {
+  const server = await startTestServer();
+  try {
+    const { status, body } = await requestJson(server, '/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'a@b.com' }),
+    });
+    assert.equal(status, 400);
+    assert.equal(body.error, 'email and message are required');
+
+    const { status: s2, body: b2 } = await requestJson(server, '/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'hello' }),
+    });
+    assert.equal(s2, 400);
+    assert.equal(b2.error, 'email and message are required');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/contact accepts valid input and returns ok', async () => {
+  const server = await startTestServer();
+  try {
+    const { status, body } = await requestJson(server, '/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'user@example.com', message: 'Hello support!' }),
+    });
+    assert.equal(status, 200);
+    assert.equal(body.ok, true);
+    assert.ok(String(body.message).includes('received'));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+

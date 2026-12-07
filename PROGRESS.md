@@ -142,7 +142,7 @@
   - `tagNewsItem()` — Gemini tags each item with `markets` (gold/crude/crypto), `lean` (bullish/bearish/neutral), `importance` (1-3), with deterministic defaults if Gemini unavailable.
   - `pollNews()` — fetches, deduplicates (by URL / source+title+event_time), and upserts into `news_items`. Called by `/api/cron/news` every 15-30 minutes.
 - **Server route** (`server/src/routes/news.ts`):
-  - `GET /api/news` — returns news items with filters (markets, lean, importance, limit, offset), 5-min server cache, `Cache-Control: public, max-age=300`.
+  - `GET /api/news` — returns news items with filters (markets, lean, importance, limit, offset), 5-min server cache, `Cache-Control: public, max-age=300`. **Auto-runs `pollNews()` inline when `news_items` is empty** (first load / before cron-job.org is configured) so the panel isn't blank.
   - `GET /api/cron/news` — server-side poll endpoint (protected by `x-cron-secret`), clears news cache after polling.
 - **Frontend** (`web/src/components/NewsPanel.tsx`):
   - News list with market/importance filters, relative timestamps, lean badges, source tags, market tags, "Read more" links.

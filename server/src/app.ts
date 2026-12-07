@@ -20,6 +20,7 @@ import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
 import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
+import { createContactRouter, type ContactRouteDeps } from './routes/contact.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 
 export interface AppOptions {
@@ -27,6 +28,7 @@ export interface AppOptions {
   cronSecret?: string;
   cronDeps?: CronRouteDeps;
   newsDeps?: NewsRouteDeps;
+  contactDeps?: ContactRouteDeps;
   meDeps?: MeRouteDeps;
   analyzeDeps?: AnalyzeRouteDeps;
   candlesDeps?: CandlesRouteDeps;
@@ -114,6 +116,9 @@ export function createApp(options: AppOptions = {}) {
   // The public cron contract names the market job /tick; mount only /tick here so
   // other routes are not intercepted by requireCronSecret.
   app.get('/tick', cronMiddleware, handleTick);
+
+  // Public contact form route (no auth required) — mounted before auth middleware.
+  app.use('/api', createContactRouter(options.contactDeps));
 
   const authMiddleware = createRequireAuth(options.verifyToken);
   const notBannedMiddleware = createRequireNotBanned(options.notBannedDeps);

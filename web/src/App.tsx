@@ -1,13 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AccountDashboard } from './components/AccountDashboard';
-import { AdminDashboard } from './components/AdminDashboard';
-import { AuthCard } from './components/AuthCard';
+import {
+  BrowserRouter,
+  Navigate,
+  Routes,
+  Route,
+} from 'react-router-dom';
+import { Navbar } from './components/Navbar';
+import { LoginPage } from './pages/LoginPage';
+import { AnalysisPage } from './pages/AnalysisPage';
+import { NewsPage } from './pages/NewsPage';
+import { ProfilePage } from './pages/ProfilePage';
+import { PlansBillingPage } from './pages/PlansBillingPage';
+import { AboutPage } from './pages/AboutPage';
+import { ContactPage } from './pages/ContactPage';
+import { AdminPage } from './pages/AdminPage';
 import { webEnv } from './config/env';
 import {
   ApiError,
   clearClientApiCaches,
-  clearClientCandlesCache,
   fetchMe,
   type MeResponse,
 } from './lib/api';
@@ -19,28 +31,64 @@ interface HealthStatus {
   error?: string;
 }
 
-export function App() {
+interface AuthContextType {
+  session: Session | null;
+  me: MeResponse | null;
+  authReady: boolean;
+  handleSignOut: () => Promise<void>;
+}
+
+function PrivateRoute({
+  children,
+  requireSuperAdmin = false,
+}: {
+  children: React.ReactElement;
+  requireSuperAdmin?: boolean;
+}) {
+  const { session, me, authReady } = useAuthContext();
+
+  if (!authReady) {
+    return null;
+  }
+  if (!session) {
+    return <Navigate to="/login" replace />;
+  }
+  if (!me) {
+    return <Navigate to="/login" replace />;
+  }
+  if (requireSuperAdmin && !me.plan.isSuperAdmin) {
+    return <Navigate to="/analysis" replace />;
+  }
+  return <>{children}</>;
+}
+
+const AuthContext = React.createContext<AuthContextType | null>(null);
+
+export function useAuthContext() {
+  const ctx = React.useContext(AuthContext);
+  if (!ctx) throw new Error('useAuthContext used outside AuthProvider');
+  return ctx;
+}
+
+function AuthProvider({ children }: { children: React.ReactElement }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(!supabase);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [meError, setMeError] = useState<string | null>(null);
-  const [health, setHealth] = useState<HealthStatus | null>(null);
-  const [viewAsUser, setViewAsUser] = useState(false);
 
   const loadHealth = useCallback(async () => {
     try {
       const res = await fetch(`${webEnv.apiUrl}/health`);
       const data = (await res.json()) as HealthStatus;
-      setHealth(data);
+      void data;
     } catch {
-      setHealth({ ok: false, error: 'Server unreachable' });
+      // ignore
     }
   }, []);
 
   const loadMe = useCallback(async (accessToken: string) => {
     setMeError(null);
     const maxAttempts = 3;
-
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
       try {
         const data = await fetchMe(accessToken);
@@ -51,12 +99,10 @@ export function App() {
           err instanceof ApiError &&
           (err.status === 404 || err.status === 503) &&
           !/row-level security/i.test(err.message);
-
         if (isTransientNotReady && attempt < maxAttempts - 1) {
           await new Promise((resolve) => setTimeout(resolve, 400));
           continue;
         }
-
         const baseMsg = err instanceof Error ? err.message : 'Unable to load account';
         if (baseMsg === 'Failed to fetch') {
           const isLocalhostOnHttps =
@@ -80,21 +126,18 @@ export function App() {
 
   useEffect(() => {
     if (!supabase) return;
-
     let active = true;
     void supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
       setSession(data.session ?? null);
       setAuthReady(true);
     });
-
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       if (!nextSession) {
         setMe(null);
       }
     });
-
     return () => {
       active = false;
       listener.subscription.unsubscribe();
@@ -116,96 +159,47 @@ export function App() {
     setMe(null);
   };
 
+  const value = { session, me, authReady, handleSignOut };
   return (
-    <div className="page">
-      <header className="header">
-        <div className="brand">Arcametra</div>
-        <span className="badge">
-          API: {health ? (health.ok ? 'Online' : 'Offline') : 'Checking...'}
-        </span>
-      </header>
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
 
-      <main className="main">
-        {!authReady ? (
-          <section className="card">
-            <p className="subtitle">Checking session...</p>
-          </section>
-        ) : !session ? (
-          <AuthCard />
-        ) : me ? (
-          <>
-            {me.plan.isSuperAdmin && (
-              <button
-                type="button"
-                className={`btn btn-secondary view-switch ${viewAsUser ? 'active' : ''}`}
-                onClick={() => setViewAsUser(!viewAsUser)}
-              >
-                {viewAsUser ? 'Back to admin dashboard' : 'View as normal user'}
-              </button>
-            )}
-            {me.plan.isSuperAdmin && viewAsUser ? (
-              <AccountDashboard
-                accessToken={session.access_token}
-                me={me}
-                onMeUpdated={async () => {
-                  await loadMe(session.access_token);
-                  clearClientCandlesCache();
-                }}
-                onSignOut={handleSignOut}
-              />
-            ) : me.plan.isSuperAdmin ? (
-              <AdminDashboard
-                accessToken={session.access_token}
-                onMeUpdated={async () => {
-                  await loadMe(session.access_token);
-                }}
-                onSignOut={handleSignOut}
-              />
-            ) : (
-              <AccountDashboard
-                accessToken={session.access_token}
-                me={me}
-                onMeUpdated={async () => {
-                  await loadMe(session.access_token);
-                  clearClientCandlesCache();
-                }}
-                onSignOut={handleSignOut}
-              />
-            )}
-          </>
-        ) : (
-          <section className="card stack">
-            <h1>Loading account...</h1>
-            {meError && <p className="error-text">{meError}</p>}
-            <div className="controls-grid">
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  void loadHealth();
-                  void loadMe(session.access_token);
-                }}
-              >
-                Retry
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => void handleSignOut()}
-              >
-                Sign out
-              </button>
-            </div>
-          </section>
-        )}
-      </main>
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <div className="page">
+          <Navbar />
 
-      <footer className="footer">
-        <p>
-          Disclaimer: Arcametra provides technical market-structure tools and news summaries for
-          informational purposes only. Not financial advice.
-        </p>
-      </footer>
-    </div>
+          <Routes>
+            {/* Public routes */}
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/about" element={<AboutPage />} />
+            <Route path="/contact" element={<ContactPage />} />
+
+            {/* Protected routes */}
+            <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
+            <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
+            <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
+            <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />
+            <Route path="/admin" element={<PrivateRoute requireSuperAdmin><AdminPage /></PrivateRoute>} />
+
+            {/* Redirects */}
+            <Route path="/" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+
+          <footer className="footer">
+            <p>
+              Disclaimer: Arcametra provides technical market-structure tools and news summaries for
+              informational purposes only. Not financial advice.
+            </p>
+          </footer>
+        </div>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
