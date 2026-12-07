@@ -11,6 +11,21 @@ import { AnalysisChart } from '../components/AnalysisChart';
 import { ScreenshotAnalyzer } from '../components/ScreenshotAnalyzer';
 import { NewsPanel } from '../components/NewsPanel';
 import { AIChat } from '../components/AIChat';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  Separator,
+} from '../components/ui';
 
 const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
@@ -110,102 +125,147 @@ export function AnalysisPage() {
     : `${me.quota.used} / ${me.quota.limit} used (${me.quota.remaining ?? 0} left)`;
 
   return (
-    <section className="page-analysis card stack">
-      <div className="row-between">
-        <div>
-          <h1>Analysis</h1>
-          <p className="muted-sm">{me.profile.email}</p>
-        </div>
-        <button type="button" className="btn btn-secondary" onClick={() => void handleSignOut()}>
-          Sign out
-        </button>
-      </div>
-
-      <div className="status-box">
-        <div className="status-row">
-          <span>Active Plan</span>
-          <strong>{formatPlanLabel(me.plan)}</strong>
-        </div>
-        {me.plan.planExpiresAt && (
-          <div className="status-row">
-            <span>Plan Expires</span>
-            <strong>{formatDate(me.plan.planExpiresAt)}</strong>
+    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
+      <Card className="flex flex-col gap-4">
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-xl">Analysis</CardTitle>
+              <CardDescription>{me.profile.email}</CardDescription>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
+              Sign out
+            </Button>
           </div>
-        )}
-        <div className="status-row">
-          <span>Monthly Quota ({me.quota.month})</span>
-          <strong>{quotaText}</strong>
-        </div>
-      </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-12 gap-4">
+          <div className="md:col-span-3 space-y-4">
+            <Card className="p-4">
+              <CardHeader>
+                <CardTitle className="text-sm">Active Plan</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-lg font-semibold">{formatPlanLabel(me.plan)}</div>
+                {me.plan.planExpiresAt && (
+                  <div className="text-xs text-muted mt-1">
+                    Expires {formatDate(me.plan.planExpiresAt)}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            <Card className="p-4">
+              <CardHeader>
+                <CardTitle className="text-sm">Monthly Quota ({me.quota.month})</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-lg font-semibold">{quotaText}</div>
+              </CardContent>
+            </Card>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
+                Sign out
+              </Button>
+            </div>
+          </div>
+          <div className="md:col-span-9 space-y-4">
+            <Card className="p-4">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-sm">Market &amp; ICT/SMC Analysis</CardTitle>
+                <div className="flex gap-2">
+                  <Select
+                    value={symbol}
+                    onValueChange={(v: string) => setSymbol(v)}
+                    disabled={running}
+                  >
+                    <SelectTrigger className="w-24">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SYMBOLS.map((item) => (
+                        <SelectItem key={item} value={item}>
+                          {item}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={timeframe}
+                    onValueChange={(v: string) => setTimeframe(v)}
+                    disabled={running}
+                  >
+                    <SelectTrigger className="w-24">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIMEFRAMES.map((tf) => (
+                        <SelectItem key={tf} value={tf}>
+                          {tf}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    disabled={running}
+                    onClick={() => void handleRunAnalysis()}
+                  >
+                    {running ? 'Running...' : 'Save & Run Analysis'}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="pt-0">
+                {resultMsg && <p className="success-text mb-2">{resultMsg}</p>}
+                {errorMsg && <p className="error-text mb-2">{errorMsg}</p>}
+              </CardContent>
+            </Card>
 
-      <div className="status-box">
-        <h2 className="section-title">Market &amp; ICT/SMC Analysis</h2>
-        <div className="controls-grid">
-          <label className="field">
-            <span>Market</span>
-            <select
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-              disabled={running}
-            >
-              {SYMBOLS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Timeframe</span>
-            <select
-              value={timeframe}
-              onChange={(e) => setTimeframe(e.target.value)}
-              disabled={running}
-            >
-              {TIMEFRAMES.map((tf) => (
-                <option key={tf} value={tf}>
-                  {tf}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <button
-          type="button"
-          className="btn"
-          disabled={running}
-          onClick={() => void handleRunAnalysis()}
-        >
-          {running ? 'Running...' : 'Save & Run Analysis'}
-        </button>
-        {resultMsg && <p className="success-text">{resultMsg}</p>}
-        {errorMsg && <p className="error-text">{errorMsg}</p>}
-      </div>
+            <AnalysisChart
+              symbol={symbol}
+              timeframe={timeframe}
+              candles={candles}
+              engineOutput={analysisReady ? engineOutput : null}
+              serverExplanation={serverExplanation}
+              loading={chartLoading}
+              cached={chartCached}
+              delayed={chartDelayed}
+              error={chartError}
+              onRefresh={() => void loadCandles(symbol, timeframe)}
+            />
+          </div>
+        </CardContent>
+      </Card>
 
-      <AnalysisChart
-        symbol={symbol}
-        timeframe={timeframe}
-        candles={candles}
-        engineOutput={analysisReady ? engineOutput : null}
-        serverExplanation={serverExplanation}
-        loading={chartLoading}
-        cached={chartCached}
-        delayed={chartDelayed}
-        error={chartError}
-        onRefresh={() => void loadCandles(symbol, timeframe)}
-      />
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">Screenshot Chart Analysis</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ScreenshotAnalyzer accessToken={accessToken} />
+        </CardContent>
+      </Card>
 
-      <ScreenshotAnalyzer accessToken={accessToken} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">Market News &amp; Economic Calendar</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <NewsPanel accessToken={accessToken} />
+        </CardContent>
+      </Card>
 
-      <NewsPanel accessToken={accessToken} />
-
-      <AIChat
-        context={{
-          symbol,
-          timeframe,
-          trend: engineOutput?.trend ?? 'range',
-        }}
-      />
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-sm">AI Chat (WebLLM)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <AIChat
+            context={{
+              symbol,
+              timeframe,
+              trend: engineOutput?.trend ?? 'range',
+            }}
+          />
+        </CardContent>
+      </Card>
     </section>
   );
 }

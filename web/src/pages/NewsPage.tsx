@@ -1,6 +1,14 @@
 import { Link } from 'react-router-dom';
 import { useAuthContext } from '../App';
 import { NewsPanel } from '../components/NewsPanel';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '../components/ui';
 
 export function NewsPage() {
   const { session, me } = useAuthContext();
@@ -8,20 +16,24 @@ export function NewsPage() {
   if (!me) throw new Error('NewsPage requires authenticated user');
 
   return (
-    <section className="page-news card stack">
-      <div className="row-between">
-        <div>
-          <h1>Market News</h1>
-          <p className="muted-sm">
+    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-xl">Market News</CardTitle>
+          <CardDescription>
             Economic calendar events and market headlines from free RSS sources.
-          </p>
-        </div>
-        <Link to="/analysis" className="btn btn-secondary">
-          ← Back to Analysis
-        </Link>
-      </div>
-
-      <NewsPanel accessToken={accessToken} />
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between">
+          <div />
+          <Link to="/analysis" className="text-accent hover:underline text-sm">
+            ← Back to Analysis
+          </Link>
+        </CardContent>
+        <CardContent className="pt-0">
+          <NewsPanel accessToken={accessToken} />
+        </CardContent>
+      </Card>
     </section>
   );
 }

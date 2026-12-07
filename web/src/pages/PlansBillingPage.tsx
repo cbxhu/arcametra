@@ -1,6 +1,15 @@
 import { Link } from 'react-router-dom';
 import { useAuthContext } from '../App';
 import { UpgradeCheckout } from '../components/UpgradeCheckout';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Separator,
+} from '../components/ui';
 
 export function PlansBillingPage() {
   const { session, me, handleSignOut } = useAuthContext();
@@ -8,76 +17,92 @@ export function PlansBillingPage() {
   if (!me) throw new Error('PlansBillingPage requires authenticated user');
 
   return (
-    <section className="page-plans card stack">
-      <div className="row-between">
-        <div>
-          <h1>Plans &amp; Billing</h1>
-          <p className="muted-sm">
+    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-xl">Plans &amp; Billing</CardTitle>
+          <CardDescription>
             Upgrade your plan to increase your monthly analysis quota.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="text-lg font-semibold">
+                {me.plan.effective === 'max'
+                  ? 'Max ($50/mo)'
+                  : me.plan.effective === 'pro'
+                    ? 'Pro ($10/mo)'
+                    : 'Free'}
+              </div>
+              <p className="text-muted text-sm">Current plan</p>
+            </div>
+            <Link to="/analysis" className="text-accent hover:underline text-sm">
+              ← Back to Analysis
+            </Link>
+          </div>
+
+          <Separator className="my-4" />
+
+          <UpgradeCheckout
+            accessToken={accessToken}
+            currentEffectivePlan={me.plan.effective}
+            onPlanActivated={async () => {
+              // Refresh quota after plan change
+            }}
+          />
+
+          <Separator className="my-4" />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm">Plan Comparison</CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card className="p-4 border border-border">
+                <CardContent className="pt-0 space-y-2">
+                  <div className="font-bold">Free</div>
+                  <ul className="text-sm text-muted space-y-1">
+                    <li>• 5 analyses per month</li>
+                    <li>• Candlestick charts</li>
+                    <li>• ICT/SMC analysis (quota-gated)</li>
+                    <li>• News feed</li>
+                  </ul>
+                </CardContent>
+              </Card>
+              <Card className="p-4 border border-accent/20 bg-accent/5">
+                <CardContent className="pt-0 space-y-2">
+                  <div className="font-bold text-accent">Pro — $10/month</div>
+                  <ul className="text-sm text-muted space-y-1">
+                    <li>• 15 analyses per month</li>
+                    <li>• All Free features</li>
+                    <li>• Crypto invoice payments</li>
+                  </ul>
+                </CardContent>
+              </Card>
+              <Card className="p-4 border border-accent/20 bg-accent/5">
+                <CardContent className="pt-0 space-y-2">
+                  <div className="font-bold text-accent">Max — $50/month</div>
+                  <ul className="text-sm text-muted space-y-1">
+                    <li>• Unlimited analyses</li>
+                    <li>• All Pro features</li>
+                    <li>• Private Telegram group access</li>
+                  </ul>
+                </CardContent>
+              </Card>
+            </CardContent>
+          </Card>
+
+          <p className="muted-sm text-center text-sm">
+            Payments are non-custodial USDT invoices (TRC20, BEP20, ERC20). You send funds to your
+            own wallet address — we never hold your crypto. Disclaimer: Not financial advice.
           </p>
-        </div>
-        <Link to="/analysis" className="btn btn-secondary">
-          ← Back to Analysis
-        </Link>
-      </div>
 
-      <div className="status-box">
-        <h2 className="section-title">Current Plan</h2>
-        <div className="status-row">
-          <span>Plan</span>
-          <strong>
-            {me.plan.effective === 'max' ? 'Max ($50/mo)' : me.plan.effective === 'pro' ? 'Pro ($10/mo)' : 'Free'}
-          </strong>
-        </div>
-      </div>
-
-      <div className="status-box">
-        <h2 className="section-title">Upgrade</h2>
-        <UpgradeCheckout
-          accessToken={accessToken}
-          currentEffectivePlan={me.plan.effective}
-          onPlanActivated={async () => {
-            // Refresh quota after plan change
-            // The parent App will re-fetch me on next load
-          }}
-        />
-      </div>
-
-      <div className="status-box">
-        <h2 className="section-title">Plan Comparison</h2>
-        <div className="controls-grid">
-          <div>
-            <strong>Free</strong>
-            <ul className="plan-features">
-              <li>5 analyses per month</li>
-              <li>Candlestick charts</li>
-              <li>ICT/SMC analysis (quota-gated)</li>
-              <li>News feed</li>
-            </ul>
-          </div>
-          <div>
-            <strong>Pro — $10/month</strong>
-            <ul className="plan-features">
-              <li>15 analyses per month</li>
-              <li>All Free features</li>
-              <li>Crypto invoice payments</li>
-            </ul>
-          </div>
-          <div>
-            <strong>Max — $50/month</strong>
-            <ul className="plan-features">
-              <li>Unlimited analyses</li>
-              <li>All Pro features</li>
-              <li>Private Telegram group access</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
-      <p className="muted-sm">
-        Payments are non-custodial USDT invoices (TRC20, BEP20, ERC20). You send funds to your own
-        wallet address — we never hold your crypto. Disclaimer: Not financial advice.
-      </p>
+          <Button variant="outline" onClick={() => void handleSignOut()}>
+            Sign out
+          </Button>
+        </CardContent>
+      </Card>
     </section>
   );
 }

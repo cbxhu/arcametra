@@ -1,8 +1,18 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { webEnv } from '../config/env';
-
-interface ContactPageProps {}
+import {
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+  Separator,
+  Textarea,
+} from '../components/ui';
 
 export function ContactPage() {
   const [sending, setSending] = useState(false);
@@ -46,71 +56,77 @@ export function ContactPage() {
   };
 
   return (
-    <section className="page-contact card stack">
-      <div className="row-between">
-        <div>
-          <h1>Contact Us</h1>
-          <p className="muted-sm">
+    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-xl">Contact Us</CardTitle>
+          <CardDescription>
             Have a question, feature request, or need support? Send us a message.
-          </p>
-        </div>
-        <Link to="/analysis" className="btn btn-secondary">
-          ← Back to Analysis
-        </Link>
-      </div>
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between">
+          <div />
+          <Link to="/about" className="text-accent hover:underline text-sm">
+            ← Back to About
+          </Link>
+        </CardContent>
+        <CardContent className="pt-0 space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="email">Your email address</Label>
+              <Input
+                id="email"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={sending}
+              />
+            </div>
 
-      <div className="status-box">
-        <h2 className="section-title">Send a Message</h2>
-        <form onSubmit={handleSubmit} className="stack">
-          <label className="field">
-            <span>Your email address</span>
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+            <div className="space-y-2">
+              <Label htmlFor="message">Message</Label>
+              <Textarea
+                id="message"
+                required
+                autoComplete="off"
+                placeholder="Tell us what you need..."
+                rows={5}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                disabled={sending}
+              />
+            </div>
+
+            <Button
+              type="submit"
               disabled={sending}
-            />
-          </label>
-          <label className="field">
-            <span>Message</span>
-            <textarea
-              required
-              autoComplete="off"
-              placeholder="Tell us what you need..."
-              rows={5}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              disabled={sending}
-            />
-          </label>
-          <button
-            type="submit"
-            className="btn full-width"
-            disabled={sending}
-          >
-            {sending ? 'Sending...' : 'Send Message'}
-          </button>
-        </form>
+            >
+              {sending ? 'Sending...' : 'Send Message'}
+            </Button>
+          </form>
 
-        {submitStatus === 'success' && (
-          <p className="success-text">
-            ✅ {submitMessage}
-          </p>
-        )}
-        {submitStatus === 'error' && (
-          <p className="error-text">
-            ❌ {submitMessage}
-          </p>
-        )}
+          <Separator />
 
-        <p className="muted-sm">
-          Messages are forwarded to our team via Telegram. We do not share your email with third
-          parties.
-        </p>
-      </div>
+          {submitStatus === 'success' && (
+            <div className="bg-green-500/10 border border-green-500/20 rounded-md p-4">
+              <p className="text-green-400 text-sm">✅ {submitMessage}</p>
+            </div>
+          )}
+          {submitStatus === 'error' && (
+            <div className="bg-red-500/10 border border-red-500/20 rounded-md p-4">
+              <p className="text-red-400 text-sm">❌ {submitMessage}</p>
+            </div>
+          )}
+
+          <p className="text-muted text-sm text-center">
+            Messages are forwarded to our team via Telegram. We do not share your email with third
+            parties.
+          </p>
+        </CardContent>
+      </Card>
     </section>
   );
 }
