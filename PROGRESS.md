@@ -416,5 +416,36 @@
 
 **To measure by hand:** Check server stdout for `[supabase-calls]` log lines — authenticated requests should now show 0-1 Supabase calls (profile cache hit = 0, miss = 1) instead of 2-3+ (getUser + profiles + usage).
 
+---
+
+### Public pages: Home (/), Privacy Policy (/privacy), Terms of Service (/terms) (Done)
+
+**Routes (web/src/App.tsx):**
+- `/` now renders `HomePage` (was a redirect to `/login`). Logged-in users can still see it; an "Open the app" button links to `/analysis`.
+- `/privacy` → `PrivacyPage`, `/terms` → `TermsPage`. All three are public, no login required.
+- `*` fallback now redirects to `/` (was `/login`).
+- Footer moved from inline in App.tsx to a shared `web/src/components/Footer.tsx` rendered on **every** route including `/login`. Footer links: Privacy Policy, Terms of Service, Contact, plus "Not financial advice" and the TradingView Lightweight Charts attribution (A2 already done).
+- `web/src/components/Head.tsx` sets per-page `<title>`, meta description, Open Graph + Twitter cards, and canonical link.
+- `web/src/components/Navbar.tsx`: logo links to `/`; logged-out nav now shows Home, Plans, Sign in (was Sign in / Create account, About, Contact).
+- `web/src/pages/LoginPage.tsx`: added "By continuing you agree to our Terms of Service and Privacy Policy" consent sentence with links.
+
+**Files:** `web/src/pages/HomePage.tsx`, `PrivacyPage.tsx`, `TermsPage.tsx`, `components/Head.tsx`, `components/Footer.tsx`, `components/Navbar.tsx`, `pages/LoginPage.tsx`, `App.tsx`; `web/public/robots.txt`, `web/public/sitemap.xml`.
+
+**Content notes (accurate to the code):**
+- Plans read from real constants: Free 5 analyses/month ($0), Pro 15/month ($10 USDT), Max unlimited ($50 USDT + Telegram community). New accounts start on Free — **no free trial** (removed by `003_remove_trial_add_admin.sql`; the home page does NOT claim a 30-day Pro trial).
+- Payments: crypto only, USDT on BEP20/TRC20/ERC20, non-custodial, unique invoice amount, 30-minute window, wrong/late/ambiguous → manual review, sender pays network fees.
+- **Refund default (OWNER DECISION — placeholder):** "payments are final except where we made an error." Confirm or replace before charging real users.
+- Screenshots: processed by Google Gemini Vision, not stored as files; only the analysis result is saved.
+- On-device AI chat (WebLLM) runs in the browser; nothing typed is sent to a server for the chat.
+- Retention: candle data older than ~60–90 days pruned; daily candles kept longer. Export/delete available via `/profile`.
+
+**vercel.json:** `web/vercel.json` already rewrites `/(.*)` → `/index.html`, so deep links to `/privacy` and `/terms` work on refresh. No change needed.
+
+**Verification:**
+- Web typecheck ✅ clean.
+- Web tests **14/14 pass** (7 cryptoFeed + 7 publicPages: routes render logged out, no fetch/supabase/api calls, footer + consent links present).
+- Server unaffected (no server changes).
+
+**To verify by hand (phone, private/logged-out window):** open `/`, `/privacy`, `/terms` directly (refresh each), confirm they load without login, check every footer link, confirm the login consent sentence + links, and read both policies for anything that isn't true about the app.
 
 
