@@ -113,7 +113,7 @@ export function toTwelveDataSymbol(symbol: string): string {
   return symbol === 'XAUUSD' ? 'XAU/USD' : symbol;
 }
 
-function toCoinbaseProductId(symbol: string): string | null {
+export function toCoinbaseProductId(symbol: string): string | null {
   if (symbol === 'BTCUSDT') return 'BTC-USD';
   if (symbol === 'ETHUSDT') return 'ETH-USD';
   return null;
