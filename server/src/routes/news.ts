@@ -20,6 +20,10 @@ export function createNewsRouter(deps: NewsRouteDeps = {}) {
   /**
    * GET /api/news
    * Query params: markets, lean, importance, limit, offset
+   *
+   * If the news_items table is empty (first run / no cron poll yet),
+   * we auto-run pollNews() inline so the user sees content immediately
+   * instead of waiting for a scheduled cron-job.org hit.
    */
   router.get('/news', async (req: AuthenticatedRequest, res: Response) => {
     const markets = typeof req.query.markets === 'string' ? req.query.markets : undefined;
@@ -43,7 +47,20 @@ export function createNewsRouter(deps: NewsRouteDeps = {}) {
     }
 
     try {
-      const result = await getNewsItems(supabase, { markets, lean, importance, limit, offset });
+      let result = await getNewsItems(supabase, { markets, lean, importance, limit, offset });
+
+      // Auto-populate on first run: if the table is empty, run a news poll
+      // inline so the panel isn't blank until a cron-job.org hit happens.
+      if (result.total === 0) {
+        const { inserted, skipped, errors } = await pollNews(supabase);
+        newsCache.clear();
+
+        result = await getNewsItems(supabase, { markets, lean, importance, limit, offset });
+
+        if (errors.length > 0) {
+          console.warn('[news] auto-poll errors:', errors);
+        }
+      }
 
       newsCache.set(key, result);
 
