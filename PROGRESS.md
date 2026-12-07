@@ -189,7 +189,7 @@
 - **AuthProvider + useAuthContext**: central auth state (session, me, handleSignOut) shared across pages via context
 - **PrivateRoute**: protects `/analysis`, `/news`, `/profile`, `/plans`; redirects unauthenticated to `/login`
 - **Super-admin-only route**: `/admin` requires `me.plan.isSuperAdmin`, otherwise redirects to `/analysis`
-- **Navbar**: auth-aware navigation — shows Sign in/Create account when unauthenticated; Analysis, News, Profile, Plans & Billing, About, Contact, Sign out when authenticated; Admin link for super admins; mobile hamburger menu
+- **Navbar**: auth-aware top bar — all links always visible inline (no side drawer/hamburger overlay). Shows Sign in/Create account when unauthenticated; Analysis, News, AI Chat, Profile, Plans & Billing, About, Contact, Sign out when authenticated; Admin link for super admins. On narrow screens links scroll horizontally instead of hiding behind a side menu.
 - **Pages** (all in `web/src/pages/`):
   - `LoginPage` — standalone `AuthCard` (sign in / create account)
   - `AnalysisPage` — chart, ICT/SMC analysis, screenshot analyzer, news panel, AI chat (extracted from old `AccountDashboard`)
