@@ -12,6 +12,8 @@
 | Phase | Step | Description | Status |
 |-------|------|-------------|--------|
 | P0 | P0 | Egress fix (local JWT, profile cache, call counter, docs/EGRESS.md) | ✅ Done |
+| P0 | 0b | Egress reduction (JWT iss/aud, shared candle cache, batched news, docs/EGRESS.md) | ✅ Done |
+| P0 | 0c | Crypto candles zero-Supabase (Binance/Coinbase direct, docs/EGRESS.md) | ✅ Done |
 | A | A1 | Data bug (skip gaps, backfill history) | ✅ Done |
 | A | A2 | Chart core (Lightweight Charts) | ✅ Done |
 | A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | 🔄 In Progress |

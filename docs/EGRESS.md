@@ -3,7 +3,7 @@
 **Owner:** Chaitanya (phone only, $0 budget, free tiers only)
 **Supabase free tier:** 500 MB DB, 5 GB egress/month (~166 MB/day)
 **Target:** <= 1 MB per active user per day
-**Status:** Phase 0 + 0b complete — all fixes committed
+**Status:** Phase 0 + 0b + 0c complete — all fixes committed
 
 ---
 
@@ -67,8 +67,9 @@ Every call site below lists: file, line, trigger, columns/rows returned, est. by
 | S42 | `services/news.ts` | ~365-385 | `from('news_items').select('url').eq('source', source)` | `pollNews()` (batched dedup per RSS feed) | ~50 rows / ~2 KB | 0 (cron only; 1 query per feed) | Replaces ~50 per-item SELECTs |
 | S43 | `services/news.ts` | ~395-405 | `from('news_items').insert(<batch>)` | `pollNews()` (RSS batch insert) | N rows / ~300 B each | 0 (cron only; only new items) | |
 | S44 | `services/news.ts` | 426-439 | `from('news_items').select(<9 cols>, {count:'exact'}).order().overlaps/eq/gte` | `getNewsItems()` | ~50 rows / ~6 KB | ~1 (per `/api/news`; 5-min server cache) | Client caches too |
-| S45 | `routes/candles.ts` | ~74-130 | `from('candles').select(<8 cols>).eq(symbol).eq('15m').order().limit(5000)` | `GET /api/candles` | ~300 rows / ~25 KB | **1 per symbol/timeframe, then shared cache until next tick** | No TTL; invalidated by cron tick; shared across all users; higher TFs aggregated from 15m in code |
-| S46 | `routes/candles.ts` | ~105-140 | `bootstrapCandles()` → `from('candles').upsert(rows)` | `GET /api/candles` (first load, empty series) | N rows / ~80 B each | ~1 (first load per symbol/tf) | Only when no stored rows; 15m only |
+| S45 | `routes/candles.ts` | ~74-130 | `from('candles').select(<8 cols>).eq(symbol).eq('15m').order().limit(5000)` | `GET /api/candles` — GOLD only (XAUUSD) | ~300 rows / ~25 KB | **1 per symbol/timeframe, then shared cache until next tick** | No TTL; invalidated by cron tick; shared across all users; higher TFs aggregated from 15m in code |
+| S46 | `routes/candles.ts` | ~145-190 | `fetchCryptoCandlesFromProvider()` → Binance/Coinbase REST (zero Supabase) | `GET /api/candles` — CRYPTO only (BTCUSDT, ETHUSDT) | ~300 rows / ~25 KB | **0 Supabase calls** | Fetched from exchange into shared TTL cache; TTL until next candle close (min 30s); capped at 500 candles |
+| S47 | `routes/candles.ts` | ~105-140 | `bootstrapCandles()` → `from('candles').upsert(rows)` (XAUUSD only) | `GET /api/candles` (first load, empty series) | N rows / ~80 B each | ~1 (first load per symbol/tf) | Crypto skipped — never stored |
 | S47 | `routes/analyze.ts` | 124 | `from('candles').select(...)` | `POST /api/analyze` | ~300 rows / ~25 KB | ~5 (Free quota/month) | Quota-gated; analysis only |
 | S48 | `routes/analyze.ts` | 164 | `from('analyses').insert({...})` | `POST /api/analyze` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
 | S49 | `routes/analyzeScreenshot.ts` | 173 | `from('analyses').insert({...})` | `POST /api/analyze-screenshot` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
@@ -191,12 +192,23 @@ After deploying Phase 0:
 
 6. **Payments skips explorer when no pending invoices** — `server/src/services/payments.ts` `runPaymentWatcher()` now checks for pending/expired invoices before making blockchain explorer calls. When none exist, explorer calls are skipped entirely.
 
+## 10. Phase 0c: Zero Supabase for crypto candles
+
+1. **Stop storing crypto candles** — `server/src/services/marketData.ts` `tickFetchAndStore()` and `bootstrapCandles()` no longer upsert BTCUSDT/ETHUSDT candles to Supabase. XAUUSD (gold) is still stored (Twelve Data rate-limited). Migration `007_delete_crypto_candles.sql` deletes existing crypto rows from `candles`.
+2. **`GET /api/candles` crypto = zero Supabase calls** — `server/src/routes/candles.ts` crypto path fetches from Binance (data-api → main) with Coinbase fallback, into one shared in-memory cache per symbol/timeframe (never per-user). TTL expires at next candle close (min 30s). Cap 500 candles. Gzip via existing `compression()` middleware. Native Binance intervals (15m/1h/4h/1d) — no aggregation needed.
+3. **Cron tick writes no crypto candles** — `tickFetchAndStore()` skips crypto upserts entirely. Cron cache invalidation only touches gold entries.
+4. **Analyze for crypto** — `POST /api/analyze` and `/api/analyze-screenshot` remain quota-gated and server-side. Server fetches crypto candles itself from the memory cache/provider. Client candles are never trusted.
+5. **Client crypto feed** — `web/src/lib/cryptoFeed.ts` fetches BTCUSDT/ETHUSDT directly from Binance (data-api → main) → Coinbase → `/api/candles` server fallback. Remembers working source per session. Region blocks (451/403) trigger automatic fallback. Gold still uses `/api/candles`. No API keys in browser.
+
 ## 11. Hand-Check for Owner
 
-After deploying Phase 0b:
+After deploying Phase 0c:
 
-1. Watch server stdout for `[supabase-calls]` log lines — `/api/candles` should show 1 call for the first user after a tick, then 0 for subsequent users (shared cache hit).
-2. Confirm JWT verification works locally — no `auth.getUser(` in server request path: `grep -rn "auth.getUser(" server/src` returns only test files.
-3. Confirm no `.select('*')` anywhere: `grep -rn "select('\*')"` returns nothing.
-4. Verify `/api/candles?timeframe=1h` returns aggregated data (not empty) after tick stores only 15m.
-5. Verify news cron runs hourly (or adjust Render cron-job.org schedule accordingly).
+1. Watch server stdout for `[supabase-calls]` log lines — `/api/candles` for XAUUSD shows 1 call for the first user after a tick, then 0 (shared cache). `/api/candles` for BTCUSDT/ETHUSDT shows **0 calls** always (exchange direct).
+2. Confirm no crypto rows in Supabase: `select count(*) from candles where symbol in ('BTCUSDT', 'ETHUSDT')` returns 0.
+3. Confirm JWT verification works locally — no `auth.getUser(` in server request path: `grep -rn "auth.getUser(" server/src` returns only test files.
+4. Confirm no `.select('*')` anywhere: `grep -rn "select('\*')"` returns nothing.
+5. Verify `/api/candles?symbol=BTCUSDT&timeframe=1h` returns candles from exchange (not empty, not flat zero-range).
+6. Load BTC and ETH on all four timeframes (15m, 1h, 4h, 1d) from phone on mobile data and Wi-Fi — confirm browser fetched from exchange directly (check DevTools Network tab for binance/coinbase URLs).
+7. Confirm fallback works when exchange is blocked (region block returns Coinbase data or server fallback).
+8. Verify news cron runs hourly (or adjust Render cron-job.org schedule accordingly).
