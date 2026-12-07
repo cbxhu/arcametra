@@ -25,6 +25,7 @@ export function App() {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [meError, setMeError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [viewAsUser, setViewAsUser] = useState(false);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -132,25 +133,49 @@ export function App() {
         ) : !session ? (
           <AuthCard />
         ) : me ? (
-          me.plan.isSuperAdmin ? (
-            <AdminDashboard
-              accessToken={session.access_token}
-              onMeUpdated={async () => {
-                await loadMe(session.access_token);
-              }}
-              onSignOut={handleSignOut}
-            />
-          ) : (
-            <AccountDashboard
-              accessToken={session.access_token}
-              me={me}
-              onMeUpdated={async () => {
-                await loadMe(session.access_token);
-                clearClientCandlesCache();
-              }}
-              onSignOut={handleSignOut}
-            />
-          )
+          <>
+            {me.plan.isSuperAdmin && (
+              <div className="view-toggle">
+                <label className="view-toggle-label">
+                  <input
+                    type="checkbox"
+                    checked={viewAsUser}
+                    onChange={() => setViewAsUser(!viewAsUser)}
+                  />
+                  View as normal user
+                </label>
+              </div>
+            )}
+            {me.plan.isSuperAdmin && viewAsUser ? (
+              <AccountDashboard
+                accessToken={session.access_token}
+                me={me}
+                onMeUpdated={async () => {
+                  await loadMe(session.access_token);
+                  clearClientCandlesCache();
+                }}
+                onSignOut={handleSignOut}
+              />
+            ) : me.plan.isSuperAdmin ? (
+              <AdminDashboard
+                accessToken={session.access_token}
+                onMeUpdated={async () => {
+                  await loadMe(session.access_token);
+                }}
+                onSignOut={handleSignOut}
+              />
+            ) : (
+              <AccountDashboard
+                accessToken={session.access_token}
+                me={me}
+                onMeUpdated={async () => {
+                  await loadMe(session.access_token);
+                  clearClientCandlesCache();
+                }}
+                onSignOut={handleSignOut}
+              />
+            )}
+          </>
         ) : (
           <section className="card stack">
             <h1>Loading account...</h1>
