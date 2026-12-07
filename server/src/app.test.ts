@@ -5,7 +5,11 @@ import test from 'node:test';
 import type { SupabaseClient as ImportedSupabaseClient } from '@supabase/supabase-js';
 import { createApp, type AppOptions } from './app.js';
 import { normalizeSecret } from './config/env.js';
-import { clearCandlesCache } from './routes/candles.js';
+import {
+  clearCandlesCache,
+  clearCryptoCandlesCache,
+} from './routes/candles.js';
+import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
 
 async function startTestServer(options: AppOptions = {}) {
@@ -267,7 +271,8 @@ test('GET /api/candles returns engine output and serves subsequent requests from
   });
 
   try {
-    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    // Gold path uses Supabase-backed getCandles dep (XAUUSD, not crypto-intercepted).
+    const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(first.status, 200);
@@ -277,7 +282,7 @@ test('GET /api/candles returns engine output and serves subsequent requests from
     assert.ok(Array.isArray(candles));
     assert.ok(candles.length > 0);
 
-    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(second.status, 200);
@@ -330,7 +335,7 @@ test('GET /api/candles shared cache: two different users trigger one Supabase re
 
   try {
     // User 1 fetches candles (cache miss → fetch)
-    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer token-user-1' },
     });
     assert.equal(first.status, 200);
@@ -338,7 +343,7 @@ test('GET /api/candles shared cache: two different users trigger one Supabase re
     assert.equal(fetchCalls, 1);
 
     // User 2 fetches same symbol/timeframe → must hit shared cache, no extra fetch
-    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer token-user-2' },
     });
     assert.equal(second.status, 200);
@@ -1122,6 +1127,167 @@ test('POST /api/contact accepts valid input and returns ok', async () => {
     assert.equal(body.ok, true);
     assert.ok(String(body.message).includes('received'));
   } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+// ---- Phase 0c: crypto candles tests ----
+
+const BINANCE_MOCK_CANDLES = [
+  [1735689600000, '38000', '38100', '37900', '38050', '100'],
+  [1735690500000, '38050', '38150', '38000', '38100', '110'],
+  [1735691400000, '38100', '38200', '38050', '38150', '120'],
+];
+
+test('GET /api/candles for crypto makes zero Supabase calls', async () => {
+  clearCandlesCache();
+  clearCryptoCandlesCache();
+
+  const origFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const u = String(input);
+    if (u.includes('binance')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => BINANCE_MOCK_CANDLES,
+      } as unknown as Response;
+    }
+    return origFetch(input, init);
+  };
+
+  try {
+    const server = await startTestServer({
+      verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
+      notBannedDeps: {
+        checkBanned: async () => ({ banned: false, reason: null }),
+      },
+      // No candlesDeps.getCandles — crypto must not use Supabase at all.
+    });
+
+    try {
+      const res = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      assert.equal(res.status, 200);
+      const body = res.body as { candles: { symbol: string }[] };
+      assert.ok(Array.isArray(body.candles));
+      assert.ok(body.candles.length > 0);
+      assert.equal(body.candles[0].symbol, 'BTCUSDT');
+
+      // Zero Supabase calls for crypto candle requests.
+      const calls = takeSupabaseCalls();
+      assert.equal(calls.candles, undefined);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+    clearCandlesCache();
+    clearCryptoCandlesCache();
+  }
+});
+
+test('GET /api/candles crypto: two users share one provider fetch', async () => {
+  clearCandlesCache();
+  clearCryptoCandlesCache();
+
+  const origFetch = globalThis.fetch.bind(globalThis);
+  let providerFetchCount = 0;
+  globalThis.fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const u = String(input);
+    if (u.includes('binance')) {
+      providerFetchCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => BINANCE_MOCK_CANDLES,
+      } as unknown as Response;
+    }
+    return origFetch(input, init);
+  };
+
+  try {
+    const server = await startTestServer({
+      verifyToken: async (token) => {
+        const id = token === 'token-user-1' ? 'user-1' : 'user-2';
+        return { id, email: `${id}@example.com` };
+      },
+      notBannedDeps: {
+        checkBanned: async () => ({ banned: false, reason: null }),
+      },
+      // No candlesDeps.getCandles — crypto must not use Supabase.
+    });
+
+    try {
+      // User 1 fetches crypto candles → provider fetch #1
+      const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+        headers: { Authorization: 'Bearer token-user-1' },
+      });
+      assert.equal(first.status, 200);
+      const callsAfterUser1 = providerFetchCount;
+      assert.ok(callsAfterUser1 >= 1, `expected >=1 provider fetch, got ${callsAfterUser1}`);
+
+      // User 2 fetches same symbol/timeframe → shared cache hit, no extra provider fetch
+      const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+        headers: { Authorization: 'Bearer token-user-2' },
+      });
+      assert.equal(second.status, 200);
+      assert.equal(providerFetchCount, callsAfterUser1, 'second user must not trigger a new provider fetch');
+
+      const calls = takeSupabaseCalls();
+      assert.equal(calls.candles, undefined, 'zero Supabase calls for crypto');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+    clearCandlesCache();
+    clearCryptoCandlesCache();
+  }
+});
+
+test('GET /api/candles gold path unchanged: uses Supabase via getCandles dep', async () => {
+  clearCandlesCache();
+  let fetchCalls = 0;
+
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
+    candlesDeps: {
+      getCandles: async (_symbol, _timeframe) => {
+        fetchCalls += 1;
+        return [
+          {
+            symbol: 'XAUUSD',
+            timeframe: '15m',
+            ts: '2024-01-01T00:00:00.000Z',
+            open: 2000,
+            high: 2010,
+            low: 1995,
+            close: 2005,
+            volume: 10,
+          },
+        ];
+      },
+    },
+  });
+
+  try {
+    const res = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(fetchCalls, 1);
+    const body = res.body as { candles: { symbol: string }[] };
+    assert.equal(body.candles[0].symbol, 'XAUUSD');
+  } finally {
+    clearCandlesCache();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

@@ -455,3 +455,10 @@ export function invalidateCandlesCache(symbol: string, timeframe: string): void 
 export function candlesCacheSize(): number {
   return candlesCache.size;
 }
+
+/**
+ * Clears the crypto candle cache (useful for testing).
+ */
+export function clearCryptoCandlesCache(): void {
+  cryptoCandlesCache.clear();
+}
