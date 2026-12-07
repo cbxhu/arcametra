@@ -51,13 +51,19 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setResult(null);
 
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const bytes = new Uint8Array(arrayBuffer);
-      let binary = '';
-      for (let i = 0; i < bytes.byteLength; i += 1) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      const base64 = btoa(binary);
+      // Use FileReader for native, performant base64 encoding instead of
+      // a slow O(n²) byte-to-string loop that freezes the main thread on
+      // larger images.
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = reader.result as string;
+          // Strip the "data:image/png;base64," prefix to send raw base64
+          resolve(dataUrl.split(',')[1]);
+        };
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
 
       const res = await uploadScreenshot(accessToken, base64, file.type);
 
@@ -73,10 +79,29 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     }
   }, [accessToken, file]);
 
+  const isValidEngineOutput = useCallback(
+    (value: unknown): value is EngineOutput => {
+      if (!value || typeof value !== 'object') return false;
+      const obj = value as Record<string, unknown>;
+      return (
+        typeof obj.symbol === 'string' &&
+        typeof obj.timeframe === 'string' &&
+        typeof obj.trend === 'string' &&
+        Array.isArray(obj.levels) &&
+        Array.isArray(obj.zones) &&
+        Array.isArray(obj.liquidity) &&
+        Array.isArray(obj.structure) &&
+        Array.isArray(obj.setups)
+      );
+    },
+    [],
+  );
+
   const engineOutput = useMemo<EngineOutput | null>(() => {
     if (!result?.analysis?.result_json) return null;
-    return result.analysis.result_json as EngineOutput;
-  }, [result]);
+    if (!isValidEngineOutput(result.analysis.result_json)) return null;
+    return result.analysis.result_json;
+  }, [result, isValidEngineOutput]);
 
   // Convert engine candles to frontend CandleItem format
   const candlesFromAnalysis = useMemo<CandleItem[]>(() => {

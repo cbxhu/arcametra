@@ -125,8 +125,26 @@ export async function analyzeScreenshot(
   imageBase64: string,
   mimeType: string,
 ): Promise<ScreenshotAnalysisResult> {
+  // If Gemini Vision is not configured, return a neutral fallback instead of
+  // throwing. The frontend still works — it shows the uploaded image, reports
+  // that extraction is unavailable, and renders a neutral chart.
   if (!env.geminiApiKey) {
-    throw new Error('GEMINI_API_KEY not configured on the server');
+    const neutralCandles = generateSyntheticCandles(
+      { high: null, low: null, current: null },
+      MAX_CANDLES_FROM_SCREENSHOT,
+    );
+    return {
+      candles: neutralCandles,
+      symbol: 'XAUUSD',
+      timeframe: '15m',
+      extractedLevels: {
+        recentHigh: null,
+        recentLow: null,
+        currentPrice: null,
+        trend: 'range',
+      },
+      rawGeminiResponse: 'Gemini Vision not configured on server',
+    };
   }
 
   const controller = new AbortController();
