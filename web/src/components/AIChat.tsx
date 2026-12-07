@@ -21,12 +21,15 @@ interface AIChatProps {
 }
 
 export function AIChat({ context }: AIChatProps = {}) {
+  const STORAGE_KEY = 'arcametra:webllm:ready';
+
   const [status, setStatus] = useState<'idle' | 'downloading' | 'ready' | 'error'>('idle');
   const [downloadProgress, setDownloadProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [hasCheckedStorage, setHasCheckedStorage] = useState(false);
   const engineRef = useRef<any>(null);
   const mountedRef = useRef(true);
   const initializedRef = useRef(false);
@@ -65,6 +68,7 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
             // Progress reached 1.0 — engine is ready (may have been loaded from cache)
             setStatus('ready');
             setDownloadProgress(100);
+            localStorage.setItem(STORAGE_KEY, '1');
             if (initTimeoutRef.current) {
               clearTimeout(initTimeoutRef.current);
               initTimeoutRef.current = null;
@@ -76,6 +80,7 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
       engineRef.current = engine;
       setStatus('ready');
       setDownloadProgress(100);
+      localStorage.setItem(STORAGE_KEY, '1');
       if (initTimeoutRef.current) {
         clearTimeout(initTimeoutRef.current);
         initTimeoutRef.current = null;
@@ -92,6 +97,16 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
   }, []);
 
   useEffect(() => {
+    // On first mount, check localStorage to see if the model was already downloaded.
+    // This prevents re-downloading the ~500 MB model every time the page is revisited.
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (stored === '1') {
+      initializedRef.current = true;
+      setStatus('ready');
+      setDownloadProgress(100);
+    }
+    setHasCheckedStorage(true);
+
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Copy, RefreshCw, Send, DollarSign } from 'lucide-react';
 import {
   ApiError,
   createInvoice,
@@ -188,11 +189,15 @@ export function UpgradeCheckout({
 
       <button
         type="button"
-        className="btn"
+        className="btn btn-primary full-width flex items-center justify-center gap-2"
         disabled={creating}
         onClick={() => void handleCreateInvoice()}
       >
-        {creating ? 'Creating Invoice...' : 'Create USDT Invoice (30 min)'}
+        {creating ? (
+          <><Send className="w-4 h-4 animate-spin" /> Creating Invoice...</>
+        ) : (
+          <><DollarSign className="w-4 h-4" /> Create USDT Invoice (30 min)</>
+        )}
       </button>
 
       {errorMsg && <p className="error-text">{errorMsg}</p>}
@@ -215,10 +220,11 @@ export function UpgradeCheckout({
             </div>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-icon btn-icon-sm"
               onClick={() => void handleCopy('amount', invoice.amountUsdtFormatted)}
+              title={copiedField === 'amount' ? 'Copied!' : 'Copy amount'}
             >
-              {copiedField === 'amount' ? 'Copied' : 'Copy amount'}
+              <Copy className="w-4 h-4" />
             </button>
           </div>
 
@@ -229,10 +235,11 @@ export function UpgradeCheckout({
             </div>
             <button
               type="button"
-              className="btn btn-secondary btn-sm"
+              className="btn btn-icon btn-icon-sm"
               onClick={() => void handleCopy('wallet', invoice.wallet)}
+              title={copiedField === 'wallet' ? 'Copied!' : 'Copy address'}
             >
-              {copiedField === 'wallet' ? 'Copied' : 'Copy address'}
+              <Copy className="w-4 h-4" />
             </button>
           </div>
 
@@ -243,10 +250,11 @@ export function UpgradeCheckout({
               </span>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary flex items-center gap-1.5"
                 disabled={checking}
                 onClick={() => void refreshInvoice(invoice.id)}
               >
+                <RefreshCw className="w-3 h-3" />
                 {checking ? 'Checking...' : 'Check payment status'}
               </button>
             </div>

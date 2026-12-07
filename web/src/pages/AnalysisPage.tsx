@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, BarChart3, RefreshCw } from 'lucide-react';
+import { CreditCard, BarChart3, RefreshCw, Play, LogOut } from 'lucide-react';
 import {
   ApiError,
   fetchCandles,
@@ -130,7 +130,7 @@ export function AnalysisPage() {
               <CardDescription>{me.profile.email}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
-              Sign out
+              <LogOut className="w-3 h-3 mr-1.5" /> Sign out
             </Button>
           </div>
         </CardHeader>
@@ -201,7 +201,11 @@ export function AnalysisPage() {
                     disabled={running}
                     onClick={() => void handleRunAnalysis()}
                   >
-                    {running ? 'Running...' : 'Save & Run Analysis'}
+                    {running ? (
+                      <><Play className="w-3 h-3 mr-1.5 animate-spin" /> Running...</>
+                    ) : (
+                      <><Play className="w-3 h-3 mr-1.5" /> Save & Run Analysis</>
+                    )}
                   </Button>
                 </div>
               </CardHeader>

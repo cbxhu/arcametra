@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Mail, ShieldCheck, Lock, ArrowRight, Send, RefreshCw, UserPlus } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'reset-password' | 'verify-otp';
@@ -296,21 +297,29 @@ export function AuthCard() {
           type="button"
           role="tab"
           aria-selected={isSignIn}
-          className={`auth-tab ${isSignIn ? 'auth-tab-active' : ''}`}
+          className={`auth-tab flex-1 py-3 rounded-xl font-semibold transition-all ${
+            isSignIn
+              ? 'bg-gradient-to-br from-accent via-accent/90 to-[#1d4ed8] text-slate-900 shadow-lg shadow-accent/25'
+              : 'bg-surface border border-border text-slate-400 hover:bg-slate-800/50 hover:text-white hover:border-accent/50'
+          }`}
           onClick={() => switchMode('signin')}
           disabled={busy}
         >
-          Sign in
+          <Lock className="w-4 h-4 mr-1.5" /> Sign in
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={isSignUp}
-          className={`auth-tab ${isSignUp ? 'auth-tab-active' : ''}`}
+          className={`auth-tab flex-1 py-3 rounded-xl font-semibold transition-all ${
+            isSignUp
+              ? 'bg-gradient-to-br from-accent via-accent/90 to-[#1d4ed8] text-slate-900 shadow-lg shadow-accent/25'
+              : 'bg-surface border border-border text-slate-400 hover:bg-slate-800/50 hover:text-white hover:border-accent/50'
+          }`}
           onClick={() => switchMode('signup')}
           disabled={busy}
         >
-          Create account
+          <UserPlus className="w-4 h-4 mr-1.5" /> Create account
         </button>
       </div>
 
@@ -341,10 +350,11 @@ export function AuthCard() {
       {/* Google OAuth */}
       <button
         type="button"
-        className="btn btn-secondary full-width"
+        className="btn btn-secondary full-width flex items-center justify-center gap-2"
         onClick={() => void handleGoogleSignIn()}
         disabled={busy}
       >
+        <ShieldCheck className="w-4 h-4" />
         {isSignUp ? 'Sign up with Google' : 'Continue with Google'}
       </button>
 
@@ -380,8 +390,8 @@ export function AuthCard() {
               disabled={busy}
             />
           </label>
-          <button type="submit" className="btn full-width" disabled={busy}>
-            {busy ? 'Creating account...' : 'Create account'}
+          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+            {busy ? 'Creating account...' : <><ArrowRight className="w-4 h-4" /> Create account</>}
           </button>
           <p className="muted-sm">
             Already have an account?{' '}
@@ -420,8 +430,8 @@ export function AuthCard() {
                 disabled={busy}
               />
             </label>
-            <button type="submit" className="btn full-width" disabled={busy}>
-              {busy ? 'Signing in...' : 'Sign in'}
+            <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+              {busy ? 'Signing in...' : <><Lock className="w-4 h-4" /> Sign in</>}
             </button>
           </form>
 
@@ -469,8 +479,8 @@ export function AuthCard() {
                   disabled={busy}
                 />
               </label>
-              <button type="submit" className="btn full-width" disabled={busy}>
-                {busy ? 'Sending code...' : 'Send sign-in code'}
+              <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+                {busy ? 'Sending code...' : <><Send className="w-4 h-4" /> Send sign-in code</>}
               </button>
             </form>
           ) : (
@@ -488,8 +498,8 @@ export function AuthCard() {
                   disabled={busy}
                 />
               </label>
-              <button type="submit" className="btn full-width" disabled={busy}>
-                {busy ? 'Verifying...' : 'Verify & Sign In'}
+              <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+                {busy ? 'Verifying...' : <><ArrowRight className="w-4 h-4" /> Verify & Sign In</>}
               </button>
               <div className="row-between">
                 <button
@@ -537,8 +547,8 @@ export function AuthCard() {
               disabled={busy}
             />
           </label>
-          <button type="submit" className="btn full-width" disabled={busy}>
-            {busy ? 'Sending reset link...' : 'Send reset link'}
+          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+            {busy ? 'Sending reset link...' : <><Send className="w-4 h-4" /> Send reset link</>}
           </button>
           <p className="muted-sm">
             Remember your password?{' '}
@@ -578,8 +588,8 @@ export function AuthCard() {
               disabled={busy}
             />
           </label>
-          <button type="submit" className="btn full-width" disabled={busy}>
-            {busy ? 'Resetting...' : 'Reset password'}
+          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+            {busy ? 'Resetting...' : <><Lock className="w-4 h-4" /> Reset password</>}
           </button>
         </form>
       )}

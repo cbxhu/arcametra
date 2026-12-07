@@ -184,6 +184,31 @@
 
 ---
 
+### UI/UX Improvements (Done)
+
+#### WebLLM Download Persistence
+- **Root cause:** `initializedRef` was in-memory only — every revisit to `/ai-chat` reset it to `false`, triggering a re-download of the ~500 MB model.
+- **Fix:** Added `localStorage` key `arcametra:webllm:ready`. On mount, the component checks storage; if the model was previously downloaded (`'1'`), it skips the download UI and shows the chat immediately. On successful first download, storage is set to `'1'`.
+- **Result:** Model downloads once per browser; subsequent page visits go straight to the chat interface.
+
+#### Market News Redesign
+- Replaced plain-text list with a **card-based grid** (1 col mobile, 2 col md, 3 col lg).
+- Each news card has: importance-colored lean badge, importance tier badge, "Upcoming" tag for future events, market tags, title, summary, source + event time, and a styled "Read more" link.
+- Importance 3 (High) gets a red gradient accent border at the top of the card; importance 2 gets amber.
+- Filter chips and result count in a clean grid with labels.
+- Empty state with Info icon; loading state with spinner.
+- Disclaimer at bottom in muted text.
+
+#### Buttons & Icons Redesign
+- **shadcn/ui `Button`**: all variants now use gradient backgrounds (`from-accent to-[#1d4ed8]` for default, red gradient for destructive), shadow glow on hover, `-translate-y-0.5` lift, and smooth transitions.
+- **Raw `.btn` classes**: added `.btn-primary` (blue gradient), `.btn-secondary` (surface with border glow), `.btn-success` (emerald), `.btn-danger` (red), `.btn-ghost` (transparent), `.btn-icon` (circular with rotate-on-hover), `.btn-sm`/`.btn-lg` sizes.
+- **Navbar**: glassmorphism backdrop blur, gradient brand text, active link gradient background.
+- **AuthCard**: auth tabs are gradient pills with Lock/UserPlus icons; all form buttons use `.btn-primary` with Mail/Lock/Send/ArrowRight icons.
+- **Icons added throughout** (lucide-react): Navbar (MessageSquare on AI Chat), LoginPage (ShieldCheck, Terminal), ProfilePage (User, Mail, Calendar, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft), PlansBillingPage (DollarSign, List, Lock, LogOut, ArrowLeft), NewsPage (Newspaper, Calendar, AlertTriangle, ArrowLeft), ContactPage (Mail, MessageCircle, Send, ArrowLeft), AboutPage (Info, CheckCircle, ArrowLeft), AdminPage (Shield, ArrowLeft), AnalysisPage (CreditCard, BarChart3, Play, LogOut, RefreshCw), UpgradeCheckout (DollarSign, Send, Copy, RefreshCw).
+- **Utilities added**: `.text-gradient` (gradient text), `.glass-card` (backdrop-blur card), `.badge-pulse` (pulsing animation).
+
+---
+
 ### Multi-page website restructure (Done)
 - **React Router** (`react-router-dom`): client-side routing with `BrowserRouter`, `Routes`, `Route`, `Navigate`
 - **AuthProvider + useAuthContext**: central auth state (session, me, handleSignOut) shared across pages via context
@@ -192,10 +217,12 @@
 - **Navbar**: auth-aware top bar — all links always visible inline (no side drawer/hamburger overlay). Shows Sign in/Create account when unauthenticated; Analysis, News, AI Chat, Profile, Plans & Billing, About, Contact, Sign out when authenticated; Admin link for super admins. On narrow screens links scroll horizontally instead of hiding behind a side menu.
 - **Pages** (all in `web/src/pages/`):
   - `LoginPage` — standalone `AuthCard` (sign in / create account)
-  - `AnalysisPage` — chart, ICT/SMC analysis, screenshot analyzer, news panel, AI chat (extracted from old `AccountDashboard`)
-  - `NewsPage` — standalone `NewsPanel`
+  - `AnalysisPage` — chart, ICT/SMC analysis (extracted from old `AccountDashboard`)
+  - `ScreenshotAnalysisPage` — upload chart screenshot → ICT/SMC extraction → annotated chart + download
+  - `NewsPage` — standalone `NewsPanel` (redesigned card grid)
   - `ProfilePage` — account details, plan, monthly usage, sign out
   - `PlansBillingPage` — plan comparison + `UpgradeCheckout` for Pro/Max subscriptions
+  - `AIChatPage` — dedicated WebLLM chat page (model downloads once, persists in localStorage)
   - `AboutPage` — platform description, features, disclaimer
   - `ContactPage` — contact form (email + message) → `POST /api/contact`
   - `AdminPage` — wraps `AdminDashboard` for super admins
@@ -208,3 +235,4 @@
 - **Tests**: 2 new contact route tests (400 on missing fields, 200 on valid input)
 - **Verification:** server typecheck ✅, build ✅, **78/78 tests pass**; web typecheck ✅, build ✅, **25/25 tests pass**
 - **Owner setup:** add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CONTACT_CHAT_ID` to Render environment variables; create a Telegram bot via @BotFather and get your chat ID
+
