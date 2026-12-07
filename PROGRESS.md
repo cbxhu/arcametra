@@ -131,10 +131,26 @@
 - **Supabase egress impact:** Repeated reads of profiles, analysis_usage, candles, and admin lists now hit in-memory or client cache instead of Supabase. With 5-min server cache + HTTP cache headers on `/api/candles`, 10k users viewing the same chart within 5 minutes generate one Supabase candle query instead of 10k.
 - **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
 
+### Step 9: News panel (Done)
+- **Server service** (`server/src/services/news.ts`):
+  - `generateEconomicCalendar()` — recurring high-impact events (NFP = first Friday, CPI = mid-month, FOMC = 8 scheduled dates, Fed speakers, EIA crude inventories) generated for the next 30 days.
+  - `fetchRSSFeed()` — fetches free RSS feeds (Investing.com, CoinDesk) without API keys.
+  - `tagNewsItem()` — Gemini tags each item with `markets` (gold/crude/crypto), `lean` (bullish/bearish/neutral), `importance` (1-3), with deterministic defaults if Gemini unavailable.
+  - `pollNews()` — fetches, deduplicates (by URL / source+title+event_time), and upserts into `news_items`. Called by `/api/cron/news` every 15-30 minutes.
+- **Server route** (`server/src/routes/news.ts`):
+  - `GET /api/news` — returns news items with filters (markets, lean, importance, limit, offset), 5-min server cache, `Cache-Control: public, max-age=300`.
+  - `GET /api/cron/news` — server-side poll endpoint (protected by `x-cron-secret`), clears news cache after polling.
+- **Frontend** (`web/src/components/NewsPanel.tsx`):
+  - News list with market/importance filters, relative timestamps, lean badges, source tags, market tags, "Read more" links.
+  - Integrated into `AccountDashboard.tsx` below the ScreenshotAnalyzer.
+- **CSS** (`web/src/styles.css`): news item, header, meta, link, tag styles.
+- **API** (`web/src/lib/api.ts`): `fetchNews()` + `NewsItem`/`NewsListResponse` types.
+- **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
+
 ### Next: Step 8: Telegram bot for Max plan
 - Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.
 
-### Next: Step 9: News panel (economic calendar + RSS feed + LLM tagging)
-- Server polling (every 15–30 min) for free economic calendar events (CPI, NFP, FOMC, Fed speakers, EIA inventories) and RSS/free-tier headlines (gold, crypto, crude oil).
-- LLM tagging via Gemini (`markets`, `lean` bullish/bearish/neutral, `importance` 1–3), cached in Supabase.
-- `GET /api/news` endpoint + frontend News panel with high-impact event warnings on signals.
+### Next: Step 10: Landing page, disclaimers & final polish
+- Public landing/pricing view explaining Free/Pro/Max tiers.
+- Consistent "Not financial advice" disclaimers across signals, analyses, and exported PNGs.
+- Finalized SETUP.md instructions for every key and dashboard setting.
