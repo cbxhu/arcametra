@@ -23,9 +23,9 @@ export interface CandlesRouteDeps {
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<CandleRow[]>;
 }
 
-// In-memory cache for candles (max 5 minutes TTL)
+// In-memory cache for candles (short TTL so market data stays fresh)
 const candlesCache = new Map<string, { data: CandleResponse; expires: number }>();
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL_MS = 30 * 1000; // 30 seconds
 
 function cacheKey(symbol: string, timeframe: string, limit: number): string {
   return `${symbol}:${timeframe}:${limit}`;
@@ -63,9 +63,10 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
     const key = cacheKey(rawSymbol, rawTimeframe, limit);
     const cached = candlesCache.get(key);
     const now = Date.now();
+    const forceFresh = req.query.force === '1';
 
-    if (cached && cached.expires > now) {
-      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+    if (!forceFresh && cached && cached.expires > now) {
+      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=10');
       res.json({ ...cached.data, cached: true });
       return;
     }
@@ -123,7 +124,7 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
       // Update cache
       candlesCache.set(key, { data: response, expires: now + CACHE_TTL_MS });
 
-      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=10');
       res.json(response);
     } catch (err) {
       res.status(500).json({

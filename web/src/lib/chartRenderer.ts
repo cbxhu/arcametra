@@ -27,6 +27,8 @@ export interface PlotBounds {
   plotHeight: number;
   minPrice: number;
   maxPrice: number;
+  minTs: number;
+  maxTs: number;
 }
 
 export interface RenderChartOptions {
@@ -89,10 +91,17 @@ export function computeChartViewport(
 
   let rawMin = Infinity;
   let rawMax = -Infinity;
+  let minTs = Infinity;
+  let maxTs = -Infinity;
 
   for (const c of candles) {
     if (Number.isFinite(c.low)) rawMin = Math.min(rawMin, c.low);
     if (Number.isFinite(c.high)) rawMax = Math.max(rawMax, c.high);
+    const t = Date.parse(c.ts);
+    if (Number.isFinite(t)) {
+      minTs = Math.min(minTs, t);
+      maxTs = Math.max(maxTs, t);
+    }
   }
 
   if (options.includeSetupsInScale !== false && engineOutput?.setups?.length) {
@@ -105,6 +114,10 @@ export function computeChartViewport(
   if (!Number.isFinite(rawMin) || !Number.isFinite(rawMax)) {
     rawMin = 0;
     rawMax = 100;
+  }
+  if (!Number.isFinite(minTs) || !Number.isFinite(maxTs)) {
+    minTs = Date.now() - 86400000 * 7;
+    maxTs = Date.now();
   }
 
   const span = rawMax - rawMin;
@@ -121,6 +134,8 @@ export function computeChartViewport(
     plotHeight,
     minPrice: rawMin - pad,
     maxPrice: rawMax + pad,
+    minTs,
+    maxTs,
   };
 }
 
@@ -135,6 +150,15 @@ export function indexToX(index: number, total: number, bounds: PlotBounds): numb
   if (total <= 1) return bounds.plotLeft + bounds.plotWidth / 2;
   const step = bounds.plotWidth / total;
   return bounds.plotLeft + index * step + step / 2;
+}
+
+export function timeToX(ts: string, bounds: PlotBounds): number {
+  const t = Date.parse(ts);
+  if (!Number.isFinite(t)) return bounds.plotLeft + bounds.plotWidth / 2;
+  const span = bounds.maxTs - bounds.minTs;
+  if (span <= 0) return bounds.plotLeft + bounds.plotWidth / 2;
+  const ratio = (t - bounds.minTs) / span;
+  return bounds.plotLeft + ratio * bounds.plotWidth;
 }
 
 function findCandleIndexByTs(candles: CandleItem[], isoTs: string): number {
@@ -316,17 +340,16 @@ export function renderChartCanvas(
   } else {
     const placedBoxes: { x: number; y: number; w: number; h: number }[] = [];
 
-    // 1. Shaded FVG & OB zones
+    // 1. Shaded FVG & OB zones (limit to 2 most recent to reduce crowding)
     if (overlays.zones && engineOutput?.zones?.length) {
-      for (const zone of engineOutput.zones) {
+      for (const zone of engineOutput.zones.slice(-2)) {
         const yTop = Math.max(bounds.plotTop + 1, priceToY(zone.top, bounds));
         const yBottom = Math.min(bounds.plotBottom - 1, priceToY(zone.bottom, bounds));
         if (yBottom <= bounds.plotTop || yTop >= bounds.plotBottom) continue;
 
-        const startIdx = findCandleIndexByTs(candles, zone.startTs);
         const startX = Math.max(
           bounds.plotLeft + 1,
-          indexToX(startIdx, candles.length, bounds) - bounds.plotWidth / candles.length / 2,
+          timeToX(zone.startTs, bounds) - 8,
         );
         const rectW = Math.max(12, bounds.plotRight - startX - 1);
         const rectH = Math.max(2, yBottom - yTop);
@@ -383,7 +406,7 @@ export function renderChartCanvas(
         pwl: { label: 'PWL', color: '#c084fc', dash: [2, 3] },
       };
 
-      const priorityLevels = engineOutput.levels.filter((l) => levelStyle[l.type]);
+      const priorityLevels = engineOutput.levels.filter((l) => levelStyle[l.type]).slice(-3);
       for (const level of priorityLevels) {
         const y = priceToY(level.price, bounds);
         if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
@@ -414,7 +437,7 @@ export function renderChartCanvas(
 
     // 3. Liquidity lines
     if (overlays.liquidity && engineOutput?.liquidity?.length) {
-      for (const liq of engineOutput.liquidity.slice(-4)) {
+      for (const liq of engineOutput.liquidity.slice(-2)) {
         const y = priceToY(liq.price, bounds);
         if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
         const color = liq.swept ? '#94a3b8' : '#fbbf24';
@@ -442,13 +465,13 @@ export function renderChartCanvas(
       }
     }
 
-    // 4. Candlesticks (thick, high contrast)
-    const candleSlot = bounds.plotWidth / candles.length;
-    const bodyWidth = Math.max(3, Math.min(14, candleSlot * 0.75));
+    // 4. Candlesticks (fixed width, time-based X positioning)
+    const CANDLE_WIDTH = 8;
+    const CANDLE_LINE_WIDTH = 1.5;
 
     for (let i = 0; i < candles.length; i += 1) {
       const c = candles[i];
-      const x = indexToX(i, candles.length, bounds);
+      const x = timeToX(c.ts, bounds);
       const yHigh = priceToY(c.high, bounds);
       const yLow = priceToY(c.low, bounds);
       const yOpen = priceToY(c.open, bounds);
@@ -459,7 +482,7 @@ export function renderChartCanvas(
       ctx.save();
       ctx.strokeStyle = color;
       ctx.fillStyle = color;
-      ctx.lineWidth = Math.max(1.5, Math.min(2, candleSlot * 0.2));
+      ctx.lineWidth = CANDLE_LINE_WIDTH;
 
       ctx.beginPath();
       ctx.moveTo(x, yHigh);
@@ -468,20 +491,19 @@ export function renderChartCanvas(
 
       const bodyTop = Math.min(yOpen, yClose);
       const bodyHeight = Math.max(2, Math.abs(yClose - yOpen));
-      ctx.fillRect(x - bodyWidth / 2, bodyTop, bodyWidth, bodyHeight);
+      ctx.fillRect(x - CANDLE_WIDTH / 2, bodyTop, CANDLE_WIDTH, bodyHeight);
       ctx.restore();
     }
 
     // 5. BOS / CHoCH structure labels
     if (overlays.structure && engineOutput?.structure?.length) {
       const visibleStartMs = Date.parse(candles[0].ts);
-      for (const event of engineOutput.structure.slice(-5)) {
+      for (const event of engineOutput.structure.slice(-3)) {
         const eventMs = Date.parse(event.ts);
         if (Number.isFinite(visibleStartMs) && Number.isFinite(eventMs) && eventMs < visibleStartMs) {
           continue;
         }
-        const idx = findCandleIndexByTs(candles, event.ts);
-        const x = indexToX(idx, candles.length, bounds);
+        const x = timeToX(event.ts, bounds);
         const y = priceToY(event.price, bounds);
         if (y < bounds.plotTop + 4 || y > bounds.plotBottom - 4) continue;
 
@@ -492,7 +514,7 @@ export function renderChartCanvas(
         ctx.strokeStyle = color;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(Math.max(bounds.plotLeft + 4, x - candleSlot * 3), y);
+        ctx.moveTo(Math.max(bounds.plotLeft + 4, x - 24), y);
         ctx.lineTo(x, y);
         ctx.stroke();
         ctx.restore();
@@ -511,7 +533,7 @@ export function renderChartCanvas(
 
     // 6. Entry, Stop-Loss, Take-Profit markers
     if (overlays.setups && engineOutput?.setups?.length) {
-      for (const setup of engineOutput.setups.slice(-3)) {
+      for (const setup of engineOutput.setups.slice(-1)) {
         const markers: { label: string; price: number; color: string }[] = [
           { label: `${setup.direction.toUpperCase()} ENTRY ${formatPrice(setup.entry)}`, price: setup.entry, color: '#38bdf8' },
           { label: `SL ${formatPrice(setup.stop)}`, price: setup.stop, color: '#f87171' },
@@ -559,7 +581,7 @@ export function renderChartCanvas(
         tickCount === 1
           ? 0
           : Math.round((t * (candles.length - 1)) / (tickCount - 1));
-      const x = indexToX(idx, candles.length, bounds);
+      const x = timeToX(candles[idx].ts, bounds);
       const label = formatShortTime(candles[idx].ts, timeframe);
       ctx.textAlign = t === 0 ? 'left' : t === tickCount - 1 ? 'right' : 'center';
       const clampedX = Math.min(Math.max(x, bounds.plotLeft + 4), bounds.plotRight - 4);

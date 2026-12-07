@@ -9,7 +9,7 @@ export type PlanTier = 'free' | 'pro' | 'max';
  * - me: 1 minute (user plan/quota doesn't change second to second)
  * - adminUsers: 1 minute (admin dashboard lists change infrequently)
  */
-const candlesCache = new ClientTtlCache<CandlesResponse>(5 * 60 * 1000);
+const candlesCache = new ClientTtlCache<CandlesResponse>(30 * 1000);
 const meCache = new ClientTtlCache<MeResponse>(60 * 1000);
 const adminUsersCache = new ClientTtlCache<AdminListResponse>(60 * 1000);
 
@@ -191,22 +191,29 @@ export async function fetchCandles(
   accessToken: string,
   symbol: string,
   timeframe: string,
+  options?: { forceFresh?: boolean },
 ): Promise<CandlesResponse> {
   const key = clientCacheKey('candles', symbol, timeframe);
-  const cached = candlesCache.get(key);
-  if (cached) return cached;
+  if (!(options?.forceFresh)) {
+    const cached = candlesCache.get(key);
+    if (cached) return cached;
+  }
 
   const params = new URLSearchParams({ symbol, timeframe });
+  if (options?.forceFresh) params.set('force', '1');
   const res = await fetch(`${webEnv.apiUrl}/api/candles?${params.toString()}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      'Cache-Control': 'no-cache',
     },
   });
   const data = (await res.json()) as CandlesResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
-  candlesCache.set(key, data);
+  if (!(options?.forceFresh)) {
+    candlesCache.set(key, data);
+  }
   return data;
 }
 

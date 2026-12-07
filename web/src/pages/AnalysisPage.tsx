@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CreditCard, BarChart3, RefreshCw, Play, LogOut } from 'lucide-react';
 import {
   ApiError,
+  clearClientCandlesCache,
   fetchCandles,
   runAnalysis,
   type CandleItem,
@@ -60,11 +61,11 @@ export function AnalysisPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadCandles = useCallback(
-    async (targetSymbol: string, targetTimeframe: string) => {
+    async (targetSymbol: string, targetTimeframe: string, options?: { forceFresh?: boolean }) => {
       setChartLoading(true);
       setChartError(null);
       try {
-        const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe);
+        const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
         setCandles(data.candles);
         setChartCached(data.cached);
         setChartDelayed(Boolean(data.delayed));
@@ -225,7 +226,10 @@ export function AnalysisPage() {
               cached={chartCached}
               delayed={chartDelayed}
               error={chartError}
-              onRefresh={() => void loadCandles(symbol, timeframe)}
+              onRefresh={() => {
+                clearClientCandlesCache();
+                void loadCandles(symbol, timeframe, { forceFresh: true });
+              }}
             />
           </div>
         </CardContent>
