@@ -32,8 +32,8 @@ function makeProfile(overrides: Partial<ProfileRow> = {}): ProfileRow {
     email: 'trader@example.com',
     plan: 'free',
     plan_expires_at: null,
-    trial_ends_at: '2020-01-01T00:00:00.000Z',
     telegram_user_id: null,
+    is_super_admin: false,
     created_at: '2026-12-01T00:00:00.000Z',
     ...overrides,
   };
@@ -82,7 +82,8 @@ test('GET /api/me rejects missing or invalid Bearer token with 401', async () =>
 
 test('GET /api/me returns profile, plan, and remaining quota', async () => {
   const profile = makeProfile({
-    trial_ends_at: new Date(Date.now() + 7 * 86400 * 1000).toISOString(),
+    plan: 'pro',
+    plan_expires_at: new Date(Date.now() + 7 * 86400 * 1000).toISOString(),
   });
   const server = await startTestServer({
     verifyToken: async (token) =>
@@ -99,11 +100,11 @@ test('GET /api/me returns profile, plan, and remaining quota', async () => {
     });
     assert.equal(status, 200);
     assert.deepEqual(body.plan, {
-      stored: 'free',
+      stored: 'pro',
       effective: 'pro',
-      onTrial: true,
-      trialEndsAt: profile.trial_ends_at,
-      planExpiresAt: null,
+      planExpiresAt: profile.plan_expires_at,
+      monthlyLimit: 15,
+      isSuperAdmin: false,
     });
     const quota = body.quota as Record<string, unknown>;
     assert.equal(quota.limit, 15);

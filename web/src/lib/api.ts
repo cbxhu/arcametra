@@ -12,9 +12,9 @@ export interface MeResponse {
   plan: {
     stored: PlanTier;
     effective: PlanTier;
-    onTrial: boolean;
-    trialEndsAt: string | null;
     planExpiresAt: string | null;
+    monthlyLimit: number | null;
+    isSuperAdmin: boolean;
   };
   quota: {
     month: string;

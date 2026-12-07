@@ -57,9 +57,9 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
         plan: {
           stored: planInfo.storedPlan,
           effective: planInfo.effectivePlan,
-          onTrial: planInfo.onTrial,
-          trialEndsAt: planInfo.trialEndsAt,
           planExpiresAt: planInfo.planExpiresAt,
+          monthlyLimit: planInfo.monthlyLimit,
+          isSuperAdmin: planInfo.isSuperAdmin,
         },
         quota,
       });

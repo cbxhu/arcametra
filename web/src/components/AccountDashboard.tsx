@@ -21,7 +21,6 @@ interface AccountDashboardProps {
 }
 
 function formatPlanLabel(plan: MeResponse['plan']): string {
-  if (plan.onTrial) return 'Pro (30-Day Trial)';
   if (plan.effective === 'max') return 'Max ($50/mo)';
   if (plan.effective === 'pro') return 'Pro ($10/mo)';
   return 'Free';
@@ -129,12 +128,6 @@ export function AccountDashboard({
           <span>Active Plan</span>
           <strong>{formatPlanLabel(me.plan)}</strong>
         </div>
-        {me.plan.onTrial && (
-          <div className="status-row">
-            <span>Trial Ends</span>
-            <strong>{formatDate(me.plan.trialEndsAt)}</strong>
-          </div>
-        )}
         {me.plan.planExpiresAt && (
           <div className="status-row">
             <span>Plan Expires</span>

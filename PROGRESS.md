@@ -22,7 +22,7 @@
 ### Step 2: Auth (email code, Google), profiles, plan and quota checks (Done)
 - **What was done:**
   - Added server Bearer token auth middleware (`server/src/middleware/auth.ts`) and `x-cron-secret` guard.
-  - Implemented plan/trial/quota service (`server/src/services/plans.ts`): 30-day Pro trial for new users (15/month), fallback to Free (5/month), Max unlimited, atomic optimistic-CAS monthly quota increment (`analysis_usage`), and `downgradeExpiredPlans()`.
+  - Implemented plan/quota service (`server/src/services/plans.ts`): Free (5/month), paid Pro (15/month), Max unlimited, atomic optimistic-CAS monthly quota increment (`analysis_usage`), and `downgradeExpiredPlans()`. Free trials are removed by `003_remove_trial_add_admin.sql`.
   - Added `GET /api/me`, `POST /api/analyze` (validates symbol/timeframe, enforces monthly quota with `403 quota_exceeded` upgrade message, saves analysis record), and `GET /api/cron/downgrade`.
   - Added unit tests (`server/src/services/plans.test.ts`, `server/src/app.test.ts`).
   - Built frontend email OTP (6-digit code) + Google OAuth login (`web/src/components/AuthCard.tsx`) and authenticated account/quota view (`web/src/components/AccountDashboard.tsx`).
@@ -84,6 +84,12 @@
   - Added unit and route tests in `server/src/services/payments.test.ts` and `server/src/app.test.ts`.
 - **Verification:** `server` typecheck, build, and 45/45 tests pass; `web` typecheck, build, and 3/3 tests pass.
 - **Owner done check:** Configure `ETHERSCAN_API_KEY`, `TRONGRID_API_KEY`, `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20`, and the cron-job.org `GET /api/cron/payments` job (see `SETUP.md`), create a test invoice, verify a real small USDT transfer on TRC20 or BEP20 activates the plan once only, and confirm wrong/late transfers land in `'review'`. Also flag paid trading-signal subscriptions for legal review before charging real users.
+
+### LLM configuration decision (confirmed)
+- WebLLM is the browser-side primary for on-demand chart explanations; it runs locally through WebGPU and needs no API key.
+- Google Gemini is the one server-side secondary provider, configured with `GEMINI_API_KEY` and optional `GEMINI_MODEL`.
+- Gemini receives only a compact ICT/SMC result, has a short timeout/output cap, and falls back to the deterministic explanation on failure.
+- The WebLLM control and Gemini explanation service are implemented; a broader chat experience and news tagging remain pending.
 
 ### Next: Step 7: Admin dashboard
 - Implement `/api/admin/*` routes (`admins`, `audit_log`, `SUPER_ADMIN_EMAIL`, 2FA enforcement, user/plan management, payment review queue, news moderation, signals) and admin UI.

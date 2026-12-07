@@ -134,8 +134,8 @@ export function AuthCard() {
       <h1>{isSignUp ? 'Create your Arcametra account' : 'Sign in to Arcametra'}</h1>
       <p className="subtitle">
         {isSignUp
-          ? 'Enter your email for a 6-digit code or use Google. New accounts start with a 30-day Pro trial (15 analyses/month), then fall back to Free (5/month).'
-          : 'Sign in with Google or an email code. First-time emails also create an account automatically with a 30-day Pro trial.'}
+          ? 'Enter your email for a 6-digit code or use Google. New accounts start on the Free plan with 5 analyses per month.'
+          : 'Sign in with Google or an email code. First-time emails also create a Free account with 5 analyses per month.'}
       </p>
 
       <button

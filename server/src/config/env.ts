@@ -78,7 +78,7 @@ export const env = {
   superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   newsApiKey: process.env.NEWS_API_KEY?.trim() ?? '',
 
-  llmApiKey: process.env.LLM_API_KEY?.trim() ?? '',
-  llmBaseUrl: process.env.LLM_BASE_URL?.trim() ?? '',
-  llmModel: process.env.LLM_MODEL?.trim() ?? '',
+  // Secondary chart explanation provider. Keep these values on Render only.
+  geminiApiKey: normalizeSecret(process.env.GEMINI_API_KEY, 'GEMINI_API_KEY'),
+  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash-lite',
 } as const;

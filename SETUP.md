@@ -96,10 +96,12 @@ Add these to **Render → Environment Variables** as we reach each build step:
 5. **Telegram Bot & Max Group (Step 8)**
    - Message `@BotFather` on Telegram, run `/newbot`, and copy the token → `TELEGRAM_BOT_TOKEN`.
    - Create a **private Telegram Group** (not a channel), add your bot as an **Administrator** (with permission to invite and ban users), obtain the group chat ID (starts with `-100...`), and set → `TELEGRAM_MAX_CHAT_ID`.
-6. **Server Text LLM (Steps 9 & 12b — Explanations & News Tagging)**
-   - Pick any free-tier OpenAI-compatible API provider (e.g., Groq, OpenRouter free tier, or Gemini OpenAI-compatible endpoint) and set:
-     - `LLM_API_KEY`
-     - `LLM_BASE_URL`
-     - `LLM_MODEL`
+6. **LLM configuration (WebLLM primary, Gemini secondary)**
+   - In **Render → your server service → Environment**, add:
+     - `GEMINI_API_KEY` = your Google AI Studio Gemini API key
+     - `GEMINI_MODEL` = `gemini-2.0-flash-lite` (optional; this is the default)
+   - Keep both values on Render. Do not put them in Vercel, `web/.env`, `VITE_*` variables, the browser, or git.
+   - WebLLM is the browser-side primary for **Explain on device**. It downloads its model only after the user taps the button, runs locally through WebGPU, and needs no API key.
+   - If WebGPU or the model is unavailable, the saved server explanation uses Gemini, then the deterministic ICT/SMC explanation if Gemini is unavailable.
 7. **News API (Step 9 — Optional)**
    - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.

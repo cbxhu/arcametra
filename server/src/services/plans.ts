@@ -16,18 +16,17 @@ export interface ProfileRow {
   email: string;
   plan: PlanTier;
   plan_expires_at: string | null;
-  trial_ends_at: string | null;
   telegram_user_id: number | null;
+  is_super_admin: boolean;
   created_at: string;
 }
 
 export interface EffectivePlanInfo {
   storedPlan: PlanTier;
   effectivePlan: PlanTier;
-  onTrial: boolean;
-  trialEndsAt: string | null;
   planExpiresAt: string | null;
   monthlyLimit: number | null;
+  isSuperAdmin: boolean;
 }
 
 export interface QuotaSummary {
@@ -45,38 +44,32 @@ export function getCurrentMonthUtc(now: Date = new Date()): string {
 }
 
 /**
- * Resolves the user's effective plan, falling back to Free when paid plans or trials expire.
+ * Resolves the user's effective plan, falling back to Free when paid plans expire.
+ * No free trial - users start on Free plan.
  */
 export function resolveEffectivePlan(
-  profile: Pick<ProfileRow, 'plan' | 'plan_expires_at' | 'trial_ends_at'>,
+  profile: Pick<ProfileRow, 'plan' | 'plan_expires_at' | 'is_super_admin'>,
   now: Date = new Date(),
 ): EffectivePlanInfo {
   const nowMs = now.getTime();
   const planExpiresMs = profile.plan_expires_at ? Date.parse(profile.plan_expires_at) : null;
-  const trialEndsMs = profile.trial_ends_at ? Date.parse(profile.trial_ends_at) : null;
 
-  const hasActiveTrial = trialEndsMs !== null && Number.isFinite(trialEndsMs) && trialEndsMs > nowMs;
   const isPaidPlan = profile.plan === 'pro' || profile.plan === 'max';
   const isPaidActive =
     isPaidPlan && (planExpiresMs === null || (Number.isFinite(planExpiresMs) && planExpiresMs > nowMs));
 
   let effectivePlan: PlanTier = 'free';
-  let onTrial = false;
 
   if (isPaidActive) {
     effectivePlan = profile.plan;
-  } else if (hasActiveTrial) {
-    effectivePlan = 'pro';
-    onTrial = true;
   }
 
   return {
     storedPlan: profile.plan,
     effectivePlan,
-    onTrial,
-    trialEndsAt: profile.trial_ends_at,
     planExpiresAt: profile.plan_expires_at,
     monthlyLimit: PLAN_MONTHLY_LIMITS[effectivePlan],
+    isSuperAdmin: profile.is_super_admin ?? false,
   };
 }
 
@@ -99,7 +92,7 @@ export function buildQuotaSummary(month: string, limit: number | null, used: num
   };
 }
 
-const PROFILE_COLUMNS = 'id, email, plan, plan_expires_at, trial_ends_at, telegram_user_id, created_at';
+const PROFILE_COLUMNS = 'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, created_at';
 
 export interface EnsureProfileOptions {
   readAttempts?: number;
@@ -148,7 +141,6 @@ export async function ensureProfile(
     }
   }
 
-  const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: inserted, error: insertError } = await supabase
     .from('profiles')
     .upsert(
@@ -156,7 +148,7 @@ export async function ensureProfile(
         id: user.id,
         email: user.email,
         plan: 'free',
-        trial_ends_at: trialEndsAt,
+        is_super_admin: false,
       },
       { onConflict: 'id' },
     )
@@ -167,7 +159,7 @@ export async function ensureProfile(
     const msg = insertError?.message ?? 'unknown error';
     if (/row-level security/i.test(msg)) {
       throw new Error(
-        `Failed to initialize profile: ${msg}. Run supabase/migrations/002_profile_trigger.sql in Supabase SQL Editor and verify Render SUPABASE_SERVICE_ROLE_KEY is the secret/service_role key (not anon/publishable).`,
+        `Failed to initialize profile: ${msg}. Run supabase/migrations/002_profile_trigger.sql and 003_remove_trial_add_admin.sql in Supabase SQL Editor and verify Render SUPABASE_SERVICE_ROLE_KEY is the secret/service_role key (not anon/publishable).`,
       );
     }
     throw new Error(`Failed to initialize profile: ${msg}`);

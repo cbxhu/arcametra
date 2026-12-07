@@ -36,6 +36,7 @@ export interface RenderChartOptions {
   timeframe: string;
   overlays?: OverlayVisibility;
   exportMode?: boolean;
+  crosshair?: { index: number; x: number; y: number; ohlc: { open: number; high: number; low: number; close: number; ts: string } } | null;
 }
 
 export function formatPrice(price: number): string {
@@ -564,6 +565,66 @@ export function renderChartCanvas(
       const clampedX = Math.min(Math.max(x, bounds.plotLeft + 4), bounds.plotRight - 4);
       ctx.fillText(label, clampedX, bounds.plotBottom + 6);
     }
+    ctx.restore();
+  }
+
+  // Crosshair with OHLC readout
+  if (options.crosshair && !exportMode) {
+    const ch = options.crosshair;
+    const y = priceToY(ch.ohlc.close, bounds);
+    const candleX = ch.x;
+
+    // Crosshair lines
+    ctx.save();
+    ctx.strokeStyle = 'rgba(152, 164, 184, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    // Vertical line
+    ctx.beginPath();
+    ctx.moveTo(candleX, bounds.plotTop);
+    ctx.lineTo(candleX, bounds.plotBottom);
+    ctx.stroke();
+    // Horizontal line
+    ctx.beginPath();
+    ctx.moveTo(bounds.plotLeft, y);
+    ctx.lineTo(bounds.plotRight, y);
+    ctx.stroke();
+    ctx.restore();
+
+    // OHLC readout pill
+    const readout = `O ${formatPrice(ch.ohlc.open)}  H ${formatPrice(ch.ohlc.high)}  L ${formatPrice(ch.ohlc.low)}  C ${formatPrice(ch.ohlc.close)}`;
+    const text = `${ch.ohlc.ts.slice(5, 16)}  ${readout}`;
+
+    ctx.save();
+    ctx.font = '500 11px Inter, system-ui, sans-serif';
+    const textWidth = ctx.measureText(text).width;
+    const boxW = Math.ceil(textWidth + 16);
+    const boxH = 22;
+    const boxX = Math.min(Math.max(candleX - boxW / 2, bounds.plotLeft + 6), bounds.plotRight - boxW - 6);
+    const boxY = Math.min(Math.max(y - boxH - 8, bounds.plotTop + 6), bounds.plotBottom - boxH - 6);
+
+    ctx.fillStyle = 'rgba(11, 15, 23, 0.95)';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1;
+    const r = 4;
+    ctx.beginPath();
+    ctx.moveTo(boxX + r, boxY);
+    ctx.lineTo(boxX + boxW - r, boxY);
+    ctx.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + r);
+    ctx.lineTo(boxX + boxW, boxY + boxH - r);
+    ctx.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - r, boxY + boxH);
+    ctx.lineTo(boxX + r, boxY + boxH);
+    ctx.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - r);
+    ctx.lineTo(boxX, boxY + r);
+    ctx.quadraticCurveTo(boxX, boxY, boxX + r, boxY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#e6edf7';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(text, boxX + 8, boxY + boxH / 2 + 0.5);
     ctx.restore();
   }
 

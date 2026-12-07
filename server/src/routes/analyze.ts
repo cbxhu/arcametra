@@ -16,6 +16,7 @@ import {
   type ConsumeQuotaResult,
   type ProfileRow,
 } from '../services/plans.js';
+import { deterministicExplanation, generateGeminiExplanation } from '../services/explanations.js';
 
 export interface SavedAnalysis {
   id: string;
@@ -135,9 +136,9 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ? deps.runEngine(rawSymbol, rawTimeframe, candles)
         : analyzeIctSmc(rawSymbol, rawTimeframe, candles);
       const resultJson = result as unknown as Record<string, unknown>;
-      const explanation = result.setups.length > 0
-        ? `${result.trend} ${result.setups[0].direction} setup detected from the ICT/SMC engine. Review the levels and risk before acting.`
-        : `ICT/SMC engine found no qualified setup for ${rawSymbol} (${rawTimeframe}).`;
+      const explanation =
+        (await generateGeminiExplanation(result, rawSymbol, rawTimeframe)) ??
+        deterministicExplanation(result, rawSymbol, rawTimeframe);
 
       let analysis: SavedAnalysis;
       if (deps.saveAnalysis) {
