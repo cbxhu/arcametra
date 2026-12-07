@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CreditCard, BarChart3, RefreshCw, Download } from 'lucide-react';
+import { CreditCard, BarChart3, RefreshCw } from 'lucide-react';
 import {
   ApiError,
   fetchCandles,
@@ -9,14 +9,11 @@ import {
 } from '../lib/api';
 import { useAuthContext } from '../App';
 import { AnalysisChart } from '../components/AnalysisChart';
-import { ScreenshotAnalyzer } from '../components/ScreenshotAnalyzer';
-import { NewsPanel } from '../components/NewsPanel';
 import {
   Button,
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
   Select,
@@ -24,7 +21,6 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  Separator,
 } from '../components/ui';
 
 const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
@@ -130,7 +126,7 @@ export function AnalysisPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-xl">Analysis</CardTitle>
+              <CardTitle className="text-xl">Chart Analysis</CardTitle>
               <CardDescription>{me.profile.email}</CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
@@ -163,11 +159,6 @@ export function AnalysisPage() {
                 <div className="text-lg font-semibold">{quotaText}</div>
               </CardContent>
             </Card>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
-                Sign out
-              </Button>
-            </div>
           </div>
           <div className="md:col-span-9 space-y-4">
             <Card className="p-4">
@@ -233,24 +224,6 @@ export function AnalysisPage() {
               onRefresh={() => void loadCandles(symbol, timeframe)}
             />
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">Screenshot Chart Analysis</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ScreenshotAnalyzer accessToken={accessToken} />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm">Market News &amp; Economic Calendar</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <NewsPanel accessToken={accessToken} />
         </CardContent>
       </Card>
     </section>

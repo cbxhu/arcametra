@@ -10,6 +10,7 @@ import {
 import { Navbar } from './components/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { AnalysisPage } from './pages/AnalysisPage';
+import { ScreenshotAnalysisPage } from './pages/ScreenshotAnalysisPage';
 import { AIChatPage } from './pages/AIChatPage';
 import { NewsPage } from './pages/NewsPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -183,6 +184,7 @@ export function App() {
 
             {/* Protected routes */}
             <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
+            <Route path="/screenshot-analysis" element={<PrivateRoute><ScreenshotAnalysisPage /></PrivateRoute>} />
             <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
             <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
             <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />

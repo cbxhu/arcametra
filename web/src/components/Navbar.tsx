@@ -28,6 +28,9 @@ export function Navbar() {
               <Link to="/analysis" className="navbar-link">
                 Analysis
               </Link>
+              <Link to="/screenshot-analysis" className="navbar-link">
+                Screenshot Analysis
+              </Link>
               <Link to="/news" className="navbar-link">
                 News
               </Link>
