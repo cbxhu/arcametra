@@ -965,6 +965,65 @@
   gap: 0.25rem;
 }
 
+/* ---------- Analysis chart (TradingView Lightweight Charts) ---------- */
+.chart-canvas-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 420px;
+  height: 60vh;
+  background: #000;
+}
+.chart-canvas-wrap canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+.status-box.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+  border: none;
+  border-radius: 0;
+  padding: 0.5rem;
+}
+.status-box.fullscreen .chart-canvas-wrap {
+  height: 100%;
+  min-height: 0;
+}
+.timeframe-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
+}
+.timeframe-bar .muted-sm {
+  font-size: 0.75rem;
+  color: #94a3b8;
+}
+.btn-active {
+  background: #38bdf8 !important;
+  color: #000 !important;
+  border-color: #38bdf8 !important;
+}
+.btn-active:hover {
+  background: #2dd4bf !important;
+}
+.loading-overlay,
+.empty-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  font-size: 0.95rem;
+  pointer-events: none;
+  background: rgba(0, 0, 0, 0.55);
+}
+
 @layer components {
   /* Tailwind component layer for shadcn/ui overrides */
 }

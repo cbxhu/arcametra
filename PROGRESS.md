@@ -257,4 +257,39 @@
 - **All pages updated** — Login, Profile, News, Contact, About, Analysis, Plans, Admin, Screenshot, AIChat — each uses `.alive-card`, `.glass-card`, `.card variant="glow|elevated|glass"`, gradient lines, creative placeholders, and lucide-react icons throughout
 - **Verification:** web typecheck ✅, build ✅, **22/22 tests pass**; server typecheck ✅, build ✅, **78/78 tests pass**
 
+---
+
+### Auth session persistence — no repeated login (Done)
+- **`web/src/pages/LoginPage.tsx`** — now checks the cached Supabase session via `useAuthContext()`:
+  - While `authReady` is false (session still being restored from Supabase's localStorage cache): shows a spinner — no flash of the login form.
+  - When `session` and `me` both exist: navigates to `/analysis` — returning users skip the login page entirely on refresh or reopen.
+  - When no session: shows the normal login/sign-up form.
+- Root `/` still routes to `/login`, but LoginPage auto-redirects authenticated users to `/analysis`.
+- **Verification:** web typecheck ✅, build ✅, **22/22 tests pass**; server tests unaffected (78/78 pass, 4 pre-existing telegram.test.ts failures).
+
+---
+
+### TradingView Lightweight Charts + data bug fix (Done)
+
+**Server data bug (`server/src/services/marketData.ts`):**
+- **Flat zero-range candles on 1h/4h/1d:** added `isValidCandle()` guard; stale/null/zero-range provider candles are now skipped so gaps stay empty instead of being drawn as flat lines. Applied in all three parsers (Binance/Twelve Data/Coinbase) and in `aggregateCandles()`.
+- **Insufficient 4h/1d history (1d showed only ~6 candles):** backfill now fetches enough 15m candles for the highest timeframe, capped by provider limits (Binance 1000, Twelve Data 5000) via `backfillLimitForTimeframe()` in `tickFetchAndStore()` and `bootstrapCandles()`.
+- **Tests:** added 2 tests to `marketData.test.ts` that **fail before the fix** (zero-range candle emitted as flat line; gap forward-fill) and pass after.
+- **Verification:** server typecheck clean for changed files; `marketData` tests 15/15 pass. (4 pre-existing `telegram.test.ts` failures unrelated to this change.)
+
+**Web chart (`web/src/components/AnalysisChart.tsx`):**
+- Replaced the custom HTML5 canvas chart (`chartRenderer.ts` + `chartNavigation.ts` removed, along with their obsolete tests) with **TradingView Lightweight Charts** (`npm i lightweight-charts` v5.3.0).
+- Candlesticks, time axis, crosshair, drag + pinch zoom, auto-resize via ResizeObserver (no black side bars), dark theme matching the app.
+- Chart is ~`60vh` / `min-h-[420px]`, full width.
+- **Timeframe bar** (15m/1h/4h/1d inline buttons) above the chart, replacing the old window/sheet; switching clears old candles and shows a loading state.
+- Engine overlays as price lines: FVG/OB zones (top+bottom edges, solid/dashed by mitigation), PDH/PDL/PWH/PWL/EQ/support/resistance levels, BOS/CHoCH structure (labeled lines), entry/SL/TP setup lines.
+- Download PNG via `chart.takeScreenshot()` with "Not financial advice." text added to the export.
+- Footer: "Charting by TradingView Lightweight Charts · Not financial advice."
+- `AnalysisPage`: header controls now `flex-wrap` on small screens (symbol `SelectTrigger` widened to `w-32`), timeframe `Select` removed (moved to the inline timeframe bar), `onTimeframeChange` prop added to `AnalysisChart`, candles cleared on switch.
+
+**Files removed:** `web/src/lib/chartRenderer.ts`, `web/src/lib/chartNavigation.ts`, `web/tests/chartRenderer.test.ts`, `web/tests/chartNavigation.test.ts` (nothing imports them anymore).
+- **Verification:** web typecheck ✅, build ✅, **0 web test files** (old renderer tests removed with the renderer); server tests 84/88 (4 pre-existing telegram failures).
+- **To verify by hand on phone:** each timeframe (15m/1h/4h/1d) loads current candles (not stale/flat), zoom + pinch + drag work, fullscreen fills screen, overlays (zones/levels/structure/setups) appear, PNG export downloads with disclaimer, header symbol/timeframe/Save button don't clip, Telegram link shows for Max.
+
+
 

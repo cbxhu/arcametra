@@ -25,7 +25,6 @@ import {
 } from '../components/ui';
 
 const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
-const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
 
 function formatPlanLabel(plan: { effective: 'free' | 'pro' | 'max'; isSuperAdmin: boolean }): string {
   if (plan.effective === 'max') return 'Max ($50/mo)';
@@ -64,6 +63,7 @@ export function AnalysisPage() {
     async (targetSymbol: string, targetTimeframe: string, options?: { forceFresh?: boolean }) => {
       setChartLoading(true);
       setChartError(null);
+      setCandles([]); // clear old candles when switching timeframe/symbol
       try {
         const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
         setCandles(data.candles);
@@ -175,34 +175,20 @@ export function AnalysisPage() {
           <div className="md:col-span-9 space-y-4">
             {/* Controls card */}
             <Card variant="elevated" className="p-4">
-              <CardHeader className="flex flex-row items-center justify-between">
+              <CardHeader className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="text-sm">Market &amp; ICT/SMC Analysis</CardTitle>
-                <div className="flex gap-2">
+                <div className="flex gap-2 flex-wrap">
                   <Select
                     value={symbol}
                     onValueChange={(v: string) => setSymbol(v)}
                     disabled={running}
                   >
-                    <SelectTrigger className="w-24">
+                    <SelectTrigger className="w-32">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       {SYMBOLS.map((item) => (
                         <SelectItem key={item} value={item}>{item}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={timeframe}
-                    onValueChange={(v: string) => setTimeframe(v)}
-                    disabled={running}
-                  >
-                    <SelectTrigger className="w-24">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {TIMEFRAMES.map((tf) => (
-                        <SelectItem key={tf} value={tf}>{tf}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -240,6 +226,7 @@ export function AnalysisPage() {
                 clearClientCandlesCache();
                 void loadCandles(symbol, timeframe, { forceFresh: true });
               }}
+              onTimeframeChange={setTimeframe}
             />
           </div>
         </CardContent>

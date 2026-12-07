@@ -2,12 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CandleItem, EngineOutput } from '../lib/api';
 import { LocalExplanation } from './LocalExplanation';
 import {
-  DEFAULT_OVERLAYS,
-  exportAnalysisPngDataUrl,
-  formatPrice,
-  renderChartCanvas,
-  type OverlayVisibility,
-} from '../lib/chartRenderer';
+  createChart,
+  CandlestickSeries,
+  type IChartApi,
+  type ISeriesApi,
+  type IPriceLine,
+  type Time,
+  ColorType,
+  CrosshairMode,
+  LineStyle,
+  type LineWidth,
+} from 'lightweight-charts';
 
 interface AnalysisChartProps {
   symbol: string;
@@ -20,6 +25,37 @@ interface AnalysisChartProps {
   delayed: boolean;
   error: string | null;
   onRefresh: () => void;
+  onTimeframeChange?: (timeframe: string) => void;
+}
+
+const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
+
+function formatPrice(price: number): string {
+  if (!Number.isFinite(price)) return '—';
+  const abs = Math.abs(price);
+  if (abs >= 1000) return price.toFixed(2);
+  if (abs >= 10) return price.toFixed(3);
+  if (abs >= 1) return price.toFixed(4);
+  return price.toFixed(6);
+}
+
+function candleTime(ts: string): number {
+  return Math.floor(Date.parse(ts) / 1000);
+}
+
+function addPriceLine(
+  series: ISeriesApi<'Candlestick', Time>,
+  price: number,
+  opts: { color: string; title?: string; dashed?: boolean; width?: number; axisLabel?: boolean },
+): IPriceLine {
+  return series.createPriceLine({
+    price,
+    color: opts.color,
+    lineWidth: (opts.width ?? 1) as LineWidth,
+    lineStyle: opts.dashed ? LineStyle.Dashed : LineStyle.Solid,
+    axisLabelVisible: opts.axisLabel ?? false,
+    title: opts.title ?? '',
+  });
 }
 
 export function AnalysisChart({
@@ -33,18 +69,27 @@ export function AnalysisChart({
   delayed,
   error,
   onRefresh,
+  onTimeframeChange,
 }: AnalysisChartProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const fullscreenHostRef = useRef<HTMLDivElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const chartWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
-  const [barWindow, setBarWindow] = useState<number | null>(null);
+
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null);
+  const priceLinesRef = useRef<IPriceLine[]>([]);
+
+  const hasCandles = candles.length > 0;
+  const trend = engineOutput?.trend ?? 'range';
+  const hasAnalysis = engineOutput !== null;
+  const trendClass =
+    trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
 
   // ---- Fullscreen ----
   const toggleFullscreen = useCallback(() => {
-    const el = fullscreenHostRef.current;
+    const el = hostRef.current;
     if (!el) return;
     if (!isFullscreen) {
       void el.requestFullscreen().catch(() => {});
@@ -59,67 +104,208 @@ export function AnalysisChart({
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  // Bar window: null = all fetched candles; otherwise show last N candles
-  const visibleCandles = barWindow === null
-    ? candles
-    : candles.slice(Math.max(0, candles.length - barWindow));
-
-  // Render chart - no pan/zoom/crosshair gestures
+  // ---- Chart init, data, overlays ----
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const rect = canvas.getBoundingClientRect();
-    canvas.width = Math.floor(rect.width * dpr);
-    canvas.height = Math.floor(rect.height * dpr);
-    canvas.style.width = `${rect.width}px`;
-    canvas.style.height = `${rect.height}px`;
-
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    renderChartCanvas(ctx, Math.floor(rect.width), Math.floor(rect.height), {
-      candles: visibleCandles,
-      engineOutput,
-      symbol,
-      timeframe,
-      overlays: DEFAULT_OVERLAYS,
-      exportMode: false,
-      crosshair: null,
-    });
-  }, [visibleCandles, engineOutput, symbol, timeframe, isFullscreen]);
-
-  // Resize observer
-  useEffect(() => {
-    const el = containerRef.current;
+    const el = chartWrapRef.current;
     if (!el) return;
-    const updateSize = () => {
-      // canvas rect is the source of truth; size read from bounding rect in render
-      void el.getBoundingClientRect();
+
+    let chart = chartRef.current;
+    if (!chart) {
+      chart = createChart(el, {
+        layout: {
+          background: { type: ColorType.Solid, color: '#000000' },
+          textColor: '#e5e7eb',
+          fontSize: 11,
+          fontFamily: 'Inter, system-ui, sans-serif',
+        },
+        width: el.clientWidth || 600,
+        height: el.clientHeight || 400,
+        autoSize: false,
+        crosshair: {
+          mode: CrosshairMode.Normal,
+          vertLine: { color: '#7871f5', width: 1, style: LineStyle.Dashed },
+          horzLine: { color: '#7871f5', width: 1, style: LineStyle.Dashed },
+        },
+        grid: { vertLines: { color: '#2d3748' }, horzLines: { color: '#2d3748' } },
+        timeScale: {
+          timeVisible: true,
+          secondsVisible: false,
+          borderColor: '#2d3748',
+        },
+        rightPriceScale: {
+          borderColor: '#2d3748',
+          scaleMargins: { top: 0.15, bottom: 0.15 },
+        },
+        leftPriceScale: {
+          borderColor: '#2d3748',
+          scaleMargins: { top: 0.15, bottom: 0.15 },
+        },
+        handleScroll: true,
+        handleScale: true,
+      });
+      const series = chart.addSeries(CandlestickSeries, {
+        upColor: '#22c55e',
+        downColor: '#ef4444',
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444',
+        borderVisible: true,
+        borderColor: '#22c55e',
+        borderDownColor: '#ef4444',
+        priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+      });
+      chartRef.current = chart;
+      seriesRef.current = series;
+    }
+
+    const series = seriesRef.current!;
+
+    // Auto-resize to container (no black side bars)
+    chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
+
+    // Set candlestick data (empty array clears the chart on timeframe switch)
+    series.setData(
+      candles.map((c) => ({
+        time: candleTime(c.ts) as unknown as Time,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      })),
+    );
+
+    // Rebuild engine overlays as price lines
+    priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
+    priceLinesRef.current = [];
+
+    if (engineOutput) {
+      // Zones: FVG as solid boxes (top/bottom edges), OB as dashed boxes
+      engineOutput.zones.forEach((zone) => {
+        const isFvg = zone.type === 'fvg';
+        const isBull = zone.direction === 'long';
+        const base = isFvg
+          ? isBull
+            ? '#22c55e'
+            : '#ef4444'
+          : isBull
+            ? '#38bdf8'
+            : '#fb923c';
+        priceLinesRef.current.push(
+          addPriceLine(series, zone.top, { color: base, dashed: false }),
+          addPriceLine(series, zone.bottom, { color: zone.mitigated ? '#64748b' : base, dashed: zone.mitigated }),
+        );
+      });
+
+      // Horizontal price levels (PDH/PDL/PWH/PWL, EQ, support, resistance)
+      const levelStyle: Record<string, { color: string; dashed: boolean }> = {
+        equilibrium: { color: '#a78bfa', dashed: true },
+        support: { color: '#38bdf8', dashed: false },
+        resistance: { color: '#fb923c', dashed: false },
+        pdh: { color: '#60a5fa', dashed: true },
+        pdl: { color: '#60a5fa', dashed: true },
+        pwh: { color: '#c084fc', dashed: true },
+        pwl: { color: '#c084fc', dashed: true },
+      };
+      engineOutput.levels.forEach((level) => {
+        const style = levelStyle[level.type] ?? { color: '#94a3b8', dashed: false };
+        priceLinesRef.current.push(
+          addPriceLine(series, level.price, {
+            color: style.color,
+            dashed: style.dashed,
+            axisLabel: true,
+            title: level.type.toUpperCase(),
+          }),
+        );
+      });
+
+      // Liquidity (equal highs/lows)
+      engineOutput.liquidity.forEach((liq) => {
+        priceLinesRef.current.push(
+          addPriceLine(series, liq.price, {
+            color: liq.swept ? '#94a3b8' : '#fbbf24',
+            dashed: true,
+            axisLabel: true,
+            title: liq.swept ? 'SWEPT' : 'LIQ',
+          }),
+        );
+      });
+
+      // Structure: BOS / CHoCH labeled lines
+      engineOutput.structure.forEach((ev) => {
+        const isChoch = ev.type === 'CHoCH';
+        priceLinesRef.current.push(
+          addPriceLine(series, ev.price, {
+            color: isChoch ? '#f472b6' : '#38bdf8',
+            dashed: true,
+            axisLabel: true,
+            title: ev.type,
+          }),
+        );
+      });
+
+      // Setups: entry / stop / take-profit lines
+      engineOutput.setups.forEach((setup) => {
+        priceLinesRef.current.push(
+          addPriceLine(series, setup.entry, {
+            color: '#38bdf8',
+            axisLabel: true,
+            title: `${setup.direction.toUpperCase()} ENTRY`,
+          }),
+          addPriceLine(series, setup.stop, {
+            color: '#f87171',
+            axisLabel: true,
+            title: 'SL',
+          }),
+          ...setup.targets.map((tp, i) =>
+            addPriceLine(series, tp, {
+              color: '#34d399',
+              axisLabel: true,
+              title: `TP${setup.targets.length > 1 ? i + 1 : ''}`,
+            }),
+          ),
+        );
+      });
+    }
+  }, [candles, engineOutput, symbol, timeframe, isFullscreen]);
+
+  // Resize observer (auto-resize)
+  useEffect(() => {
+    const el = chartWrapRef.current;
+    if (!el) return;
+    const update = () => {
+      const chart = chartRef.current;
+      if (!chart) return;
+      chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
     };
-    updateSize();
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(el);
-    window.addEventListener('resize', updateSize);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    window.addEventListener('resize', update);
     return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', updateSize);
+      ro.disconnect();
+      window.removeEventListener('resize', update);
     };
   }, []);
 
   const handleDownloadPng = () => {
+    const chart = chartRef.current;
+    if (!chart) return;
     setExportError(null);
     try {
-      const dataUrl = exportAnalysisPngDataUrl({
-        candles,
-        engineOutput,
-        symbol,
-        timeframe,
-        overlays: DEFAULT_OVERLAYS,
-      });
+      const img = chart.takeScreenshot();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height + 46;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Unable to create canvas context');
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '500 13px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Not financial advice.', canvas.width / 2, img.height + 30);
       const link = document.createElement('a');
-      link.href = dataUrl;
+      link.href = canvas.toDataURL('image/png');
       link.download = `arcametra-${symbol.toLowerCase()}-${timeframe}.png`;
       document.body.appendChild(link);
       link.click();
@@ -129,21 +315,11 @@ export function AnalysisChart({
     }
   };
 
-  const trend = engineOutput?.trend ?? 'range';
-  const hasAnalysis = engineOutput !== null;
-  const trendClass =
-    trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
-
   return (
-    <div
-      ref={fullscreenHostRef}
-      className={`status-box ${isFullscreen ? 'fullscreen' : ''}`}
-    >
+    <div ref={hostRef} className={`status-box ${isFullscreen ? 'fullscreen' : ''}`}>
       <div className="chart-header">
         <div className="chart-title-group">
-          <h2 className="section-title">
-            {symbol} · {timeframe}
-          </h2>
+          <h2 className="section-title">{symbol} · {timeframe}</h2>
           <div className="pill-row">
             {hasAnalysis ? (
               <>
@@ -165,21 +341,6 @@ export function AnalysisChart({
           >
             {loading ? 'Loading...' : 'Refresh'}
           </button>
-          <div className="window-select">
-            {[80, 150, 300, null].map((bars) => (
-              <button
-                key={bars}
-                type="button"
-                className={`btn btn-sm ${
-                  barWindow === bars ? 'btn-active' : ''
-                }`}
-                onClick={() => setBarWindow(bars)}
-                disabled={loading || candles.length === 0}
-              >
-                {bars === null ? 'All' : bars}
-              </button>
-            ))}
-          </div>
           <button
             type="button"
             className="btn btn-sm"
@@ -191,7 +352,7 @@ export function AnalysisChart({
             type="button"
             className="btn btn-sm"
             onClick={handleDownloadPng}
-            disabled={loading || candles.length === 0}
+            disabled={loading || !hasCandles}
           >
             Download analysis
           </button>
@@ -201,12 +362,33 @@ export function AnalysisChart({
       {error && <p className="error-text">{error}</p>}
       {exportError && <p className="error-text">{exportError}</p>}
 
-      <div ref={containerRef} className="chart-canvas-wrap">
-        <canvas
-          ref={canvasRef}
-          aria-label={`${symbol} ${timeframe} ICT/SMC chart`}
-          style={{ display: 'block', width: '100%' }}
-        />
+      {/* Timeframe bar (inline buttons above the chart) */}
+      {onTimeframeChange && (
+        <div className="timeframe-bar">
+          <span className="muted-sm">Timeframe</span>
+          {TIMEFRAMES.map((tf) => (
+            <button
+              key={tf}
+              type="button"
+              className={`btn btn-sm ${timeframe === tf ? 'btn-active' : ''}`}
+              onClick={() => onTimeframeChange(tf)}
+              disabled={loading}
+            >
+              {tf}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div ref={chartWrapRef} className="chart-canvas-wrap">
+        {loading && !hasCandles && (
+          <div className="loading-overlay">Loading candles…</div>
+        )}
+        {!loading && !hasCandles && (
+          <div className="empty-overlay">
+            No candles available yet. Click “Save & Run Analysis” to fetch market data.
+          </div>
+        )}
       </div>
 
       {!hasAnalysis ? (
@@ -243,7 +425,9 @@ export function AnalysisChart({
           serverExplanation={serverExplanation}
         />
       )}
-      <p className="muted-sm">Not financial advice.</p>
+      <p className="muted-sm">
+        Charting by TradingView Lightweight Charts · Not financial advice.
+      </p>
     </div>
   );
 }
