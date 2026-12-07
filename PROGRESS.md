@@ -159,11 +159,13 @@
 
 ### WebLLM AI chat (Done)
 - **Frontend component** (`web/src/components/AIChat.tsx`): chat interface using the same WebLLM model as LocalExplanation (`Llama-3.2-1B-Instruct-q4f16_1-MLC`, ~500 MB one-time browser install). Shows download progress indicator, retry on load failure, message history (last 10 context), send/clear controls, and "Not financial advice" disclaimer.
+- **Fix — constant re-download:** `initEngine` is now guarded by `initializedRef` so the model only loads once per session; `mountedRef` prevents state updates after unmount (navigating away/back no longer triggers re-download); a 60s safety timeout stops showing "Downloading model..." if the model stalls; Retry resets `initializedRef` so the user can attempt re-download.
+- **Fix — responsive:** Added mobile styles — smaller fonts, stacked input row, full-width buttons on screens <480px, reduced message max-height, tighter paddings.
 - **System prompt**: scoped to trading, ICT/SMC concepts (order blocks, FVG, liquidity, BOS/CHoCH, structure), crypto, forex, gold, and economic news. Explicitly instructs the model to avoid financial advice, buy/sell signals, or telling the user what to trade.
 - **Context awareness**: receives current symbol/timeframe/trend from the chart dashboard so answers can reference the active market.
 - **Integrated** into `web/src/components/AccountDashboard.tsx` below the UpgradeCheckout section.
-- **CSS** (`web/src/styles.css`): `.ai-chat`, `.ai-download`, `.ai-messages`, `.ai-message`, `.ai-input-row`, `.ai-input`, `.progress-track`, `.progress-fill`, `.ai-error` styles.
-- **Verification:** web typecheck ✅, `vite build` ✅, **25/25 web tests pass**; server typecheck ✅, build ✅, **76/76 server tests pass**.
+- **CSS** (`web/src/styles.css`): `.ai-chat`, `.ai-download`, `.ai-messages`, `.ai-message`, `.ai-input-row`, `.ai-input`, `.progress-track`, `.progress-fill`, `.ai-error` styles plus mobile media query.
+- **Verification:** web typecheck ✅, `vite build` ✅, **22/22 web tests pass**; server typecheck ✅, build ✅, **76/76 server tests pass**.
 - Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.
 
 ### Next: Step 10: Landing page, disclaimers & final polish
