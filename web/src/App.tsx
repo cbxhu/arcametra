@@ -8,7 +8,11 @@ import {
   Route,
 } from 'react-router-dom';
 import { Navbar } from './components/Navbar';
+import { Footer } from './components/Footer';
 import { LoginPage } from './pages/LoginPage';
+import { HomePage } from './pages/HomePage';
+import { PrivacyPage } from './pages/PrivacyPage';
+import { TermsPage } from './pages/TermsPage';
 import { AnalysisPage } from './pages/AnalysisPage';
 import { ScreenshotAnalysisPage } from './pages/ScreenshotAnalysisPage';
 import { AIChatPage } from './pages/AIChatPage';
@@ -178,6 +182,9 @@ export function App() {
 
           <Routes>
             {/* Public routes */}
+            <Route path="/" element={<HomePage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/contact" element={<ContactPage />} />
@@ -192,16 +199,10 @@ export function App() {
             <Route path="/admin" element={<PrivateRoute requireSuperAdmin><AdminPage /></PrivateRoute>} />
 
             {/* Redirects */}
-            <Route path="/" element={<Navigate to="/login" replace />} />
-            <Route path="*" element={<Navigate to="/login" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
 
-          <footer className="footer">
-            <p>
-              Disclaimer: Arcametra provides technical market-structure tools and news summaries for
-              informational purposes only. Not financial advice.
-            </p>
-          </footer>
+          <Footer />
         </div>
       </AuthProvider>
     </BrowserRouter>

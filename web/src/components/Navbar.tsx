@@ -74,14 +74,14 @@ export function Navbar() {
             </>
           ) : (
             <>
+              <Link to="/" className="navbar-link flex items-center gap-1.5">
+                <BarChart3 className="w-4 h-4" /> Home
+              </Link>
+              <Link to="/plans" className="navbar-link flex items-center gap-1.5">
+                <DollarSign className="w-4 h-4" /> Plans
+              </Link>
               <Link to="/login" className="navbar-link flex items-center gap-1.5">
-                <LogOut className="w-4 h-4" /> Sign in / Create account
-              </Link>
-              <Link to="/about" className="navbar-link flex items-center gap-1.5">
-                <Info className="w-4 h-4" /> About
-              </Link>
-              <Link to="/contact" className="navbar-link flex items-center gap-1.5">
-                <Mail className="w-4 h-4" /> Contact
+                <LogOut className="w-4 h-4" /> Sign in
               </Link>
             </>
           )}

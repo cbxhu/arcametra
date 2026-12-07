@@ -1,4 +1,4 @@
-import { Navigate } from 'react-router-dom';
+import { Navigate, Link } from 'react-router-dom';
 import { ShieldCheck, Terminal, Loader2 } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { AuthCard } from '../components/AuthCard';
@@ -49,6 +49,12 @@ export function LoginPage() {
           <CardDescription className="text-sm">
             <Terminal className="w-4 h-4 inline mr-1 text-muted" /> New accounts start on the Free plan with 5 analyses per month.
           </CardDescription>
+          <p className="text-xs text-muted mt-3 leading-relaxed">
+            By continuing you agree to our{' '}
+            <Link to="/terms" className="text-accent hover:underline">Terms of Service</Link>{' '}
+            and{' '}
+            <Link to="/privacy" className="text-accent hover:underline">Privacy Policy</Link>.
+          </p>
         </CardFooter>
       </Card>
     </section>
