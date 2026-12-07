@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 import { inspectServiceRoleKey } from '../lib/supabase.js';
+import { getCachedProfile, setCachedProfile, clearProfileCache } from '../lib/profileCache.js';
 import type { AuthenticatedUser } from '../middleware/auth.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
@@ -142,6 +143,23 @@ export async function ensureProfile(
     ? PROFILE_COLUMNS_WITH_SUPER_ADMIN
     : PROFILE_COLUMNS_WITHOUT_SUPER_ADMIN;
 
+  // Check server-side profile cache first (60s TTL) to avoid repeated Supabase reads.
+  const cached = getCachedProfile(user.id);
+  if (cached) {
+    return {
+      id: cached.id,
+      email: cached.email,
+      plan: cached.plan,
+      plan_expires_at: cached.planExpiresAt,
+      telegram_user_id: null, // cache doesn't store telegram fields; read again if needed
+      telegram_channel_link: null,
+      telegram_channel_link_created_at: null,
+      telegram_channel_link_expires_at: null,
+      is_super_admin: cached.isSuperAdmin,
+      created_at: cached.updatedAt ?? '',
+    } as ProfileRow;
+  }
+
   for (let attempt = 0; attempt < readAttempts; attempt += 1) {
     const { data: existing, error: selectError } = await supabase
       .from('profiles')
@@ -153,6 +171,19 @@ export async function ensureProfile(
       throw new Error(`Failed to fetch profile: ${selectError.message}`);
     }
     if (existing) {
+      // Populate cache for subsequent requests (60s TTL).
+      setCachedProfile(user.id, {
+        id: existing.id,
+        email: existing.email,
+        plan: existing.plan,
+        planExpiresAt: existing.plan_expires_at,
+        isSuperAdmin: existing.is_super_admin ?? false,
+        isBanned: false, // not stored in this profile row; banned checked separately
+        bannedReason: null,
+        monthlyUsage: 0, // not stored here; checked separately
+        monthlyLimit: PLAN_MONTHLY_LIMITS[existing.plan],
+        updatedAt: existing.created_at,
+      });
       return existing;
     }
 
@@ -195,6 +226,21 @@ export async function ensureProfile(
     }
     throw new Error(`Failed to initialize profile: ${msg}`);
   }
+
+  // Cache the newly inserted profile.
+  setCachedProfile(user.id, {
+    id: inserted.id,
+    email: inserted.email,
+    plan: inserted.plan,
+    planExpiresAt: inserted.plan_expires_at,
+    isSuperAdmin: inserted.is_super_admin ?? false,
+    isBanned: false,
+    bannedReason: null,
+    monthlyUsage: 0,
+    monthlyLimit: PLAN_MONTHLY_LIMITS[inserted.plan],
+    updatedAt: inserted.created_at,
+  });
+
   return inserted;
 }
 
@@ -311,6 +357,13 @@ export async function downgradeExpiredPlans(
   if (error) {
     throw new Error(`Failed to downgrade expired plans: ${error.message}`);
   }
+
+  // Invalidate profile cache for all downgraded users so their plan change
+  // is reflected within one request, not 60s.
+  for (const row of data ?? []) {
+    clearProfileCache(row.id);
+  }
+
   return data?.length ?? 0;
 }
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { env, normalizeSecret } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { verifySupabaseJwt } from '../lib/jwt.js';
 
 export interface AuthenticatedUser {
   id: string;
@@ -15,19 +16,14 @@ export interface AuthenticatedRequest extends Request {
 export type TokenVerifier = (token: string) => Promise<AuthenticatedUser | null>;
 
 async function defaultVerifyToken(token: string): Promise<AuthenticatedUser | null> {
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    throw new Error('Supabase is not configured on the server');
-  }
-
-  const { data, error } = await supabase.auth.getUser(token);
-  if (error || !data.user) {
+  const payload = await verifySupabaseJwt(token);
+  if (!payload) {
     return null;
   }
 
   return {
-    id: data.user.id,
-    email: data.user.email ?? '',
+    id: payload.sub,
+    email: payload.email,
   };
 }
 

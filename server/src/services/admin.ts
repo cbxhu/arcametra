@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 import { inspectServiceRoleKey } from '../lib/supabase.js';
+import { getProfileCached, clearProfileCache } from '../lib/profileCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
@@ -57,19 +58,31 @@ export async function requireSuperAdmin(
   deps: AdminServiceDeps,
   callerId: string,
 ): Promise<{ id: string; email: string; is_super_admin: boolean } | null> {
-  const { data, error } = await deps.supabase
-    .from('profiles')
-    .select('id, email, is_super_admin')
-    .eq('id', callerId)
-    .maybeSingle<{ id: string; email: string; is_super_admin: boolean }>();
+  const profile = await getProfileCached(callerId, deps.supabase, async (client) => {
+    const { data } = await client
+      .from('profiles')
+      .select('id, email, is_super_admin')
+      .eq('id', callerId)
+      .maybeSingle<{ id: string; email: string; is_super_admin: boolean }>();
+    if (!data) return null;
+    return {
+      id: data.id,
+      email: data.email,
+      plan: 'free',
+      planExpiresAt: null,
+      isSuperAdmin: data.is_super_admin ?? false,
+      isBanned: false,
+      bannedReason: null,
+      monthlyUsage: 0,
+      monthlyLimit: 5,
+      updatedAt: null,
+    };
+  });
 
-  if (error || !data) {
+  if (!profile || !profile.isSuperAdmin) {
     return null;
   }
-  if (!data.is_super_admin) {
-    return null;
-  }
-  return data;
+  return { id: profile.id, email: profile.email, is_super_admin: true };
 }
 
 /**
@@ -284,6 +297,9 @@ export async function updateUserPlan(
     plan_expires_at: planExpiresAt,
   });
 
+  // Invalidate profile cache so the change is reflected within one request, not 60s.
+  clearProfileCache(targetUserId);
+
   return {
     id: data.id,
     email: data.email,
@@ -347,6 +363,9 @@ export async function setUserBanStatus(
     target_email: data.email,
     reason,
   });
+
+  // Invalidate profile cache so the ban status is reflected within one request, not 60s.
+  clearProfileCache(targetUserId);
 
   return {
     id: data.id,
@@ -432,14 +451,44 @@ export async function isUserBanned(
   deps: AdminServiceDeps,
   userId: string,
 ): Promise<{ banned: boolean; reason: string | null }> {
-  const { data, error } = await deps.supabase
-    .from('profiles')
-    .select('is_banned, banned_reason')
-    .eq('id', userId)
-    .maybeSingle<{ is_banned: boolean; banned_reason: string | null }>();
+  const profile = await getProfileCached(userId, deps.supabase, async (client) => {
+    const { data } = await client
+      .from('profiles')
+      .select('id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_reason, updated_at')
+      .eq('id', userId)
+      .maybeSingle<{
+        id: string;
+        email: string;
+        plan: string;
+        plan_expires_at: string | null;
+        is_super_admin: boolean;
+        is_banned: boolean;
+        banned_reason: string | null;
+        updated_at: string | null;
+      }>();
+    if (!data) return null;
+    const isPaidPlan = data.plan === 'pro' || data.plan === 'max';
+    const planExpiresMs = data.plan_expires_at ? Date.parse(data.plan_expires_at) : null;
+    const isPaidActive = isPaidPlan && planExpiresMs !== null && planExpiresMs > Date.now();
+    const effectivePlan: 'free' | 'pro' | 'max' = isPaidActive ? (data.plan as 'free' | 'pro' | 'max') : 'free';
+    const limits: Record<'free' | 'pro' | 'max', number | null> = { free: 5, pro: 15, max: null };
 
-  if (error || !data) {
+    return {
+      id: data.id,
+      email: data.email,
+      plan: effectivePlan,
+      planExpiresAt: data.plan_expires_at,
+      isSuperAdmin: data.is_super_admin ?? false,
+      isBanned: data.is_banned ?? false,
+      bannedReason: data.banned_reason ?? null,
+      monthlyUsage: 0,
+      monthlyLimit: limits[effectivePlan],
+      updatedAt: data.updated_at ?? null,
+    };
+  });
+
+  if (!profile) {
     return { banned: false, reason: null };
   }
-  return { banned: data.is_banned ?? false, reason: data.banned_reason ?? null };
+  return { banned: profile.isBanned, reason: profile.bannedReason ?? null };
 }

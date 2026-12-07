@@ -1,7 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { isUserBanned } from '../services/admin.js';
+import {
+  getProfileCached,
+  clearProfileCache,
+  type CachedProfile,
+} from '../lib/profileCache.js';
+import { verifySupabaseJwt } from '../lib/jwt.js';
 import type { AuthenticatedRequest } from './auth.js';
 
 export interface AdminAuthenticatedRequest extends AuthenticatedRequest {
@@ -13,8 +18,45 @@ export interface RequireSuperAdminDeps {
 }
 
 /**
+ * Builds a minimal CachedProfile from a Supabase profiles row.
+ * Selects only the columns needed for authz.
+ */
+function profileFromRow(row: {
+  id: string;
+  email: string;
+  plan: string;
+  plan_expires_at: string | null;
+  is_super_admin: boolean;
+  is_banned: boolean;
+  banned_reason: string | null;
+  updated_at: string | null;
+  monthly_usage?: number;
+}): CachedProfile {
+  const isPaidPlan = row.plan === 'pro' || row.plan === 'max';
+  const planExpiresMs = row.plan_expires_at ? Date.parse(row.plan_expires_at) : null;
+  const isPaidActive = isPaidPlan && planExpiresMs !== null && planExpiresMs > Date.now();
+  const effectivePlan: 'free' | 'pro' | 'max' = isPaidActive
+    ? (row.plan as 'free' | 'pro' | 'max')
+    : 'free';
+  const limits: Record<'free' | 'pro' | 'max', number | null> = { free: 5, pro: 15, max: null };
+
+  return {
+    id: row.id,
+    email: row.email,
+    plan: effectivePlan,
+    planExpiresAt: row.plan_expires_at,
+    isSuperAdmin: row.is_super_admin ?? false,
+    isBanned: row.is_banned ?? false,
+    bannedReason: row.banned_reason ?? null,
+    monthlyUsage: row.monthly_usage ?? 0,
+    monthlyLimit: limits[effectivePlan],
+    updatedAt: row.updated_at ?? null,
+  };
+}
+
+/**
  * Factory that creates a requireSuperAdmin middleware with an injectable Supabase client.
- * Useful for testing without live Supabase credentials.
+ * Uses the 60s profile cache to avoid repeated Supabase reads.
  */
 export function createRequireSuperAdmin(deps: RequireSuperAdminDeps = {}) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -30,18 +72,35 @@ export function createRequireSuperAdmin(deps: RequireSuperAdminDeps = {}) {
       return;
     }
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, email, is_super_admin')
-      .eq('id', user.id)
-      .maybeSingle<{ id: string; email: string; is_super_admin: boolean }>();
+    const profile = await getProfileCached(user.id, supabase, async (client) => {
+      const { data } = await client
+        .from('profiles')
+        .select('id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_reason, updated_at')
+        .eq('id', user.id)
+        .maybeSingle<{
+          id: string;
+          email: string;
+          plan: string;
+          plan_expires_at: string | null;
+          is_super_admin: boolean;
+          is_banned: boolean;
+          banned_reason: string | null;
+          updated_at: string | null;
+        }>();
+      if (!data) return null;
+      return profileFromRow(data);
+    });
 
-    if (error || !data || !data.is_super_admin) {
+    if (!profile || !profile.isSuperAdmin) {
       res.status(403).json({ error: 'forbidden', message: 'Super admin access required' });
       return;
     }
 
-    (req as AdminAuthenticatedRequest).admin = data;
+    (req as AdminAuthenticatedRequest).admin = {
+      id: profile.id,
+      email: profile.email,
+      is_super_admin: true,
+    };
     next();
   };
 }
@@ -66,23 +125,17 @@ export async function requireAdminMfa(
     return;
   }
 
-  // Re-fetch the user from Supabase to get the latest AAL claim from the JWT.
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    res.status(503).json({ error: 'supabase_not_configured' });
-    return;
-  }
+  // Decode the JWT locally to get the AAL claim — no network call to Supabase Auth.
+  const authHeader = req.header('authorization') ?? '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const payload = await verifySupabaseJwt(token);
 
-  const { data, error } = await supabase.auth.getUser(
-    req.header('authorization')?.replace(/^Bearer\s+/i, '') ?? '',
-  );
-
-  if (error || !data.user) {
+  if (!payload) {
     res.status(401).json({ error: 'unauthorized', message: 'Invalid session' });
     return;
   }
 
-  const aal = (data.user as { aal?: string }).aal;
+  const aal = payload.aal;
   if (aal !== 'aal2') {
     res.status(403).json({
       error: 'mfa_required',
@@ -121,7 +174,28 @@ export function createRequireNotBanned(deps: RequireNotBannedDeps = {}) {
         next();
         return;
       }
-      banned = await isUserBanned({ supabase }, user.id);
+      const profile = await getProfileCached(user.id, supabase, async (client) => {
+        const { data } = await client
+          .from('profiles')
+          .select('id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_reason, updated_at')
+          .eq('id', user.id)
+          .maybeSingle<{
+            id: string;
+            email: string;
+            plan: string;
+            plan_expires_at: string | null;
+            is_super_admin: boolean;
+            is_banned: boolean;
+            banned_reason: string | null;
+            updated_at: string | null;
+          }>();
+        if (!data) return null;
+        return profileFromRow(data);
+      });
+      banned = {
+        banned: profile?.isBanned ?? false,
+        reason: profile?.bannedReason ?? null,
+      };
     }
 
     if (banned.banned) {

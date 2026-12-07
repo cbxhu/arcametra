@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { clearProfileCache } from '../lib/profileCache.js';
 import {
   buildQuotaSummary,
   ensureProfile,
   getCurrentMonthUtc,
   resolveEffectivePlan,
 } from './plans.js';
+
+test.beforeEach(() => {
+  clearProfileCache();
+});
 
 const NOW = new Date('2026-12-06T20:00:00.000Z');
 const FUTURE = '2026-12-20T00:00:00.000Z';

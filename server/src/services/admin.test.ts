@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { clearProfileCache } from '../lib/profileCache.js';
 import {
   getAdminUser,
   insertAuditLog,
@@ -11,6 +12,10 @@ import {
   updateUserPlan,
   type AdminServiceDeps,
 } from './admin.js';
+
+test.beforeEach(() => {
+  clearProfileCache();
+});
 
 /** Creates a chainable mock Supabase client with per-table handlers. */
 function chainableMock(handlers: Record<string, unknown>): SupabaseClient {

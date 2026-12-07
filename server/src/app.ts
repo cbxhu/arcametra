@@ -25,6 +25,7 @@ import { createContactRouter, type ContactRouteDeps } from './routes/contact.js'
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 import { createTelegramRouter, type TelegramRouteDeps } from './routes/telegram.js';
 import { recordEgress } from './routes/me.js';
+import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
@@ -160,6 +161,22 @@ export function createApp(options: AppOptions = {}) {
       const bytes = body ? Buffer.byteLength(body) : 0;
       if (endpoint) recordEgress(endpoint, bytes);
       return originalSend.call(this, body);
+    };
+    next();
+  });
+
+  // Log Supabase calls per request for egress monitoring.
+  app.use((req, res, next) => {
+    const originalJson = res.json;
+    res.json = function (body: any) {
+      const calls = takeSupabaseCalls();
+      const total = Object.values(calls).reduce((a, b) => a + b, 0);
+      const endpoint = (req as any).route?.path ?? 'unknown';
+      if (total > 0) {
+        // eslint-disable-next-line no-console
+        console.log(`[supabase-calls] ${req.method} ${endpoint} ${total} calls ${JSON.stringify(calls)}`);
+      }
+      return originalJson.call(this, body);
     };
     next();
   });
