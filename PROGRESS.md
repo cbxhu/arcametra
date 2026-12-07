@@ -17,7 +17,7 @@
 | A | A1 | Data bug (skip gaps, backfill history) | ✅ Done |
 | A | A2 | Chart core (Lightweight Charts) | ✅ Done |
 | B3-crypto | B3-crypto | Live crypto websocket feed (Binance public WS, zero server load, LIVE badge) | ✅ Done |
-| A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ⬜ Pending |
+| A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ✅ Done |
 | A | A4 | Header (fix clipped controls, wrap on small screens) | ⬜ Pending |
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ⬜ Pending |
 | B | B1 | Server live cache + endpoints | ⬜ Pending |
@@ -447,5 +447,40 @@
 - Server unaffected (no server changes).
 
 **To verify by hand (phone, private/logged-out window):** open `/`, `/privacy`, `/terms` directly (refresh each), confirm they load without login, check every footer link, confirm the login consent sentence + links, and read both policies for anything that isn't true about the app.
+
+---
+
+### Declutter overlays (A3) (Done)
+
+**`web/src/lib/overlayFilter.ts`** (new) — pure filter that turns `EngineOutput` into a decluttered overlay plan:
+- **Relevance:** drops items beyond ±3×ATR from last price
+- **Drop rules:** keeps only latest 2 BOS/CHoCH structure events
+- **Merge:** combines same-kind items within 0.15×ATR
+- **Rank:** priority order (setup > fresh zone > PDH/PDL/PWH/PWL > liquidity > support/resistance > EQ > old structure)
+- **Cap:** max 8 items by default (20 for "All")
+- **Output:** `items` (to render as price lines), `axisLabels` (items shown on price axis), `entrySetup` (highest-priority entry)
+
+**`web/src/components/AnalysisChart.tsx`**:
+- Computes 14-period ATR from candles client-side
+- Runs `overlayFilter` (max 8) on every engineOutput/candles change; renders only the filtered items as price lines (zones as top/bottom edges, levels, liquidity, structure, entry/SL/TP)
+- **Overlay chips row** below the timeframe bar: per-kind counts (Zones/Levels/Liquidity/Structure/Setup) with color dots
+- **Featured entry setup callout:** direction chip + entry price + "Why: rule-based ICT/SMC (sweep → CHoCH → unmitigated FVG/OB in premium/discount → RR ≥ 2)" explainability line
+- Retains: fullscreen, PNG export with "Not financial advice.", crosshair, drag/pinch zoom, auto-resize, timeframe bar, LIVE/Delayed badge
+
+**`web/src/styles.css`**: `.overlay-chips`, `.chip`/`.chip-outline`, `.setup-callout`, `.why-text`
+
+**`web/tests/overlayFilter.test.ts`** (new) — 7 tests: 8-item cap, same-kind merge, latest-2-structure drop, priority ranking, entrySetup selection, axisLabel filtering, empty output.
+
+**Verification:** web typecheck ✅, `vite build` ✅, **21/21 web tests pass** (7 overlayFilter + 7 cryptoFeed + 7 publicPages); server unaffected (98 pass, 4 pre-existing telegram failures).
+
+**To verify by hand (phone):**
+1. Each timeframe (15m/1h/4h/1d) loads current candles, not stale/flat zero-range lines.
+2. Drag + pinch-to-zoom work; crosshair follows; fullscreen fills screen; Exit Fullscreen returns.
+3. Overlays appear but are decluttered (≤8 items): zone boxes, PDH/PDL/PWH/PWL lines, BOS/CHoCH labels, entry/SL/TP lines.
+4. Overlay chips row shows per-kind counts; entry callout chip + "Why" explainability show when a setup exists.
+5. "Download analysis" PNG includes "Not financial advice." text.
+6. Crypto live feed: BTC/ETH last candle moves live; "● LIVE" badge (or "Delayed" if WS blocked); switching symbol/timeframe closes old socket and opens new one; tab hide pauses, tab show reconnects + backfills.
+7. Header symbol/timeframe/Save button don't clip on small screens.
+
 
 
