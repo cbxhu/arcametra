@@ -271,6 +271,123 @@ export async function fetchInvoices(accessToken: string): Promise<InvoiceListRes
   return data;
 }
 
+export interface AdminUser {
+  id: string;
+  email: string;
+  plan: PlanTier;
+  plan_expires_at: string | null;
+  is_super_admin: boolean;
+  is_banned: boolean;
+  banned_at: string | null;
+  banned_reason: string | null;
+  created_at: string;
+  updated_at: string | null;
+  monthly_usage: number;
+  monthly_limit: number | null;
+}
+
+export interface AdminListResponse {
+  users: AdminUser[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface UpdatePlanBody {
+  plan: PlanTier;
+  plan_expires_at: string | null;
+}
+
+export interface BanUserBody {
+  is_banned: boolean;
+  reason?: string | null;
+}
+
+export async function fetchAdminUsers(
+  accessToken: string,
+  params?: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    plan?: string;
+    banned?: string;
+  },
+): Promise<AdminListResponse> {
+  const searchParams = new URLSearchParams();
+  if (params?.page) searchParams.set('page', String(params.page));
+  if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
+  if (params?.search) searchParams.set('search', params.search);
+  if (params?.plan) searchParams.set('plan', params.plan);
+  if (params?.banned !== undefined) searchParams.set('banned', params.banned);
+
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users?${searchParams.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as AdminListResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function fetchAdminUser(
+  accessToken: string,
+  userId: string,
+): Promise<AdminUser> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function updateAdminUserPlan(
+  accessToken: string,
+  userId: string,
+  body: UpdatePlanBody,
+): Promise<AdminUser> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/plan`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function setAdminUserBan(
+  accessToken: string,
+  userId: string,
+  body: BanUserBody,
+): Promise<AdminUser> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/ban`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
 export async function uploadScreenshot(
   accessToken: string,
   imageBase64: string,

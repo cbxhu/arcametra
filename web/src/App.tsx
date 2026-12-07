@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AccountDashboard } from './components/AccountDashboard';
+import { AdminDashboard } from './components/AdminDashboard';
 import { AuthCard } from './components/AuthCard';
 import { webEnv } from './config/env';
 import { ApiError, fetchMe, type MeResponse } from './lib/api';
@@ -124,14 +125,24 @@ export function App() {
         ) : !session ? (
           <AuthCard />
         ) : me ? (
-          <AccountDashboard
-            accessToken={session.access_token}
-            me={me}
-            onMeUpdated={async () => {
-              await loadMe(session.access_token);
-            }}
-            onSignOut={handleSignOut}
-          />
+          me.plan.isSuperAdmin ? (
+            <AdminDashboard
+              accessToken={session.access_token}
+              onMeUpdated={async () => {
+                await loadMe(session.access_token);
+              }}
+              onSignOut={handleSignOut}
+            />
+          ) : (
+            <AccountDashboard
+              accessToken={session.access_token}
+              me={me}
+              onMeUpdated={async () => {
+                await loadMe(session.access_token);
+              }}
+              onSignOut={handleSignOut}
+            />
+          )
         ) : (
           <section className="card stack">
             <h1>Loading account...</h1>

@@ -60,9 +60,11 @@
   - Added `fetchCandles()` and `EngineOutput` / `CandlesResponse` types in `web/src/lib/api.ts`.
   - Built pure HTML5 canvas renderer & PNG exporter in `web/src/lib/chartRenderer.ts`: draws candlesticks, horizontal levels (`support`, `resistance`, `equilibrium`, `pdh`/`pdl`/`pwh`/`pwl`), shaded `FVG`/`OB` zones, `LIQ`/`SWEPT` lines, `BOS`/`CHoCH` tags, and `ENTRY`/`SL`/`TP` setup markers with inside-chart label clamping and de-overlapping.
   - Built mobile-first `AnalysisChart` (`web/src/components/AnalysisChart.tsx`) with `ResizeObserver` DPI scaling, overlay toggles, bar-window selector (`80` / `150` / `300`), active setup summary, `"Not financial advice."` notice, and `"Download analysis"` PNG export containing the `"Arcametra"` watermark and `"Not financial advice"` footer.
+  - Reworked chart gestures: pointer events only (unified touch+mouse), correct pan direction (drag right = later candles), accumulated pan delta, anchor-based pinch zoom (midpoint stays stationary), 400ms long-press crosshair with OHLC readout, double-tap reset to latest candles, and `touch-action: none` on canvas to prevent page scrolling while gesturing.
+  - Added fullscreen mode via Fullscreen API toggle button with CSS to fill the screen.
   - Integrated `AnalysisChart` into `web/src/components/AccountDashboard.tsx` and updated responsive styles in `web/src/styles.css`.
   - Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
-- **Verification:** `web` typecheck, build, and 3/3 tests pass; `server` typecheck and 33/33 tests pass.
+- **Verification:** `web` typecheck, build, and 25/25 tests pass; `server` typecheck and 49/49 tests pass.
 - **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with overlays on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
 
 ### Hotfix: Server-side profile trigger, backfill & strict RLS (`002_profile_trigger.sql`)
@@ -101,5 +103,16 @@
 - **Tests**: `server/src/services/screenshotAnalysis.test.ts` (pure functions: JSON parsing, price extraction, candle synthesis) and 4 route tests in `server/src/app.test.ts` (invalid input, quota refusal, super admin bypass, successful analysis).
 - **Verification:** server typecheck, build, and **61/61 tests** pass; web typecheck, build, and **25/25 tests** pass.
 
-### Next: Step 7: Admin dashboard
-- Implement `/api/admin/*` routes (`admins`, `audit_log`, `SUPER_ADMIN_EMAIL`, 2FA enforcement, user/plan management, payment review queue, news moderation, signals) and admin UI.
+### Step 7: Admin dashboard (Done)
+- **Migration** (`supabase/migrations/004_admin_features.sql`): adds `is_banned`, `banned_at`, `banned_reason`, `updated_at` columns to `profiles`; RLS policies so super admins can SELECT/UPDATE all profiles and manage `admins`/`audit_log`; browser clients remain restricted to their own row.
+- **Server service** (`server/src/services/admin.ts`): `listAdminUsers()` (email, plan, effective plan, monthly usage/limit, ban status, pagination, search, plan/banned filters), `getAdminUser()`, `updateUserPlan()`, `setUserBanStatus()` (ban/unban with reason + audit log), `listAuditLog()`, `isUserBanned()` (used by auth middleware to reject banned users), `requireSuperAdmin()` verification.
+- **Server routes** (`server/src/routes/admin.ts`): `GET /api/admin/users`, `GET /api/admin/users/:id`, `PUT /api/admin/users/:id/plan`, `PUT /api/admin/users/:id/ban`, `GET /api/admin/audit-log`, `GET /api/admin/users/:id/banned` — all require `auth` + `is_super_admin`.
+- **Server middleware** (`server/src/middleware/adminAuth.ts`): `createRequireSuperAdmin()` with injectable Supabase client; `requireAdminMfa()` (AAL2 check); `createRequireNotBanned()` (rejects banned users from all `/api` routes).
+- **`app.ts` fix**: defined `requireSuperAdminMiddleware` (was undefined reference) and mounted `notBannedMiddleware` on all `/api` routes.
+- **Frontend** (`web/src/components/AdminDashboard.tsx`): simple members table showing email, plan (dropdown to change), usage bar (`usage / limit`), active/banned status, join date, and Ban/Unban button. Search + plan + ban filters, pagination. Super admins bypass quota on `POST /api/analyze`.
+- **Frontend integration** (`web/src/App.tsx`): if `me.plan.isSuperAdmin`, shows `AdminDashboard` instead of `AccountDashboard`.
+- **Tests**: 4 new route tests in `server/src/app.test.ts` (401 missing token, 403 non-super admin, 200 user list, 200 ban user, 200 audit log).
+- **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
+
+### Next: Step 8: Telegram bot for Max plan
+- Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.

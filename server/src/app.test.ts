@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
+import type { SupabaseClient as ImportedSupabaseClient } from '@supabase/supabase-js';
 import { createApp, type AppOptions } from './app.js';
 import { normalizeSecret } from './config/env.js';
 import { clearCandlesCache } from './routes/candles.js';
@@ -646,3 +647,379 @@ test('POST /api/analyze-screenshot returns analysis with extracted levels', asyn
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('GET /api/admin/users rejects missing Bearer token with 401', async () => {
+  const server = await startTestServer();
+  try {
+    const res = await requestJson(server, '/api/admin/users');
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error, 'unauthorized');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/admin/users rejects non-super admin with 403', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'trader@example.com' }),
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+    adminDeps: {
+      requireSuperAdmin: async (_req, res, next) => {
+        res.status(403).json({ error: 'forbidden', message: 'Super admin access required' });
+      },
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/admin/users', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error, 'forbidden');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/admin/users returns user list for super admin', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'admin-1', email: 'admin@arcametra.com' }),
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+    adminDeps: {
+      requireSuperAdmin: async (req, _res, next) => {
+        (req as any).admin = { id: 'admin-1', email: 'admin@arcametra.com', is_super_admin: true };
+        next();
+      },
+      adminServiceDeps: {
+        supabase: {
+          from: (table: string) => {
+            if (table === 'profiles') {
+              return {
+                select: (cols: string) => {
+                  if (cols.includes('count')) {
+                    return {
+                      eq: () => ({
+                        in: () => ({
+                          select: () => ({
+                            maybeSingle: async () => ({ data: { count: 0 }, error: null }),
+                          }),
+                        }),
+                      }),
+                    };
+                  }
+                  return {
+                    eq: () => ({
+                      maybeSingle: async () => ({
+                        data: { id: 'admin-1', email: 'admin@arcametra.com', is_super_admin: true },
+                        error: null,
+                      }),
+                    }),
+                    ilike: () => ({
+                      order: () => ({
+                        range: async () => ({
+                          data: [
+                            {
+                              id: 'user-1',
+                              email: 'trader@example.com',
+                              plan: 'free',
+                              plan_expires_at: null,
+                              is_super_admin: false,
+                              is_banned: false,
+                              banned_at: null,
+                              banned_reason: null,
+                              created_at: '2026-12-01T00:00:00.000Z',
+                              updated_at: '2026-12-01T00:00:00.000Z',
+                            },
+                          ],
+                          error: null,
+                          count: 1,
+                        }),
+                      }),
+                    }),
+                    order: () => ({
+                      range: async () => ({
+                        data: [
+                          {
+                            id: 'user-1',
+                            email: 'trader@example.com',
+                            plan: 'free',
+                            plan_expires_at: null,
+                            is_super_admin: false,
+                            is_banned: false,
+                            banned_at: null,
+                            banned_reason: null,
+                            created_at: '2026-12-01T00:00:00.000Z',
+                            updated_at: '2026-12-01T00:00:00.000Z',
+                          },
+                        ],
+                        error: null,
+                        count: 1,
+                      }),
+                    }),
+                  };
+                },
+                upsert: () => ({
+                  select: () => ({
+                    single: async () => ({ data: null, error: null }),
+                  }),
+                }),
+                update: () => ({
+                  eq: () => ({
+                    select: () => ({
+                      single: async () => ({ data: null, error: null }),
+                    }),
+                  }),
+                }),
+                in: () => ({
+                  select: () => ({
+                    maybeSingle: async () => ({ data: null, error: null }),
+                  }),
+                }),
+                insert: () => ({
+                  select: () => ({
+                    single: async () => ({ data: null, error: null }),
+                  }),
+                }),
+              };
+            }
+            return {
+              select: () => ({
+                eq: () => ({
+                  in: () => ({
+                    select: () => ({
+                      maybeSingle: async () => ({ data: null, error: null }),
+                    }),
+                  }),
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+                order: () => ({
+                  range: async () => ({ data: [], error: null, count: 0 }),
+                }),
+                in: () => ({
+                  select: () => ({
+                    maybeSingle: async () => ({ data: null, error: null }),
+                  }),
+                }),
+              }),
+            };
+          },
+        } as unknown as ImportedSupabaseClient,
+      },
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/admin/users', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    const body = res.body as { total: number; users: { email: string; plan: string; is_banned: boolean }[] };
+    assert.equal(body.total, 1);
+    assert.equal(body.users.length, 1);
+    assert.equal(body.users[0].email, 'trader@example.com');
+    assert.equal(body.users[0].plan, 'free');
+    assert.equal(body.users[0].is_banned, false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('PUT /api/admin/users/:id/ban bans a user for super admin', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'admin-1', email: 'admin@arcametra.com' }),
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+    adminDeps: {
+      requireSuperAdmin: async (req, _res, next) => {
+        (req as any).admin = { id: 'admin-1', email: 'admin@arcametra.com', is_super_admin: true };
+        next();
+      },
+      adminServiceDeps: {
+        supabase: {
+          from: (table: string) => {
+            const tableMap: Record<string, unknown> = {
+              profiles: {
+                select: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: { id: 'admin-1', email: 'admin@arcametra.com', is_super_admin: true },
+                      error: null,
+                    }),
+                  }),
+                }),
+                update: () => ({
+                  eq: () => ({
+                    select: () => ({
+                      single: async () => ({
+                        data: { id: 'user-1', email: 'trader@example.com', is_banned: true },
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              },
+              audit_log: {
+                insert: () => ({
+                  select: () => ({
+                    single: async () => ({ data: null, error: null }),
+                  }),
+                }),
+              },
+            };
+            const handler = tableMap[table];
+            if (handler) return handler;
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+              }),
+            };
+          },
+        } as unknown as ImportedSupabaseClient,
+      },
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/admin/users/user-1/ban', {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ is_banned: true, reason: 'spam' }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.is_banned, true);
+    assert.equal(res.body.email, 'trader@example.com');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Banned user is rejected from all authenticated routes', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'banned@example.com' }),
+    notBannedDeps: {
+      checkBanned: async () => ({
+        banned: true,
+        reason: 'violation',
+      }),
+    },
+    adminDeps: {
+      adminServiceDeps: {
+        supabase: {
+          from: () => ({
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { id: 'user-1', email: 'banned@example.com', is_banned: true, banned_reason: 'violation' },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        } as unknown as ImportedSupabaseClient,
+      },
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/me', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error, 'user_banned');
+    assert.equal(res.body.reason, 'violation');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/admin/audit-log returns entries for super admin', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'admin-1', email: 'admin@arcametra.com' }),
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+    adminDeps: {
+      requireSuperAdmin: async (req, _res, next) => {
+        (req as any).admin = { id: 'admin-1', email: 'admin@arcametra.com', is_super_admin: true };
+        next();
+      },
+      adminServiceDeps: {
+        supabase: {
+          from: (table: string) => {
+            const tableMap: Record<string, unknown> = {
+              profiles: {
+                select: () => ({
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: { id: 'admin-1', email: 'admin@arcametra.com', is_super_admin: true },
+                      error: null,
+                    }),
+                  }),
+                }),
+              },
+              audit_log: {
+                select: (cols: string) => {
+                  if (cols.includes('count')) {
+                    return {
+                      order: () => ({
+                        range: async () => ({ data: [], error: null, count: 0 }),
+                      }),
+                    };
+                  }
+                  return {
+                    order: () => ({
+                      range: async () => ({
+                        data: [
+                          {
+                            id: 'log-1',
+                            admin_id: 'admin-1',
+                            action: 'admin_ban_user',
+                            target: 'user-1',
+                            details: { reason: 'spam' },
+                            created_at: '2026-12-01T00:00:00.000Z',
+                            profiles: [{ email: 'admin@arcametra.com' }],
+                          },
+                        ],
+                        error: null,
+                        count: 1,
+                      }),
+                    }),
+                  };
+                },
+              },
+            };
+            const handler = tableMap[table];
+            if (handler) return handler;
+            return {
+              select: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: null, error: null }),
+                }),
+              }),
+            };
+          },
+        } as unknown as ImportedSupabaseClient,
+      },
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/admin/audit-log', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    const body = res.body as { total: number; entries: { action: string; admin_email: string }[] };
+    assert.equal(body.total, 1);
+    assert.equal(body.entries.length, 1);
+    assert.equal(body.entries[0].action, 'admin_ban_user');
+    assert.equal(body.entries[0].admin_email, 'admin@arcametra.com');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+

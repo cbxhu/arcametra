@@ -2,18 +2,23 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
-import { checkSupabaseConnection } from './lib/supabase.js';
+import { checkSupabaseConnection, getSupabaseAdmin } from './lib/supabase.js';
 import {
   createRequireAuth,
   createRequireCronSecret,
   type TokenVerifier,
 } from './middleware/auth.js';
+import {
+  createRequireNotBanned,
+  createRequireSuperAdmin,
+} from './middleware/adminAuth.js';
 import { createAnalyzeRouter, type AnalyzeRouteDeps } from './routes/analyze.js';
 import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js';
 import { createCronRouter, handleTick, type CronRouteDeps } from './routes/cron.js';
 import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.js';
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
+import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
 
 export interface AppOptions {
   verifyToken?: TokenVerifier;
@@ -24,6 +29,10 @@ export interface AppOptions {
   candlesDeps?: CandlesRouteDeps;
   invoicesDeps?: InvoicesRouteDeps;
   analyzeScreenshotDeps?: AnalyzeScreenshotRouteDeps;
+  adminDeps?: AdminRouteDeps;
+  notBannedDeps?: {
+    checkBanned?: (userId: string) => Promise<{ banned: boolean; reason: string | null }>;
+  };
 }
 
 export function createApp(options: AppOptions = {}) {
@@ -80,6 +89,14 @@ export function createApp(options: AppOptions = {}) {
   app.get('/tick', cronMiddleware, handleTick);
 
   const authMiddleware = createRequireAuth(options.verifyToken);
+  const notBannedMiddleware = createRequireNotBanned(options.notBannedDeps);
+  const requireSuperAdminMiddleware =
+    options.adminDeps?.requireSuperAdmin ??
+    createRequireSuperAdmin({
+      supabase: getSupabaseAdmin() ?? undefined,
+    });
+  // Ban check applies to every authenticated API route.
+  app.use('/api', authMiddleware, notBannedMiddleware);
   app.use('/api', authMiddleware, createMeRouter(options.meDeps));
   app.use('/api', authMiddleware, createAnalyzeRouter(options.analyzeDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
@@ -89,6 +106,8 @@ export function createApp(options: AppOptions = {}) {
     authMiddleware,
     createAnalyzeScreenshotRouter(options.analyzeScreenshotDeps),
   );
+
+  app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
