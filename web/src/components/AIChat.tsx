@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC'; // ~500 MB, one-time browser install
 
+// NOTE: AI chat uses WebLLM (on-device, via WebGPU) exclusively. No Gemini,
+// no server API calls, no API key is consumed. Gemini is used only as a
+// fallback for chart explanations, never for chatting.
+
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -138,7 +142,8 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
   return (
     <section className="card stack ai-chat">
       <div className="row-between">
-        <h2>AI Chat</h2>
+        <h2>AI Chat (WebLLM)</h2>
+        <span className="muted-sm" style={{ fontSize: '11px' }}>On-device via WebGPU — no API key, no server calls</span>
         <span className="badge" title={status}>
           {status === 'ready' ? 'Ready' : status === 'downloading' ? 'Downloading model...' : status === 'error' ? 'Unavailable' : 'Initializing...'}
         </span>
