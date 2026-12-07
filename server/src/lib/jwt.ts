@@ -8,10 +8,15 @@ import { env } from '../config/env.js';
  * Supabase access tokens are HS256-signed JWTs; the JWT_SECRET is shared between
  * the app and Supabase so we can verify the signature ourselves.
  */
+// Supabase JWT issuer and audience claims we expect.
+const SUPPBASE_ISSUER = 'supabase';
+const SUPPBASE_AUDIENCE = 'authenticated';
+
 export async function verifySupabaseJwt(
   token: string,
+  secret?: string,
 ): Promise<{ sub: string; email: string; role: string; aal: string } | null> {
-  const secret = env.jwtSecret;
+  const signingSecret = secret ?? env.jwtSecret;
   if (!secret) {
     return null;
   }
@@ -31,7 +36,7 @@ export async function verifySupabaseJwt(
     const sigBytes = base64UrlToBytes(signatureB64);
 
     // Compute HMAC-SHA256 over the signing input using JWT_SECRET.
-    const keyData = new TextEncoder().encode(secret);
+    const keyData = new TextEncoder().encode(signingSecret);
     const cryptoKey = await crypto.subtle.importKey(
       'raw',
       keyData,
@@ -56,7 +61,23 @@ export async function verifySupabaseJwt(
       role?: string;
       aal?: string;
       exp?: number;
+      iss?: string;
+      aud?: string | string[];
     };
+
+    // Verify issuer (Supabase tokens always use iss='supabase').
+    if (payload.iss !== SUPPBASE_ISSUER) {
+      return null;
+    }
+
+    // Verify audience (Supabase access tokens use aud='authenticated').
+    const aud = payload.aud;
+    const audOk =
+      aud === SUPPBASE_AUDIENCE ||
+      (Array.isArray(aud) && aud.includes(SUPPBASE_AUDIENCE));
+    if (!audOk) {
+      return null;
+    }
 
     // Check expiry if present.
     if (payload.exp && Date.now() >= payload.exp * 1000) {

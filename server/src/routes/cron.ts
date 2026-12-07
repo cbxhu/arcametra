@@ -4,6 +4,8 @@ import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
 import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
 import { createChannelInviteLink } from '../services/telegram.js';
+import { invalidateCandlesCache } from '../routes/candles.js';
+import { SUPPORTED_SYMBOLS, SUPPORTED_TIMEFRAMES } from '../config/markets.js';
 
 export interface CronRouteDeps {
   runPayments?: () => Promise<PaymentWatcherSummary>;
@@ -19,9 +21,14 @@ export async function handleTick(_req: Request, res: Response): Promise<void> {
   try {
     const result = await tickFetchAndStore(supabase);
 
-    // Invalidate cache after storing new candles
-    const { clearCandlesCache } = await import('../routes/candles.js');
-    clearCandlesCache();
+    // Invalidate per-symbol/timeframe candle cache entries after storing fresh candles.
+    // This ensures the next /api/candles read fetches from Supabase once (shared cache),
+    // then serves all users from memory until the next tick.
+    for (const symbol of SUPPORTED_SYMBOLS) {
+      for (const timeframe of SUPPORTED_TIMEFRAMES) {
+        invalidateCandlesCache(symbol, timeframe);
+      }
+    }
 
     res.json({
       ok: true,

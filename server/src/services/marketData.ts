@@ -510,7 +510,6 @@ export async function tickFetchAndStore(
   supabase: SupabaseClient
 ): Promise<{ stored: number; signalsCreated: number; delayed: string[]; errors: string[] }> {
   const symbols: SupportedSymbol[] = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'];
-  const timeframes: SupportedTimeframe[] = ['15m', '1h', '4h', '1d'];
 
   let totalStored = 0;
   let signalsCreated = 0;
@@ -560,11 +559,10 @@ export async function tickFetchAndStore(
     }
 
     const storedDelayed = result.delayed || result.candles.length === 0;
-    const timeframeSeries: Partial<Record<SupportedTimeframe, EngineCandle[]>> = {
-      '15m': candles,
-    };
 
-    // Store 15m candles
+    // Store only 15m candles. Higher timeframes (1h, 4h, 1d) are aggregated
+    // from 15m data in code when served via /api/candles or /api/analyze,
+    // avoiding redundant storage and reducing Supabase writes per tick.
     const candles15m: CandleRow[] = candles.map((c) => ({
       symbol,
       timeframe: '15m',
@@ -583,42 +581,12 @@ export async function tickFetchAndStore(
       errors.push(`${symbol} 15m: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
 
-    // Build and store higher timeframes
-    for (const tf of timeframes) {
-      if (tf === '15m') continue;
-
-      const aggregated = aggregateCandles(candles, tf);
-      timeframeSeries[tf] = aggregated;
-
-      const candlesTf: CandleRow[] = aggregated.map((c) => ({
-        symbol,
-        timeframe: tf,
-        ts: c.ts.toISOString(),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-        delayed: storedDelayed,
-      }));
-
-      try {
-        totalStored += await upsertCandles(supabase, candlesTf);
-      } catch (err) {
-        errors.push(`${symbol} ${tf}: ${err instanceof Error ? err.message : 'Unknown error'}`);
-      }
-    }
-
-    // Run ICT/SMC engine and save any new qualified setups
-    for (const tf of timeframes) {
-      const series = timeframeSeries[tf] ?? [];
-      if (series.length === 0) continue;
-      try {
-        const output = analyzeIctSmc(symbol, tf, series);
-        signalsCreated += await saveSignalsFromEngine(supabase, output);
-      } catch (err) {
-        errors.push(`${symbol} ${tf} engine: ${err instanceof Error ? err.message : 'Unknown error'}`);
-      }
+    // Run ICT/SMC engine on 15m series only.
+    try {
+      const output = analyzeIctSmc(symbol, '15m', candles);
+      signalsCreated += await saveSignalsFromEngine(supabase, output);
+    } catch (err) {
+      errors.push(`${symbol} 15m engine: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
 
     if (result.delayed && !delayed.includes(symbol)) {

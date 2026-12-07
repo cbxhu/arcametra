@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 import type { AuthenticatedUser } from '../middleware/auth.js';
 import { ensureProfile, type PlanTier } from './plans.js';
+import { clearProfileCache } from '../lib/profileCache.js';
 
 export type PaidPlanTier = Exclude<PlanTier, 'free'>;
 export type PaymentNetwork = 'bep20' | 'trc20' | 'erc20';
@@ -92,6 +93,8 @@ export interface PaymentWatcherSummary {
   unmatchedPayments: number;
   expiredCount: number;
   errors: string[];
+  /** True when explorer calls were skipped because no pending invoices existed. */
+  skippedNoPending?: boolean;
 }
 
 export function isValidPaidPlan(value: unknown): value is PaidPlanTier {
@@ -702,6 +705,11 @@ export async function activatePaidPlan(
     throw new Error(`Failed to activate ${plan} plan: ${updateErr.message}`);
   }
 
+  // Invalidate profile cache so the plan change is reflected within one request,
+  // not after the 60s TTL. Quota enforcement reads the DB directly, so this
+  // ensures the next /api/analyze sees the updated plan immediately.
+  clearProfileCache(userId);
+
   return nextExpiresAt;
 }
 
@@ -861,23 +869,37 @@ export async function runPaymentWatcher(
 
   const fetchTransfers = deps.fetchTransfers ?? defaultFetchTransfers;
 
-  const allTransfers: OnChainTransfer[] = [];
-  for (const network of ['bep20', 'trc20', 'erc20'] as const) {
-    const wallet = wallets[network]?.trim();
-    if (!wallet) continue;
+  // Skip explorer calls entirely when there are no pending/expired invoices to match against.
+  // This avoids unnecessary external API calls on every cron tick.
+  const { data: pendingInvoices } = await supabase
+    .from('invoices')
+    .select('id')
+    .in('status', ['pending', 'expired'])
+    .limit(1);
 
-    summary.checkedNetworks.push(network);
-    try {
-      const txs = await fetchTransfers(network, wallet);
-      allTransfers.push(...txs);
-    } catch (err) {
-      summary.errors.push(
-        `${network.toUpperCase()}: ${err instanceof Error ? err.message : 'fetch failed'}`,
-      );
+  const hasPendingInvoices = (pendingInvoices ?? []).length > 0;
+
+  let allTransfers: OnChainTransfer[] = [];
+  if (hasPendingInvoices) {
+    for (const network of ['bep20', 'trc20', 'erc20'] as const) {
+      const wallet = wallets[network]?.trim();
+      if (!wallet) continue;
+
+      summary.checkedNetworks.push(network);
+      try {
+        const txs = await fetchTransfers(network, wallet);
+        allTransfers.push(...txs);
+      } catch (err) {
+        summary.errors.push(
+          `${network.toUpperCase()}: ${err instanceof Error ? err.message : 'fetch failed'}`,
+        );
+      }
     }
+    summary.checkedTransfers = allTransfers.length;
+  } else {
+    summary.checkedTransfers = 0;
+    summary.skippedNoPending = true;
   }
-
-  summary.checkedTransfers = allTransfers.length;
 
   if (allTransfers.length > 0) {
     const { data: candidateData, error: candidateErr } = await supabase

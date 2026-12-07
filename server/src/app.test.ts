@@ -289,6 +289,67 @@ test('GET /api/candles returns engine output and serves subsequent requests from
   }
 });
 
+test('GET /api/candles shared cache: two different users trigger one Supabase read', async () => {
+  clearCandlesCache();
+  let fetchCalls = 0;
+
+  // Permissive verifier: token "user-1" → id "user-1", token "user-2" → id "user-2".
+  const server = await startTestServer({
+    verifyToken: async (token) => {
+      const id = token === 'token-user-1' ? 'user-1' : 'user-2';
+      return { id, email: `${id}@example.com` };
+    },
+    candlesDeps: {
+      getCandles: async (symbol, timeframe) => {
+        fetchCalls += 1;
+        return [
+          {
+            symbol,
+            timeframe,
+            ts: '2024-01-01T00:00:00.000Z',
+            open: 100,
+            high: 102,
+            low: 99,
+            close: 101,
+            volume: 10,
+          },
+          {
+            symbol,
+            timeframe,
+            ts: '2024-01-01T00:15:00.000Z',
+            open: 101,
+            high: 106,
+            low: 101,
+            close: 105,
+            volume: 12,
+          },
+        ];
+      },
+    },
+  });
+
+  try {
+    // User 1 fetches candles (cache miss → fetch)
+    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+      headers: { Authorization: 'Bearer token-user-1' },
+    });
+    assert.equal(first.status, 200);
+    assert.equal(first.body.cached, false);
+    assert.equal(fetchCalls, 1);
+
+    // User 2 fetches same symbol/timeframe → must hit shared cache, no extra fetch
+    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+      headers: { Authorization: 'Bearer token-user-2' },
+    });
+    assert.equal(second.status, 200);
+    assert.equal(second.body.cached, true);
+    assert.equal(fetchCalls, 1); // Still 1 — two users shared one read
+  } finally {
+    clearCandlesCache();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('POST /api/invoices validates input, warns on ERC20 fees, and GET /api/invoices/:id returns status', async () => {
   const createdInvoice = {
     id: 'inv-1',

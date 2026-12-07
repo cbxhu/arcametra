@@ -9,7 +9,12 @@ import {
   type SupportedSymbol,
   type SupportedTimeframe,
 } from '../config/markets.js';
-import { bootstrapCandles, type CandleRow } from '../services/marketData.js';
+import { aggregateCandles, bootstrapCandles, type CandleRow, type RawCandle } from '../services/marketData.js';
+import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
+
+// Number of 15m source candles to fetch when aggregating to higher timeframes.
+// 1d needs ~96 candles/day; 5000 covers ~52 days of daily bars.
+const AGGREGATE_SOURCE_LIMIT = 5000;
 
 interface CandleResponse {
   symbol: string;
@@ -23,12 +28,13 @@ export interface CandlesRouteDeps {
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<CandleRow[]>;
 }
 
-// In-memory cache for candles (short TTL so market data stays fresh)
-const candlesCache = new Map<string, { data: CandleResponse; expires: number }>();
-const CACHE_TTL_MS = 30 * 1000; // 30 seconds
+// In-memory cache for candles. One shared entry per symbol/timeframe (never per user).
+// No TTL — entries live until invalidated by the cron tick after it stores fresh candles.
+// This avoids per-user and per-30s Supabase reads for market data.
+const candlesCache = new Map<string, CandleResponse>();
 
-function cacheKey(symbol: string, timeframe: string, limit: number): string {
-  return `${symbol}:${timeframe}:${limit}`;
+function cacheKey(symbol: string, timeframe: string): string {
+  return `${symbol}:${timeframe}`;
 }
 
 export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
@@ -60,15 +66,21 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
       ? Math.min(Math.floor(parsedLimit), 500)
       : 300;
 
-    const key = cacheKey(rawSymbol, rawTimeframe, limit);
-    const cached = candlesCache.get(key);
-    const now = Date.now();
+    const key = cacheKey(rawSymbol, rawTimeframe);
     const forceFresh = req.query.force === '1';
 
-    if (!forceFresh && cached && cached.expires > now) {
-      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=10');
-      res.json({ ...cached.data, cached: true });
-      return;
+    if (!forceFresh) {
+      const cached = candlesCache.get(key);
+      if (cached) {
+        // Slice the cached full series to the requested limit.
+        const sliced = {
+          ...cached,
+          candles: cached.candles.slice(-limit),
+        };
+        res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+        res.json({ ...sliced, cached: true });
+        return;
+      }
     }
 
     try {
@@ -80,27 +92,43 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
       }
 
       let candles: CandleRow[];
+      let delayed = false;
 
       if (deps.getCandles) {
         candles = await deps.getCandles(rawSymbol, rawTimeframe, limit);
-      } else {
+        delayed = candles.some((c) => c.delayed === true);
+      } else if (rawTimeframe === '15m') {
+        // 15m: read directly from Supabase (tick stores only 15m).
+        incrementSupabaseCalls('candles');
         const { data, error } = await supabase!
           .from('candles')
           .select('symbol, timeframe, ts, open, high, low, close, volume, delayed')
           .eq('symbol', rawSymbol)
           .eq('timeframe', rawTimeframe)
           .order('ts', { ascending: false })
-          .limit(limit);
+          .limit(AGGREGATE_SOURCE_LIMIT);
 
         if (error) {
           throw new Error(`Failed to fetch candles: ${error.message}`);
         }
 
-        candles = (data ?? []).reverse(); // Return chronological order
+        candles = (data ?? [])
+          .map((row) => ({
+            symbol: row.symbol,
+            timeframe: row.timeframe,
+            ts: row.ts,
+            open: row.open,
+            high: row.high,
+            low: row.low,
+            close: row.close,
+            volume: row.volume,
+            delayed: row.delayed,
+          }))
+          .reverse(); // Return chronological order
 
-        // The first cron run may not have happened yet. Bootstrap only an empty
-        // requested series, so users can see crypto candles immediately while
-        // the scheduled tick continues to maintain all markets.
+        delayed = candles.some((c) => c.delayed === true);
+
+        // Bootstrap empty series on first load.
         if (candles.length === 0) {
           candles = await bootstrapCandles(
             supabase!,
@@ -108,24 +136,90 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
             rawTimeframe as SupportedTimeframe,
             limit,
           );
+          delayed = candles.some((c) => c.delayed === true);
         }
-      }
+      } else {
+        // Higher timeframes (1h, 4h, 1d): aggregate from stored 15m candles.
+        incrementSupabaseCalls('candles');
+        const { data, error } = await supabase!
+          .from('candles')
+          .select('symbol, timeframe, ts, open, high, low, close, volume, delayed')
+          .eq('symbol', rawSymbol)
+          .eq('timeframe', '15m')
+          .order('ts', { ascending: false })
+          .limit(AGGREGATE_SOURCE_LIMIT);
 
-      const delayed = candles.some((c) => c.delayed === true);
+        if (error) {
+          throw new Error(`Failed to fetch 15m candles for aggregation: ${error.message}`);
+        }
+
+        const sourceCandles: Array<RawCandle & { delayed?: boolean }> = (data ?? [])
+          .map((row) => ({
+            ts: new Date(row.ts),
+            open: row.open,
+            high: row.high,
+            low: row.low,
+            close: row.close,
+            volume: row.volume,
+            delayed: row.delayed,
+          }))
+          .reverse();
+
+        if (sourceCandles.length === 0) {
+          // Bootstrap from 15m source, then aggregate.
+          const bootstrapped = await bootstrapCandles(
+            supabase!,
+            rawSymbol as SupportedSymbol,
+            '15m',
+            AGGREGATE_SOURCE_LIMIT,
+          );
+          sourceCandles.push(
+            ...bootstrapped.map((c) => ({
+              ts: new Date(c.ts),
+              open: c.open,
+              high: c.high,
+              low: c.low,
+              close: c.close,
+              volume: c.volume,
+            })),
+          );
+        }
+
+        delayed = sourceCandles.some((c) => c.delayed === true);
+
+        const aggregated = aggregateCandles(sourceCandles, rawTimeframe as SupportedTimeframe);
+        candles = aggregated.map((c) => ({
+          symbol: rawSymbol,
+          timeframe: rawTimeframe,
+          ts: c.ts.toISOString(),
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+          delayed,
+        }));
+      }
 
       const response: CandleResponse = {
         symbol: rawSymbol,
         timeframe: rawTimeframe,
-        candles,
+        candles, // Store full series in cache
         cached: false,
         delayed,
       };
 
-      // Update cache
-      candlesCache.set(key, { data: response, expires: now + CACHE_TTL_MS });
+      // Update cache (full series, no TTL — invalidated by cron tick)
+      candlesCache.set(key, response);
 
-      res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=10');
-      res.json(response);
+      // Slice to requested limit for the response
+      const sliced = {
+        ...response,
+        candles: response.candles.slice(-limit),
+      };
+
+      res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
+      res.json({ ...sliced, cached: false });
     } catch (err) {
       res.status(500).json({
         error: 'candles_failed',
@@ -148,10 +242,12 @@ export function clearCandlesCache(): void {
  * Invalidates cache for a specific symbol/timeframe.
  */
 export function invalidateCandlesCache(symbol: string, timeframe: string): void {
-  const prefix = `${symbol}:${timeframe}:`;
-  for (const key of candlesCache.keys()) {
-    if (key.startsWith(prefix)) {
-      candlesCache.delete(key);
-    }
-  }
+  candlesCache.delete(cacheKey(symbol, timeframe));
+}
+
+/**
+ * Returns the number of cached candle series (useful for debugging egress).
+ */
+export function candlesCacheSize(): number {
+  return candlesCache.size;
 }

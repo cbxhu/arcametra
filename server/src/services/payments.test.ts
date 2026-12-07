@@ -312,12 +312,15 @@ test('runPaymentWatcher pays matching invoice once, activates plan, routes wrong
             }
             return {
               in(_col: string, statuses: string[]) {
+                const filtered = invoices.filter((i) => statuses.includes(i.status));
                 return {
+                  limit() {
+                    return Promise.resolve({ data: filtered.map((r) => ({ ...r })), error: null });
+                  },
                   gte() {
                     return {
                       order() {
-                        const rows = invoices.filter((i) => statuses.includes(i.status));
-                        return Promise.resolve({ data: rows.map((r) => ({ ...r })), error: null });
+                        return Promise.resolve({ data: filtered.map((r) => ({ ...r })), error: null });
                       },
                     };
                   },
@@ -351,6 +354,9 @@ test('runPaymentWatcher pays matching invoice once, activates plan, routes wrong
               },
               lte(col: string, iso: string) {
                 filters[`lte:${col}`] = iso;
+                return builder;
+              },
+              limit(_n: number) {
                 return builder;
               },
               select() {

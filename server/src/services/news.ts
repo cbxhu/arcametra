@@ -303,7 +303,12 @@ export interface NewsItemInsert {
 
 /**
  * Polls news sources, tags items, and upserts them into Supabase.
- * Called by /api/cron/news (every 15-30 minutes).
+ * Called by /api/cron/news (recommend hourly).
+ *
+ * Dedup uses batched queries instead of per-item SELECTs:
+ * - One query fetches all existing (source, title, event_time) for calendar events
+ * - One query per feed fetches all existing URLs for RSS items
+ * This reduces Supabase reads from O(N) to O(1) per poll run.
  */
 export async function pollNews(
   supabase: SupabaseClient,
@@ -312,25 +317,37 @@ export async function pollNews(
   let skipped = 0;
   const errors: string[] = [];
 
-  // 1. Economic calendar events
+  // 1. Economic calendar events — batched dedup
   try {
     const calendarEvents = generateEconomicCalendar();
-    for (const ev of calendarEvents) {
-      // Check if already exists (by source + title + event_time)
-      const { data: existing } = await supabase
-        .from('news_items')
-        .select('id')
-        .eq('source', ev.source)
-        .eq('title', ev.title)
-        .eq('event_time', ev.event_time)
-        .maybeSingle();
 
-      if (existing) {
+    // Fetch all existing calendar-event keys in one query
+    const existingKeys: Set<string> = new Set();
+    if (calendarEvents.length > 0) {
+      const sources = Array.from(new Set(calendarEvents.map((e) => e.source)));
+      const { data: existingRows, error: readErr } = await supabase
+        .from('news_items')
+        .select('source, title, event_time')
+        .in('source', sources)
+        .not('event_time', 'is', null);
+
+      if (readErr) {
+        errors.push(`Economic calendar dedup read failed: ${readErr.message}`);
+      } else {
+        for (const row of existingRows ?? []) {
+          existingKeys.add(`${row.source}|||${row.title}|||${row.event_time}`);
+        }
+      }
+    }
+
+    const newEvents: NewsItemInsert[] = [];
+    for (const ev of calendarEvents) {
+      const key = `${ev.source}|||${ev.title}|||${ev.event_time}`;
+      if (existingKeys.has(key)) {
         skipped += 1;
         continue;
       }
-
-      const insert: NewsItemInsert = {
+      newEvents.push({
         source: ev.source,
         title: ev.title,
         url: ev.url,
@@ -340,13 +357,16 @@ export async function pollNews(
         importance: ev.importance,
         published_at: ev.published_at,
         event_time: ev.event_time,
-      };
+      });
+    }
 
-      const { error } = await supabase.from('news_items').insert(insert);
+    // Batch insert new calendar events
+    if (newEvents.length > 0) {
+      const { error } = await supabase.from('news_items').insert(newEvents);
       if (error) {
-        errors.push(`Economic calendar insert failed: ${error.message}`);
+        errors.push(`Economic calendar batch insert failed: ${error.message}`);
       } else {
-        inserted += 1;
+        inserted += newEvents.length;
       }
     }
   } catch (err) {
@@ -364,15 +384,26 @@ export async function pollNews(
       const items = await fetchRSSFeed(feedUrl);
       const source = new URL(feedUrl).hostname.replace('www.', '');
 
-      for (const item of items) {
-        // Check if already exists (by URL)
-        const { data: existing } = await supabase
-          .from('news_items')
-          .select('id')
-          .eq('url', item.url)
-          .maybeSingle();
+      if (items.length === 0) continue;
 
-        if (existing) {
+      // Fetch all existing URLs for this source in one query
+      const existingUrls: Set<string> = new Set();
+      const { data: existingRows, error: readErr } = await supabase
+        .from('news_items')
+        .select('url')
+        .eq('source', source);
+
+      if (readErr) {
+        errors.push(`RSS dedup read failed (${source}): ${readErr.message}`);
+      } else {
+        for (const row of existingRows ?? []) {
+          if (row.url) existingUrls.add(row.url);
+        }
+      }
+
+      const newItems: NewsItemInsert[] = [];
+      for (const item of items) {
+        if (existingUrls.has(item.url)) {
           skipped += 1;
           continue;
         }
@@ -380,7 +411,7 @@ export async function pollNews(
         // Tag with Gemini (fall back to defaults if unavailable)
         const tags = await tagNewsItem(item.title, item.summary, source);
 
-        const insert: NewsItemInsert = {
+        newItems.push({
           source,
           title: item.title,
           url: item.url,
@@ -390,17 +421,20 @@ export async function pollNews(
           importance: tags?.importance ?? 1,
           published_at: item.published_at,
           event_time: null,
-        };
-
-        const { error } = await supabase.from('news_items').insert(insert);
-        if (error) {
-          errors.push(`RSS insert failed (${source}): ${error.message}`);
-        } else {
-          inserted += 1;
-        }
+        });
 
         // Small delay between Gemini calls to avoid rate limiting
         await new Promise((r) => setTimeout(r, 500));
+      }
+
+      // Batch insert new RSS items
+      if (newItems.length > 0) {
+        const { error } = await supabase.from('news_items').insert(newItems);
+        if (error) {
+          errors.push(`RSS batch insert failed (${source}): ${error.message}`);
+        } else {
+          inserted += newItems.length;
+        }
       }
     } catch (err) {
       errors.push(`RSS poll failed (${feedUrl}): ${err instanceof Error ? err.message : 'Unknown'}`);
