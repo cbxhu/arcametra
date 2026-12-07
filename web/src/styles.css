@@ -373,8 +373,8 @@ body {
 }
 
 .status-box.fullscreen .chart-canvas-wrap {
-  height: 70vh;
-  min-height: 450px;
+  height: 85vh;
+  min-height: 500px;
   flex: 1;
   display: flex;
   align-items: center;
@@ -384,7 +384,7 @@ body {
 .status-box.fullscreen .chart-canvas-wrap canvas {
   width: 100%;
   height: auto;
-  max-height: 70vh;
+  max-height: 85vh;
 }
 
 .status-box.fullscreen .local-explanation {
@@ -410,8 +410,8 @@ body {
     padding: 0.25rem;
   }
   .status-box.fullscreen .chart-canvas-wrap {
-    height: 50vh;
-    min-height: 250px;
+    height: 85vh;
+    min-height: 300px;
   }
   .status-box.fullscreen .chart-canvas-wrap canvas {
     width: 100%;

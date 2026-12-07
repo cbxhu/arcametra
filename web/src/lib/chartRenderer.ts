@@ -220,7 +220,7 @@ function formatShortTime(isoTs: string, timeframe: string): string {
 
 function drawWatermark(ctx: CanvasRenderingContext2D, bounds: PlotBounds, prominent: boolean): void {
   ctx.save();
-  ctx.fillStyle = prominent ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.08)';
+  ctx.fillStyle = prominent ? 'rgba(255, 255, 255, 0.06)' : 'rgba(255, 255, 255, 0.03)';
   ctx.font = `700 ${Math.max(24, Math.round(bounds.plotWidth * 0.075))}px Inter, system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -247,14 +247,14 @@ export function renderChartCanvas(
     exportMode,
   });
 
-  // Canvas background
+  // Canvas background — pure black like TradingView
   ctx.save();
-  ctx.fillStyle = '#0b0f17';
+  ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, bounds.width, bounds.height);
 
-  // Inner plot frame
-  ctx.fillStyle = '#101725';
-  ctx.strokeStyle = '#222c3f';
+  // Inner plot frame — deep charcoal, thin subtle border
+  ctx.fillStyle = '#0a0a0a';
+  ctx.strokeStyle = '#1a1a1a';
   ctx.lineWidth = 1;
   ctx.fillRect(bounds.plotLeft, bounds.plotTop, bounds.plotWidth, bounds.plotHeight);
   ctx.strokeRect(bounds.plotLeft, bounds.plotTop, bounds.plotWidth, bounds.plotHeight);
@@ -262,23 +262,23 @@ export function renderChartCanvas(
 
   if (exportMode) {
     ctx.save();
-    ctx.fillStyle = '#e6edf7';
+    ctx.fillStyle = '#ffffff';
     ctx.font = '700 16px Inter, system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const trendLabel = engineOutput ? ` • Trend: ${engineOutput.trend.toUpperCase()}` : '';
     ctx.fillText(`Arcametra — ${symbol} (${timeframe})${trendLabel}`, bounds.plotLeft, 23);
 
-    ctx.fillStyle = '#98a4b8';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.font = '500 12px Inter, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC', bounds.plotRight, 23);
     ctx.restore();
   }
 
-  // Horizontal grid + inside-edge price ticks (high contrast)
+  // Horizontal grid — TradingView light white subtle lines
   ctx.save();
-  ctx.font = '600 11px Inter, system-ui, sans-serif';
+  ctx.font = '600 10px Inter, system-ui, sans-serif';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'right';
   const gridSteps = 4;
@@ -286,15 +286,15 @@ export function renderChartCanvas(
     const ratio = i / gridSteps;
     const price = bounds.minPrice + ratio * (bounds.maxPrice - bounds.minPrice);
     const y = priceToY(price, bounds);
-    ctx.strokeStyle = 'rgba(46, 64, 89, 0.9)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(bounds.plotLeft, y);
     ctx.lineTo(bounds.plotRight, y);
     ctx.stroke();
 
     const labelY = Math.min(Math.max(y, bounds.plotTop + 12), bounds.plotBottom - 12);
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.fillText(formatPrice(price), bounds.plotRight - 8, labelY);
   }
   ctx.restore();
@@ -303,7 +303,7 @@ export function renderChartCanvas(
 
   if (candles.length === 0) {
     ctx.save();
-    ctx.fillStyle = '#98a4b8';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.font = '500 14px Inter, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -333,8 +333,8 @@ export function renderChartCanvas(
 
         const isBull = zone.direction === 'long';
         const isFvg = zone.type === 'fvg';
-        const fillAlpha = zone.mitigated ? 0.12 : isFvg ? 0.22 : 0.28;
-        const strokeAlpha = zone.mitigated ? 0.35 : 0.8;
+        const fillAlpha = zone.mitigated ? 0.08 : isFvg ? 0.14 : 0.16;
+        const strokeAlpha = zone.mitigated ? 0.3 : 0.7;
 
         const rgb = isFvg
           ? isBull
@@ -361,8 +361,8 @@ export function renderChartCanvas(
             yTop + 2,
             bounds,
             {
-              bg: 'rgba(11, 15, 23, 0.85)',
-              border: `rgba(${rgb}, 0.75)`,
+              bg: 'rgba(0, 0, 0, 0.6)',
+              border: `rgba(${rgb}, 0.6)`,
               text: `rgb(${rgb})`,
             },
             placedBoxes,
@@ -392,7 +392,7 @@ export function renderChartCanvas(
         ctx.save();
         ctx.strokeStyle = style.color;
         ctx.lineWidth = 1.5;
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.7;
         ctx.setLineDash(style.dash);
         ctx.beginPath();
         ctx.moveTo(bounds.plotLeft, y);
@@ -406,7 +406,7 @@ export function renderChartCanvas(
           bounds.plotLeft + 8,
           y - 9,
           bounds,
-          { bg: 'rgba(11, 15, 23, 0.88)', border: style.color, text: style.color },
+          { bg: 'rgba(0, 0, 0, 0.6)', border: style.color, text: style.color },
           placedBoxes,
         );
       }
@@ -436,7 +436,7 @@ export function renderChartCanvas(
           bounds.plotRight - 140,
           y - 9,
           bounds,
-          { bg: 'rgba(11, 15, 23, 0.88)', border: color, text: color },
+          { bg: 'rgba(0, 0, 0, 0.6)', border: color, text: color },
           placedBoxes,
         );
       }
@@ -503,7 +503,7 @@ export function renderChartCanvas(
           x - 20,
           y - 24,
           bounds,
-          { bg: 'rgba(11, 15, 23, 0.95)', border: color, text: color },
+          { bg: 'rgba(0, 0, 0, 0.6)', border: color, text: color },
           placedBoxes,
         );
       }
@@ -541,7 +541,7 @@ export function renderChartCanvas(
             bounds.plotRight - 165,
             y - 9,
             bounds,
-            { bg: 'rgba(6, 16, 26, 0.95)', border: marker.color, text: marker.color },
+            { bg: 'rgba(0, 0, 0, 0.6)', border: marker.color, text: marker.color },
             placedBoxes,
           );
         }
@@ -550,7 +550,7 @@ export function renderChartCanvas(
 
     // Bottom inside-edge timestamps
     ctx.save();
-    ctx.fillStyle = '#cbd5e1';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.font = '600 11px Inter, system-ui, sans-serif';
     ctx.textBaseline = 'top';
     const tickCount = Math.min(4, candles.length);
@@ -576,7 +576,7 @@ export function renderChartCanvas(
 
     // Crosshair lines
     ctx.save();
-    ctx.strokeStyle = 'rgba(152, 164, 184, 0.6)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     // Vertical line
@@ -603,8 +603,8 @@ export function renderChartCanvas(
     const boxX = Math.min(Math.max(candleX - boxW / 2, bounds.plotLeft + 6), bounds.plotRight - boxW - 6);
     const boxY = Math.min(Math.max(y - boxH - 8, bounds.plotTop + 6), bounds.plotBottom - boxH - 6);
 
-    ctx.fillStyle = 'rgba(11, 15, 23, 0.95)';
-    ctx.strokeStyle = '#94a3b8';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.lineWidth = 1;
     const r = 4;
     ctx.beginPath();
@@ -621,7 +621,7 @@ export function renderChartCanvas(
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#e6edf7';
+    ctx.fillStyle = '#ffffff';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.fillText(text, boxX + 8, boxY + boxH / 2 + 0.5);
@@ -630,7 +630,7 @@ export function renderChartCanvas(
 
   if (exportMode) {
     ctx.save();
-    ctx.fillStyle = '#98a4b8';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.font = '500 12px Inter, system-ui, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';

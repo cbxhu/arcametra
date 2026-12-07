@@ -21,9 +21,6 @@ interface AnalysisChartProps {
   onRefresh: () => void;
 }
 
-const LONG_PRESS_MS = 400;
-const DOUBLE_TAP_MS = 300;
-
 export function AnalysisChart({
   symbol,
   timeframe,
