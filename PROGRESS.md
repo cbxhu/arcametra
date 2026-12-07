@@ -61,11 +61,11 @@
   - Built pure HTML5 canvas renderer & PNG exporter in `web/src/lib/chartRenderer.ts`: draws candlesticks, horizontal levels (`support`, `resistance`, `equilibrium`, `pdh`/`pdl`/`pwh`/`pwl`), shaded `FVG`/`OB` zones, `LIQ`/`SWEPT` lines, `BOS`/`CHoCH` tags, and `ENTRY`/`SL`/`TP` setup markers with inside-chart label clamping and de-overlapping.
   - Built `AnalysisChart` (`web/src/components/AnalysisChart.tsx`) with `ResizeObserver` DPI scaling, active setup summary, `"Not financial advice."` notice, and `"Download analysis"` PNG export containing the `"Arcametra"` watermark and `"Not financial advice"` footer.
   - **Removed all gestures:** no pan, no zoom, no crosshair, no double-tap reset, no mouse wheel, no overlay toggles, no window preset buttons. The chart renders all available candles full width with no slicing.
-  - **Bigger, clearer, high-contrast chart:** thicker candlesticks (up to 14px wide), bolder grid lines, higher-contrast price labels, thicker level/liquidity/structure/setup lines, bolder zone fills with higher alpha, default min-height 380px.
-  - **Fullscreen fix:** chart now uses 70vh / min-height 450px in fullscreen mode and fills the screen properly.
-  - Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
+- **TradingView-style dark theme:** pure black canvas background (`#000000`), deep charcoal plot area (`#0a0a0a`), light white subtle grid lines (`rgba(255,255,255,0.06)`), light white price labels (`rgba(255,255,255,0.55)`), brighter bull/bear candle colors (`#22c55e` / `#ef4444`), thicker candlesticks (up to 14px wide body), bolder level/liquidity/structure/setup lines, cleaner pill backgrounds on black.
+- **Fullscreen fix:** chart now uses 85vh / min-height 500px in fullscreen mode and fills the screen properly.
+- Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
 - **Verification:** `web` typecheck, build, and 22/22 tests pass; `server` typecheck and 76/76 tests pass.
-- **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with overlays on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
+- **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with ICT/SMC overlays on a black TradingView-style background on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
 
 ### Hotfix: Server-side profile trigger, backfill & strict RLS (`002_profile_trigger.sql`)
 - **What was done:**
