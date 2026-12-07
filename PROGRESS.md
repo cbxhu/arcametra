@@ -59,14 +59,13 @@
 - **What was done:**
   - Added `fetchCandles()` and `EngineOutput` / `CandlesResponse` types in `web/src/lib/api.ts`.
   - Built pure HTML5 canvas renderer & PNG exporter in `web/src/lib/chartRenderer.ts`: draws candlesticks, horizontal levels (`support`, `resistance`, `equilibrium`, `pdh`/`pdl`/`pwh`/`pwl`), shaded `FVG`/`OB` zones, `LIQ`/`SWEPT` lines, `BOS`/`CHoCH` tags, and `ENTRY`/`SL`/`TP` setup markers with inside-chart label clamping and de-overlapping.
-  - Built mobile-first `AnalysisChart` (`web/src/components/AnalysisChart.tsx`) with `ResizeObserver` DPI scaling, overlay toggles, bar-window selector (`80` / `150` / `300`), active setup summary, `"Not financial advice."` notice, and `"Download analysis"` PNG export containing the `"Arcametra"` watermark and `"Not financial advice"` footer.
-  - Reworked chart gestures: pointer events only (unified touch+mouse), correct pan direction (drag right = later candles), accumulated pan delta, anchor-based pinch zoom (midpoint stays stationary), 400ms long-press crosshair with OHLC readout, double-tap reset to latest candles, and `touch-action: none` on canvas to prevent page scrolling while gesturing.
-  - Added fullscreen mode via Fullscreen API toggle button with CSS to fill the screen.
-  - Integrated `AnalysisChart` into `web/src/components/AccountDashboard.tsx` and updated responsive styles in `web/src/styles.css`.
+  - Built `AnalysisChart` (`web/src/components/AnalysisChart.tsx`) with `ResizeObserver` DPI scaling, active setup summary, `"Not financial advice."` notice, and `"Download analysis"` PNG export containing the `"Arcametra"` watermark and `"Not financial advice"` footer.
+  - **Removed all gestures:** no pan, no zoom, no crosshair, no double-tap reset, no mouse wheel, no overlay toggles, no window preset buttons. The chart renders all available candles full width with no slicing.
+  - **Bigger, clearer, high-contrast chart:** thicker candlesticks (up to 14px wide), bolder grid lines, higher-contrast price labels, thicker level/liquidity/structure/setup lines, bolder zone fills with higher alpha, default min-height 380px.
+  - **Fullscreen fix:** chart now uses 70vh / min-height 450px in fullscreen mode and fills the screen properly.
   - Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
-- **Verification:** `web` typecheck, build, and 25/25 tests pass; `server` typecheck and 49/49 tests pass.
+- **Verification:** `web` typecheck, build, and 22/22 tests pass; `server` typecheck and 76/76 tests pass.
 - **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with overlays on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
-- **Chart UX fixes (latest):** Inverted pan direction so drag-left reveals later candles (matches map-style pan). Reduced chart clutter: smaller pill labels (11px→10px), fewer liquidity lines (-8→-4), fewer structure events (-8→-5), limited setups to last 3. Fullscreen mode now shrinks the chart to 55vh so the explanation/chat and setup cards fit below, with fullscreen-specific typography and mobile adjustments (50vh on small screens).
 
 ### Hotfix: Server-side profile trigger, backfill & strict RLS (`002_profile_trigger.sql`)
 - **What was done:**
