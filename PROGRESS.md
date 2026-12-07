@@ -66,6 +66,7 @@
   - Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
 - **Verification:** `web` typecheck, build, and 25/25 tests pass; `server` typecheck and 49/49 tests pass.
 - **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with overlays on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
+- **Chart UX fixes (latest):** Inverted pan direction so drag-left reveals later candles (matches map-style pan). Reduced chart clutter: smaller pill labels (11px→10px), fewer liquidity lines (-8→-4), fewer structure events (-8→-5), limited setups to last 3. Fullscreen mode now shrinks the chart to 55vh so the explanation/chat and setup cards fit below, with fullscreen-specific typography and mobile adjustments (50vh on small screens).
 
 ### Hotfix: Server-side profile trigger, backfill & strict RLS (`002_profile_trigger.sql`)
 - **What was done:**
