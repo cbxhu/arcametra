@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Mail, ShieldCheck, Lock, ArrowRight, Send, RefreshCw, UserPlus } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
-type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'reset-password' | 'verify-otp';
+type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'verify-reset-code' | 'reset-password' | 'verify-otp';
 
 export function AuthCard() {
   const navigate = useNavigate();
@@ -137,7 +137,7 @@ export function AuthCard() {
   };
 
   /*──────────────────────────────────────────────
-   * Forgot password → send reset email
+   * Forgot password → send verification code (replaces reset link)
    *─────────────────────────────────────────────*/
   const handleForgotPassword = async (e: FormEvent) => {
     e.preventDefault();
@@ -149,20 +149,29 @@ export function AuthCard() {
     }
 
     setBusy(true);
-    const { error: resetError } = await client.auth.resetPasswordForEmail(trimmedEmail, {
-      redirectTo: `${window.location.origin}/login`,
+
+    // Send a 6-digit verification code to the email (no link).
+    // shouldCreateUser: false → only existing users receive a code (no email enumeration).
+    const { error: otpError } = await client.auth.signInWithOtp({
+      email: trimmedEmail,
+      options: {
+        shouldCreateUser: false,
+        emailRedirectTo: `${window.location.origin}/login`,
+      },
     });
+
     setBusy(false);
 
-    if (resetError) {
-      setError(resetError.message);
+    if (otpError) {
+      setError(otpError.message);
       return;
     }
 
+    setOtpSent(true);
+    setMode('verify-reset-code');
     setMessage(
-      `Password reset instructions sent to ${trimmedEmail}. Check your inbox (and spam folder).`,
+      `We sent a 6-digit verification code to ${trimmedEmail}. Enter it below to reset your password.`,
     );
-    setMode('signin');
   };
 
   /*──────────────────────────────────────────────
@@ -189,6 +198,11 @@ export function AuthCard() {
     if (updateError) {
       setError(updateError.message);
       return;
+    }
+
+    // Sign out after password reset so the user signs in fresh with the new password.
+    if (supabase) {
+      await supabase.auth.signOut();
     }
 
     setMessage('Password reset successful. You can now sign in with your new password.');
@@ -252,35 +266,35 @@ export function AuthCard() {
       return;
     }
 
-    navigate('/analysis', { replace: true });
+    // If this was a reset-code verification, move to the reset-password form.
+    // Otherwise (sign-in OTP), navigate to the app.
+    if (mode === 'verify-reset-code') {
+      setMode('reset-password');
+      setMessage('Code verified. Enter your new password below.');
+    } else {
+      navigate('/analysis', { replace: true });
+    }
   };
 
   /*──────────────────────────────────────────────
    * Detect Supabase recovery URL params (?type=recovery&...)
+   * (Kept for backward compatibility with any old links.)
    *─────────────────────────────────────────────*/
   useEffect(() => {
     if (!supabase) return;
     const params = new URLSearchParams(window.location.search);
     const type = params.get('type');
-    if (type === 'recovery' || type === 'signup') {
+    if (type === 'recovery') {
       const tokenHash = params.get('token_hash');
       if (tokenHash) {
-        // Handle recovery/signup confirmation via token_hash
         void client.auth.verifyOtp({ token_hash: tokenHash, type: type as any }).then(() => {
-          // Clean URL params without reload
           window.history.replaceState({}, document.title, window.location.pathname);
-          if (type === 'recovery') {
-            // Recovery token verified → show reset-password form so user can set a new password
-            setMode('reset-password');
-            setMessage(
-              'Recovery link verified. Please enter and confirm your new password below.',
-            );
-          } else {
-            navigate('/analysis', { replace: true });
-          }
+          setMode('reset-password');
+          setMessage(
+            'Recovery link verified. Please enter and confirm your new password below.',
+          );
         });
-      } else if (type === 'recovery') {
-        // No token_hash → show reset password form
+      } else {
         setMode('reset-password');
         window.history.replaceState({}, document.title, window.location.pathname);
       }
@@ -341,10 +355,12 @@ export function AuthCard() {
           : isSignIn
             ? 'Sign in with your email and password, or use Google.'
             : mode === 'forgot-password'
-              ? "Enter your email and we'll send a password reset link to your inbox."
-              : mode === 'reset-password'
-                ? 'Enter your new password below to complete the reset.'
-                : 'Enter the 6-digit code sent to your email to sign in.'}
+              ? "Enter your email and we'll send a 6-digit verification code to reset your password."
+              : mode === 'verify-reset-code'
+                ? 'Enter the 6-digit code sent to your email to verify and reset your password.'
+                : mode === 'reset-password'
+                  ? 'Enter your new password below to complete the reset.'
+                  : 'Enter the 6-digit code sent to your email to sign in.'}
       </p>
 
       {/* Google OAuth */}
@@ -548,12 +564,66 @@ export function AuthCard() {
             />
           </label>
           <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-            {busy ? 'Sending reset link...' : <><Send className="w-4 h-4" /> Send reset link</>}
+            {busy ? 'Sending code...' : <><Send className="w-4 h-4" /> Send verification code</>}
           </button>
           <p className="muted-sm">
             Remember your password?{' '}
             <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
               Sign in
+            </button>
+          </p>
+        </form>
+      )}
+
+      {/* ── Verify reset code form ── */}
+      {mode === 'verify-reset-code' && (
+        <form onSubmit={handleVerifyOtp} className="stack">
+          <label className="field">
+            <span>Verification code</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              required
+              placeholder="123456"
+              value={otpCode}
+              onChange={(e) => setOtpCode(e.target.value)}
+              disabled={busy}
+            />
+          </label>
+          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
+            {busy ? 'Verifying...' : <><ArrowRight className="w-4 h-4" /> Verify code</>}
+          </button>
+          <div className="row-between">
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => {
+                setOtpSent(false);
+                setOtpCode('');
+                setMessage(null);
+                setError(null);
+              }}
+            >
+              Use a different email
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => {
+                const trimmed = email.trim();
+                if (trimmed) void sendOtpCode(trimmed);
+              }}
+            >
+              Resend code
+            </button>
+          </div>
+          <p className="muted-sm">
+            Didn't receive a code?{' '}
+            <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
+              Sign in instead
             </button>
           </p>
         </form>
