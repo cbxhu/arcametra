@@ -1,7 +1,7 @@
 import { env } from '../config/env.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { generateStrictJson, llmFriendlyError, dailyCapRemaining } from '../lib/llm.js';
 
-const GEMINI_TIMEOUT_MS = 8_000;
 const MAX_TAG_RESPONSE_CHARS = 500;
 
 /**
@@ -219,71 +219,96 @@ export async function fetchRSSFeed(url: string): Promise<Array<{
 }
 
 /**
- * Tags a news item with markets, lean, and importance using Gemini.
- * Returns null if Gemini is unavailable or fails (caller should use defaults).
+ * Strict JSON schema for a single tagged news item.
+ */
+const TAG_NEWS_ITEM_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  required: ['markets', 'lean', 'importance'],
+  properties: {
+    markets: { type: 'array' },
+    lean: { type: 'string' },
+    importance: { type: 'integer' },
+  },
+};
+
+/**
+ * Tags a batch of news items (up to ~10) with markets, lean, and importance
+ * using a single LLM request. Returns null if the LLM is unavailable or
+ * the daily cap is reached (caller should use keyword fallback).
+ */
+export async function tagNewsBatch(
+  items: Array<{ title: string; summary: string; source: string }>,
+): Promise<Array<{ markets: string[]; lean: 'bullish' | 'bearish' | 'neutral'; importance: number }> | null> {
+  if (!env.nvidiaApiKey) return null;
+
+  const remaining = dailyCapRemaining();
+  if (remaining <= 0) return null;
+
+  // Cap batch size to ~10 items per request to keep prompts small.
+  const batch = items.slice(0, 10);
+
+  try {
+    const result = await generateStrictJson({
+      requireVision: false,
+      timeoutMs: 12_000,
+      strictJson: true,
+      jsonSchema: {
+        type: 'object',
+        required: ['tags'],
+        properties: {
+          tags: { type: 'array' },
+        },
+      },
+      contents: [{
+        parts: [{
+          text: [
+            'Tag each financial news item for a trading dashboard. Respond ONLY with JSON:',
+            `{ "tags": [ { "markets": ["gold"|"crude"|"crypto"], "lean": "bullish"|"bearish"|"neutral", "importance": 1|2|3 }, ... ] }`,
+            '',
+            'Rules:',
+            '- markets: which assets are affected (gold = XAUUSD, crude = oil, crypto = BTC/ETH)',
+            '- lean: expected directional bias (bullish/bearish/neutral)',
+            '- importance: 1=low, 2=medium, 3=high (market-moving)',
+            '- Be conservative: if unsure, use ["neutral"] and importance 1',
+            '- Return one tag object per input item, in the same order',
+            '',
+            ...batch.map((it, i) =>
+              `${i + 1}. Source: ${it.source}\n   Title: ${it.title}\n   Summary: ${it.summary?.slice(0, 300) ?? ''}`,
+            ),
+          ].join('\n'),
+        }],
+      }],
+    });
+
+    const parsed = result.parsed as { tags?: unknown } | null;
+    const tags = Array.isArray(parsed?.tags) ? parsed.tags : [];
+
+    return batch.map((_it, i) => {
+      const tag = tags[i] as Record<string, unknown> | undefined;
+      const markets = Array.isArray(tag?.markets) ? tag.markets : ['neutral'];
+      const leanVal = tag?.lean;
+      const lean = ['bullish', 'bearish', 'neutral'].includes(String(leanVal)) ? (leanVal as 'bullish' | 'bearish' | 'neutral') : 'neutral';
+      const impVal = tag?.importance;
+      const importance = [1, 2, 3].includes(impVal as number) ? (impVal as 1 | 2 | 3) : 1;
+      return { markets, lean, importance };
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tags a single news item with markets, lean, and importance using the LLM.
+ * Returns null if the LLM is unavailable or fails (caller should use defaults).
+ * Kept for backward compatibility; prefer tagNewsBatch in pollNews.
  */
 export async function tagNewsItem(
   title: string,
   summary: string,
   source: string,
 ): Promise<{ markets: string[]; lean: 'bullish' | 'bearish' | 'neutral'; importance: number } | null> {
-  if (!env.geminiApiKey) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
-  try {
-    const model = encodeURIComponent(env.geminiModel);
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`,
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: [
-                'Tag this financial news item for a trading dashboard. Respond ONLY with JSON:',
-                `{ "markets": ["gold"|"crude"|"crypto"], "lean": "bullish"|"bearish"|"neutral", "importance": 1|2|3 }`,
-                '',
-                'Rules:',
-                '- markets: which assets are affected (gold = XAUUSD, crude = oil, crypto = BTC/ETH)',
-                '- lean: expected directional bias (bullish/bearish/neutral)',
-                '- importance: 1=low, 2=medium, 3=high (market-moving)',
-                '- Be conservative: if unsure, use ["neutral"] and importance 1',
-                '',
-                `Source: ${source}`,
-                `Title: ${title}`,
-                `Summary: ${summary}`,
-              ].join('\n'),
-            }],
-          }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 100 },
-        }),
-      },
-    );
-    if (!response.ok) return null;
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim();
-    if (!text) return null;
-
-    // Extract JSON from the response
-    const jsonMatch = text.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
-    const parsed = JSON.parse(jsonMatch[0]);
-
-    const markets = Array.isArray(parsed.markets) ? parsed.markets : ['neutral'];
-    const lean = ['bullish', 'bearish', 'neutral'].includes(parsed.lean) ? parsed.lean : 'neutral';
-    const importance = [1, 2, 3].includes(parsed.importance) ? parsed.importance : 1;
-
-    return { markets, lean, importance };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const result = await tagNewsBatch([{ title, summary, source }]);
+  return result ? result[0] : null;
 }
 
 /**
@@ -408,23 +433,37 @@ export async function pollNews(
           continue;
         }
 
-        // Tag with Gemini (fall back to defaults if unavailable)
-        const tags = await tagNewsItem(item.title, item.summary, source);
-
         newItems.push({
           source,
           title: item.title,
           url: item.url,
           summary: item.summary?.slice(0, 500) ?? null,
-          markets: tags?.markets ?? ['neutral'],
-          lean: tags?.lean ?? 'neutral',
-          importance: tags?.importance ?? 1,
+          markets: ['neutral'],
+          lean: 'neutral',
+          importance: 1,
           published_at: item.published_at,
           event_time: null,
         });
+      }
 
-        // Small delay between Gemini calls to avoid rate limiting
-        await new Promise((r) => setTimeout(r, 500));
+      // Tag in batches (up to 10 per LLM request) to reduce LLM calls.
+      const taggable = newItems.map((item) => ({
+        title: item.title,
+        summary: item.summary ?? '',
+        source,
+      }));
+      const batchTags = await tagNewsBatch(taggable);
+      const useLlmTags = batchTags !== null;
+
+      for (let i = 0; i < newItems.length; i += 1) {
+        const tags = useLlmTags && batchTags ? batchTags[i] : null;
+
+        newItems[i] = {
+          ...newItems[i],
+          markets: tags?.markets ?? ['neutral'],
+          lean: tags?.lean ?? 'neutral',
+          importance: tags?.importance ?? 1,
+        };
       }
 
       // Batch insert new RSS items

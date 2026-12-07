@@ -1,24 +1,13 @@
 import { env } from '../config/env.js';
 import type { EngineCandle } from '../engine/ictSmc.js';
+import { generateStrictJson, llmFriendlyError } from '../lib/llm.js';
 
-const GEMINI_VISION_TIMEOUT_MS = 15_000;
 const MAX_CANDLES_FROM_SCREENSHOT = 200;
-
-interface GeminiPart {
-  text?: string;
-}
-
-interface GeminiContent {
-  parts?: GeminiPart[];
-}
-
-interface GeminiCandidate {
-  content?: GeminiContent;
-}
+const MAX_IMAGE_BYTES = 1_000_000; // ~1 MB server-side rejection threshold
 
 /**
  * Result of analyzing a user-uploaded chart screenshot.
- * The extracted OHLC data is approximate — Gemini vision reads price labels
+ * The extracted OHLC data is approximate — NVIDIA NIM vision reads price labels
  * and trends from the image, then we synthesize a candle series that matches
  * the visible range. It is good enough for ICT/SMC overlay demonstration,
  * but should not be treated as precise exchange data.
@@ -33,7 +22,7 @@ export interface ScreenshotAnalysisResult {
     currentPrice: number | null;
     trend: 'bullish' | 'bearish' | 'range';
   };
-  rawGeminiResponse: string;
+  rawLlmResponse: string;
 }
 
 export function parsePriceJson(text: string): Record<string, unknown> | null {
@@ -118,17 +107,33 @@ export function generateSyntheticCandles(
 }
 
 /**
- * Send a chart screenshot to Gemini vision, extract approximate price levels,
+ * Strict JSON schema for the screenshot vision response.
+ */
+const SCREENSHOT_VISION_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  required: ['symbol', 'timeframe', 'recentHigh', 'recentLow', 'currentPrice', 'trend'],
+  properties: {
+    symbol: { type: 'string' },
+    timeframe: { type: 'string' },
+    recentHigh: { type: ['number', 'null'] },
+    recentLow: { type: ['number', 'null'] },
+    currentPrice: { type: ['number', 'null'] },
+    trend: { type: 'string' },
+  },
+};
+
+/**
+ * Send a chart screenshot to NVIDIA NIM vision, extract approximate price levels,
  * and synthesize a candle series that matches the visible chart range.
  */
 export async function analyzeScreenshot(
   imageBase64: string,
   mimeType: string,
 ): Promise<ScreenshotAnalysisResult> {
-  // If Gemini Vision is not configured, return a neutral fallback instead of
+  // If NVIDIA NIM is not configured, return a neutral fallback instead of
   // throwing. The frontend still works — it shows the uploaded image, reports
   // that extraction is unavailable, and renders a neutral chart.
-  if (!env.geminiApiKey) {
+  if (!env.nvidiaApiKey) {
     const neutralCandles = generateSyntheticCandles(
       { high: null, low: null, current: null },
       MAX_CANDLES_FROM_SCREENSHOT,
@@ -143,26 +148,25 @@ export async function analyzeScreenshot(
         currentPrice: null,
         trend: 'range',
       },
-      rawGeminiResponse: 'Gemini Vision not configured on server',
+      rawLlmResponse: 'NVIDIA NIM not configured on server',
     };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_VISION_TIMEOUT_MS);
+  // Reject oversized images server-side (saves bandwidth and tokens).
+  const imageByteSize = Math.ceil((imageBase64.length * 3) / 4);
+  if (imageByteSize > MAX_IMAGE_BYTES) {
+    throw new Error('Image too large for analysis. Please upload a smaller screenshot (under 1 MB).');
+  }
 
-  try {
-    const model = encodeURIComponent(env.geminiModel);
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`,
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              {
-                text: `Analyze this financial chart screenshot. Extract:
+  const result = await generateStrictJson({
+    requireVision: true,
+    timeoutMs: 15_000,
+    strictJson: true,
+    jsonSchema: SCREENSHOT_VISION_SCHEMA,
+    contents: [{
+      parts: [
+        {
+          text: `Analyze this financial chart screenshot. Extract:
 1. The symbol/market being traded (one of: XAUUSD, BTCUSDT, ETHUSDT, or unknown)
 2. The approximate timeframe (one of: 15m, 1h, 4h, 1d, or unknown)
 3. The highest price visible on the chart (recentHigh)
@@ -174,93 +178,64 @@ Respond with ONLY a raw JSON object, no markdown formatting:
 {"symbol": "XAUUSD", "timeframe": "15m", "recentHigh": 2650.50, "recentLow": 2600.25, "currentPrice": 2640.00, "trend": "bullish"}
 
 If a value cannot be determined, use null.`,
-              },
-              {
-                inlineData: {
-                  mimeType,
-                  data: imageBase64,
-                },
-              },
-            ],
-          }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 400 },
-        }),
-      },
-    );
+        },
+        {
+          inlineData: {
+            mimeType,
+            data: imageBase64,
+          },
+        },
+      ],
+    }],
+  });
 
-    if (!response.ok) {
-      let detail = '';
-      try {
-        const body = await response.text();
-        detail = body.slice(0, 500);
-      } catch {
-        // ignore
-      }
-      throw new Error(
-        `Gemini vision API error (${response.status}): ${detail || response.statusText}`,
-      );
-    }
+  const rawLlmResponse = result.text;
 
-    const payload = await response.json() as {
-      candidates?: Array<GeminiCandidate>;
-    };
+  // Parse structured JSON from the LLM response
+  const parsed = result.parsed as Record<string, unknown> | null;
 
-    const text =
-      payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim() ?? '';
-    const rawGeminiResponse = text;
-
-    // Try to parse structured JSON from Gemini
-    const parsed = parsePriceJson(rawGeminiResponse);
-
-    let symbol = 'XAUUSD';
-    if (parsed?.symbol && ['XAUUSD', 'BTCUSDT', 'ETHUSDT'].includes(String(parsed.symbol).toUpperCase())) {
-      symbol = String(parsed.symbol).toUpperCase();
-    }
-
-    let timeframe = '15m';
-    if (parsed?.timeframe && ['15m', '1h', '4h', '1d'].includes(String(parsed.timeframe).toLowerCase())) {
-      timeframe = String(parsed.timeframe).toLowerCase();
-    }
-
-    const textPrices = extractPricesFromText(rawGeminiResponse);
-    const recentHigh =
-      parsed?.recentHigh != null ? Number(parsed.recentHigh) : textPrices.high;
-    const recentLow =
-      parsed?.recentLow != null ? Number(parsed.recentLow) : textPrices.low;
-    const currentPrice =
-      parsed?.currentPrice != null ? Number(parsed.currentPrice) : textPrices.current;
-
-    const candles = generateSyntheticCandles(
-      {
-        high: Number.isFinite(recentHigh) ? recentHigh : null,
-        low: Number.isFinite(recentLow) ? recentLow : null,
-        current: Number.isFinite(currentPrice) ? currentPrice : null,
-      },
-      MAX_CANDLES_FROM_SCREENSHOT,
-    );
-
-    let trend: 'bullish' | 'bearish' | 'range' = 'range';
-    if (parsed?.trend && ['bullish', 'bearish', 'range'].includes(String(parsed.trend).toLowerCase())) {
-      trend = String(parsed.trend).toLowerCase() as 'bullish' | 'bearish' | 'range';
-    }
-
-    return {
-      candles,
-      symbol,
-      timeframe,
-      extractedLevels: {
-        recentHigh: Number.isFinite(recentHigh) ? recentHigh : null,
-        recentLow: Number.isFinite(recentLow) ? recentLow : null,
-        currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
-        trend,
-      },
-      rawGeminiResponse,
-    };
-  } catch (err) {
-    throw new Error(
-      `Screenshot analysis failed: ${err instanceof Error ? err.message : 'unknown error'}`,
-    );
-  } finally {
-    clearTimeout(timer);
+  let symbol = 'XAUUSD';
+  if (parsed?.symbol && ['XAUUSD', 'BTCUSDT', 'ETHUSDT'].includes(String(parsed.symbol).toUpperCase())) {
+    symbol = String(parsed.symbol).toUpperCase();
   }
+
+  let timeframe = '15m';
+  if (parsed?.timeframe && ['15m', '1h', '4h', '1d'].includes(String(parsed.timeframe).toLowerCase())) {
+    timeframe = String(parsed.timeframe).toLowerCase();
+  }
+
+  const textPrices = extractPricesFromText(rawLlmResponse);
+  const recentHigh =
+    parsed?.recentHigh != null ? Number(parsed.recentHigh) : textPrices.high;
+  const recentLow =
+    parsed?.recentLow != null ? Number(parsed.recentLow) : textPrices.low;
+  const currentPrice =
+    parsed?.currentPrice != null ? Number(parsed.currentPrice) : textPrices.current;
+
+  const candles = generateSyntheticCandles(
+    {
+      high: Number.isFinite(recentHigh) ? recentHigh : null,
+      low: Number.isFinite(recentLow) ? recentLow : null,
+      current: Number.isFinite(currentPrice) ? currentPrice : null,
+    },
+    MAX_CANDLES_FROM_SCREENSHOT,
+  );
+
+  let trend: 'bullish' | 'bearish' | 'range' = 'range';
+  if (parsed?.trend && ['bullish', 'bearish', 'range'].includes(String(parsed.trend).toLowerCase())) {
+    trend = String(parsed.trend).toLowerCase() as 'bullish' | 'bearish' | 'range';
+  }
+
+  return {
+    candles,
+    symbol,
+    timeframe,
+    extractedLevels: {
+      recentHigh: Number.isFinite(recentHigh) ? recentHigh : null,
+      recentLow: Number.isFinite(recentLow) ? recentLow : null,
+      currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
+      trend,
+    },
+    rawLlmResponse,
+  };
 }

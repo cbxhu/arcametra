@@ -1,14 +1,14 @@
 import { env } from '../config/env.js';
 import type { EngineOutput } from '../engine/ictSmc.js';
+import { generateContent } from '../lib/llm.js';
 
-const GEMINI_TIMEOUT_MS = 8_000;
 const MAX_EXPLANATION_CHARS = 900;
 
-// In-memory cache: one Gemini explanation per unique analysis result.
+// In-memory cache: one LLM explanation per unique analysis result.
 // Key = symbol:timeframe:hash(compactContext). Subsequent requests for the
-// same analysis return the cached text, so Gemini is called at most once
+// same analysis return the cached text, so the LLM is called at most once
 // per distinct result (unlimited free WebLLM chats remain client-side).
-const geminiExplanationCache = new Map<string, string>();
+const llmExplanationCache = new Map<string, string>();
 
 function stableHash(input: string): string {
   let hash = 0;
@@ -38,56 +38,40 @@ function compactContext(result: EngineOutput): Record<string, unknown> {
   };
 }
 
-export async function generateGeminiExplanation(
+export async function generateLlmExplanation(
   result: EngineOutput,
   symbol: string,
   timeframe: string,
 ): Promise<string | null> {
-  if (!env.geminiApiKey) return null;
+  if (!env.nvidiaApiKey) return null;
 
   // Return cached explanation if we already generated one for this exact result.
   const cacheKey = `${symbol}:${timeframe}:${stableHash(JSON.stringify(compactContext(result)))}`;
-  const cached = geminiExplanationCache.get(cacheKey);
+  const cached = llmExplanationCache.get(cacheKey);
   if (cached) return cached;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
   try {
-    const model = encodeURIComponent(env.geminiModel);
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`,
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: [
-                'Explain this deterministic ICT/SMC chart result in plain language.',
-                'Use at most 100 words. Mention when there is no qualified setup.',
-                'Do not give financial advice, predictions, or instructions to buy or sell.',
-                `Market: ${symbol}. Timeframe: ${timeframe}.`,
-                JSON.stringify(compactContext(result)),
-              ].join('\n'),
-            }],
-          }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 180 },
-        }),
-      },
-    );
-    if (!response.ok) return null;
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim();
-    if (!text) return null;
-    const explanation = text.slice(0, MAX_EXPLANATION_CHARS);
-    geminiExplanationCache.set(cacheKey, explanation);
+    const llmResult = await generateContent({
+      requireVision: false,
+      timeoutMs: 8_000,
+      contents: [{
+        parts: [{
+          text: [
+            'Explain this deterministic ICT/SMC chart result in plain language.',
+            'Use at most 100 words. Mention when there is no qualified setup.',
+            'Do not give financial advice, predictions, or instructions to buy or sell.',
+            `Market: ${symbol}. Timeframe: ${timeframe}.`,
+            JSON.stringify(compactContext(result)),
+          ].join('\n'),
+        }],
+      }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 180 },
+    });
+
+    const explanation = llmResult.text.slice(0, MAX_EXPLANATION_CHARS);
+    llmExplanationCache.set(cacheKey, explanation);
     return explanation;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
   }
 }
