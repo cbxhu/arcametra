@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { env } from '../config/env.js';
+import { env, normalizeSecret } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 
 export interface AuthenticatedUser {
@@ -82,15 +82,25 @@ function safeEqual(a: string, b: string): boolean {
  */
 export function createRequireCronSecret(expectedSecret?: string) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    const secret = expectedSecret ?? env.cronSecret;
+    const secret = normalizeSecret(expectedSecret ?? env.cronSecret, 'CRON_SECRET');
     if (!secret) {
       res.status(503).json({ error: 'cron_not_configured', message: 'CRON_SECRET is not set' });
       return;
     }
 
-    const provided = req.header('x-cron-secret')?.trim() ?? '';
+    const provided = normalizeSecret(req.header('x-cron-secret'));
     if (!provided || !safeEqual(provided, secret)) {
-      res.status(401).json({ error: 'unauthorized', message: 'Invalid cron secret' });
+      const hint = !provided
+        ? 'Missing x-cron-secret header.'
+        : provided.length !== secret.length
+          ? 'Header length differs from server CRON_SECRET. Check Render CRON_SECRET and ensure Render redeployed after saving.'
+          : 'Header value differs from server CRON_SECRET. Check Render CRON_SECRET and ensure Render redeployed after saving.';
+
+      res.status(401).json({
+        error: 'unauthorized',
+        message: 'Invalid cron secret',
+        hint,
+      });
       return;
     }
 

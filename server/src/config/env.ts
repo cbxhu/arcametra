@@ -23,15 +23,44 @@ function parseOrigins(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Normalizes copied secret values by removing zero-width characters, outer whitespace,
+ * matching surrounding quotes, and an accidental `KEY=` prefix.
+ */
+export function normalizeSecret(raw: string | undefined, envKey?: string): string {
+  if (!raw) return '';
+  let value = raw.replace(/[\u200B-\u200D\uFEFF\r\n]/g, '').trim();
+
+  const stripQuotes = (input: string): string => {
+    if (
+      input.length >= 2 &&
+      ((input.startsWith('"') && input.endsWith('"')) ||
+        (input.startsWith("'") && input.endsWith("'")))
+    ) {
+      return input.slice(1, -1).trim();
+    }
+    return input;
+  };
+
+  value = stripQuotes(value);
+  if (envKey && value.startsWith(`${envKey}=`)) {
+    value = stripQuotes(value.slice(envKey.length + 1).trim());
+  }
+  return value;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: parsePort(process.env.PORT, 3000),
   allowedOrigins: parseOrigins(process.env.ALLOWED_ORIGIN),
 
   supabaseUrl: process.env.SUPABASE_URL?.trim() ?? '',
-  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? '',
+  supabaseServiceRoleKey: normalizeSecret(
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    'SUPABASE_SERVICE_ROLE_KEY',
+  ),
 
-  cronSecret: process.env.CRON_SECRET?.trim() ?? '',
+  cronSecret: normalizeSecret(process.env.CRON_SECRET, 'CRON_SECRET'),
   twelveDataApiKey: process.env.TWELVEDATA_API_KEY?.trim() ?? '',
 
   etherscanApiKey: process.env.ETHERSCAN_API_KEY?.trim() ?? '',

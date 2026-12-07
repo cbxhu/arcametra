@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
 import { createApp, type AppOptions } from './app.js';
+import { normalizeSecret } from './config/env.js';
 import { clearCandlesCache } from './routes/candles.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
 
@@ -381,6 +382,43 @@ test('GET /api/cron/payments requires x-cron-secret and returns watcher summary'
     assert.equal(ok.body.ok, true);
     assert.equal(ok.body.matchedPaid, 1);
     assert.equal(ok.body.expiredCount, 1);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRET= prefix', async () => {
+  assert.equal(
+    normalizeSecret(' "CRON_SECRET=5c90f60fd9a7a859\u200B" ', 'CRON_SECRET'),
+    '5c90f60fd9a7a859',
+  );
+
+  const server = await startTestServer({
+    cronSecret: '"CRON_SECRET=5c90f60fd9a7a85901786e3ec4bf6a4fb65436ffe6a3aea8"',
+    cronDeps: {
+      runPayments: async () => ({
+        checkedNetworks: [],
+        checkedTransfers: 0,
+        matchedPaid: 0,
+        markedReview: 0,
+        unmatchedPayments: 0,
+        expiredCount: 0,
+        errors: [],
+      }),
+    },
+  });
+
+  try {
+    const mismatch = await requestJson(server, '/api/cron/payments', {
+      headers: { 'x-cron-secret': 'short' },
+    });
+    assert.equal(mismatch.status, 401);
+    assert.match(String(mismatch.body.hint), /length differs/i);
+
+    const matched = await requestJson(server, '/api/cron/payments', {
+      headers: { 'x-cron-secret': '5c90f60fd9a7a85901786e3ec4bf6a4fb65436ffe6a3aea8' },
+    });
+    assert.equal(matched.status, 200);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

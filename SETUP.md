@@ -51,7 +51,7 @@ Follow these steps in order from any web browser. Every service below uses a **f
    - `SUPABASE_URL` = your Supabase Project URL
    - `SUPABASE_SERVICE_ROLE_KEY` = your Supabase `service_role` key
    - `ALLOWED_ORIGIN` = your Vercel frontend URL (you can add it right after step 4, e.g., `https://arcametra.vercel.app`)
-   - `CRON_SECRET` = any long random string (generate one with at least 32 characters)
+   - `CRON_SECRET` = any long random string (generate one with at least 32 characters; paste only the raw value with no quotes or `CRON_SECRET=` prefix, and click **Save, rebuild, and deploy** after editing Render env vars)
 4. Deploy and test `https://<your-render-service>.onrender.com/health` in your browser. It should return HTTP `200` with `"supabase":"connected"`.
 
 ---
