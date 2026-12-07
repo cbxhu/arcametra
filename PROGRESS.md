@@ -65,8 +65,9 @@
 - **TradingView-style dark theme:** pure black canvas background (`#000000`), deep charcoal plot area (`#0a0a0a`), light white subtle grid lines (`rgba(255,255,255,0.06)`), light white price labels (`rgba(255,255,255,0.55)`), brighter bull/bear candle colors (`#22c55e` / `#ef4444`), thicker candlesticks (up to 14px wide body), bolder level/liquidity/structure/setup lines, cleaner pill backgrounds on black.
 - **Fullscreen fix:** chart now uses 85vh / min-height 500px in fullscreen mode and fills the screen properly.
 - Added unit tests in `web/tests/chartRenderer.test.ts` (`npm test` in `web/`).
-- **Verification:** `web` typecheck, build, and 22/22 tests pass; `server` typecheck and 76/76 tests pass.
-- **Owner done check:** Open the deployed web app, sign in, confirm the chart draws candles with ICT/SMC overlays on a black TradingView-style background on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
+- **WebLLM Cache error fix:** `LocalExplanation` now shows the server-side Gemini explanation immediately when available (from `runAnalysis` result), adds a **Retry** button on WebLLM/Cache download failure (`Cache.add() network error`), and degrades gracefully when WebGPU is unavailable.
+- **Verification:** `web` typecheck, build, and 25/25 tests pass; `server` typecheck, build, and 76/76 tests pass.
+- **Owner done check:** Open the deployed web app, sign in, run "Save & Run Analysis" (which returns a server explanation), then click **Explanation** — if WebLLM model download fails due to Cache/network, the server explanation still displays and a **Retry** button is available. Confirm the chart draws candles with ICT/SMC overlays on a black TradingView-style background on mobile/desktop, and click **Download analysis** to confirm the exported PNG includes the **Arcametra** watermark and **Not financial advice** footer.
 
 ### Hotfix: Server-side profile trigger, backfill & strict RLS (`002_profile_trigger.sql`)
 - **What was done:**
