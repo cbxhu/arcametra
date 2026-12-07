@@ -40,10 +40,12 @@
 - Added `/tick` protected by `x-cron-secret`; `/api/cron/tick` remains available for grouped cron jobs.
 - Added stored candle fallback with `delayed` flags after provider failures, plus the `candles.delayed` migration column.
 - Added an authenticated first-request bootstrap: if the selected market/timeframe has no stored rows yet, `/api/candles` fetches and stores that series once so the chart can start before the first scheduled `/tick`. XAUUSD still requires `TWELVEDATA_API_KEY`; crypto candles require no wallet or paid API key.
+- **`GET /api/candles` now returns raw OHLCV candles only** — no `engineOutput`. Chart viewing is free and uncapped; ICT/SMC analysis is deliberately **not** included here to prevent free bypass of quota.
 - Added `GET /api/candles` validation, last 300 candle default, five minute in-memory caching, cache headers, and latest signal output.
 - Added unit coverage for provider parsing, aggregation, partial buckets, and weekend market handling.
-- **Verification:** server typecheck, build, and all 48 tests pass; web typecheck and build pass.
+- **Verification:** server typecheck, build, and all 49 tests pass; web typecheck and build pass.
 - **Owner done check:** deploy the latest commit, sign in, select BTCUSDT or ETHUSDT, and confirm the first chart request populates candles. Configure `TWELVEDATA_API_KEY` for XAUUSD, then run `/tick` from cron-job.org to maintain all markets.
+- **Analysis gating:** Users must click **"Save & Run Analysis"** (`POST /api/analyze`) to generate ICT/SMC overlays. This enforces the monthly quota (Free: 5, Pro: 15, Max: unlimited) and saves the analysis record to `analyses`. The chart shows raw candles until analysis is run.
 
 ### Step 4: ICT/SMC engine with unit tests (Done)
 - **What was done:**
