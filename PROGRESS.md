@@ -35,6 +35,7 @@
   - **Expired verification code fix** (hotfix): `handleVerifyOtp` previously had **no redirect or success feedback** after a successful code verification — users sat on the login page while the code expired, then the next attempt failed with "token expired." Fixed by navigating to `/analysis` on successful `verifyOtp`, successful `signInWithPassword`, and successful auto-confirmed `signUp`. OTP remains secondary to email+password auth (resend code available if a code expires).
   - Updated `SETUP.md` with email template guidance for Confirm signup, Magic Link, and Reset password.
   - Owner verified live email OTP and Google sign-in, `GET /api/me` returns correct plan/quota, `POST /api/analyze` refuses at monthly limit with upgrade message.
+- **UI hotfix (0f06c85):** Made the forgot/reset password flow prominent on the login page — explicit "Reset password" button below the sign-in form (was a small "Forgot password?" link), page headings for forgot-password/reset-password modes, mode-specific subtitles, and "Back to sign in" link on the forgot-password page. Push deployed to origin/main.
 - **Done check:** ✅ A user can sign up with email + password (no verification code needed for login), sign in with email + password, reset a forgotten password via email, or use OTP/Google as alternatives. GET /api/me returns the correct plan and quota.
 
 ---
