@@ -1,9 +1,29 @@
-import { Link } from 'react-router-dom';
-import { ShieldCheck, Terminal } from 'lucide-react';
+import { Navigate } from 'react-router-dom';
+import { ShieldCheck, Terminal, Loader2 } from 'lucide-react';
+import { useAuthContext } from '../App';
 import { AuthCard } from '../components/AuthCard';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../components/ui/card';
 
 export function LoginPage() {
+  const { session, me, authReady } = useAuthContext();
+
+  // Still loading the cached session from Supabase — show a spinner, not the login form.
+  if (!authReady) {
+    return (
+      <section className="page-container flex flex-col items-center justify-center min-h-screen pt-16 pb-24 relative">
+        <div className="flex flex-col items-center justify-center gap-3">
+          <Loader2 className="w-8 h-8 text-accent animate-spin" />
+          <p className="text-muted text-sm">Restoring your session…</p>
+        </div>
+      </section>
+    );
+  }
+
+  // Already logged in — skip the login page and go straight to the analysis dashboard.
+  if (session && me) {
+    return <Navigate to="/analysis" replace />;
+  }
+
   return (
     <section className="page-container flex flex-col items-center justify-center min-h-screen pt-16 pb-24 relative">
       {/* Decorative alive background blobs */}
