@@ -307,7 +307,15 @@ export function AuthCard() {
       </div>
 
       <h1>
-        {isSignUp ? 'Create your Arcametra account' : isSignIn ? 'Sign in to Arcametra' : ''}
+        {isSignUp
+          ? 'Create your Arcametra account'
+          : isSignIn
+            ? 'Sign in to Arcametra'
+            : mode === 'forgot-password'
+              ? 'Reset your password'
+              : mode === 'reset-password'
+                ? 'Set a new password'
+                : 'Verify your code'}
       </h1>
 
       <p className="subtitle">
@@ -315,7 +323,11 @@ export function AuthCard() {
           ? 'Sign up with email and password, or use Google. New accounts start on the Free plan with 5 analyses per month.'
           : isSignIn
             ? 'Sign in with your email and password, or use Google.'
-            : ''}
+            : mode === 'forgot-password'
+              ? "Enter your email and we'll send a password reset link to your inbox."
+              : mode === 'reset-password'
+                ? 'Enter your new password below to complete the reset.'
+                : 'Enter the 6-digit code sent to your email to sign in.'}
       </p>
 
       {/* Google OAuth */}
@@ -405,7 +417,19 @@ export function AuthCard() {
             </button>
           </form>
 
-          <div className="row-between" style={{ marginTop: '0.75rem' }}>
+          <p className="muted-sm" style={{ marginTop: '0.75rem', textAlign: 'center' }}>
+            Don't have an account?{' '}
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => switchMode('signup')}
+            >
+              Create account
+            </button>
+          </p>
+          <p className="muted-sm" style={{ textAlign: 'center' }}>
+            Forgot your password?{' '}
             <button
               type="button"
               className="link-btn"
@@ -415,17 +439,9 @@ export function AuthCard() {
                 clearMessages();
               }}
             >
-              Forgot password?
+              Reset password
             </button>
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => switchMode('signup')}
-            >
-              Create account
-            </button>
-          </div>
+          </p>
 
           <div className="divider" style={{ marginTop: '1rem' }}>
             <span>or use an email code</span>
