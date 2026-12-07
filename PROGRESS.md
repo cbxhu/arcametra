@@ -114,5 +114,27 @@
 - **Tests**: 4 new route tests in `server/src/app.test.ts` (401 missing token, 403 non-super admin, 200 user list, 200 ban user, 200 audit log).
 - **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
 
+### Caching improvements across server + frontend (Done)
+- **New shared TTL cache utilities**: `server/src/lib/cache.ts` and `web/src/lib/cache.ts` (generic Map-based TTL cache with `get`/`set`/`delete`/`clear`).
+- **Server-side caching:**
+  - `GET /api/me` — per-user cache, 60s TTL, `Cache-Control: private, max-age=60, stale-while-revalidate=30`
+  - `GET /health` — 30s TTL cache, avoids Supabase probe hits from uptime monitors
+  - `GET /api/admin/users` — per-query cache, 60s TTL, invalidated on plan/ban changes
+  - `GET /api/invoices` / `GET /api/invoices/:id` — 30s TTL + `Cache-Control` headers
+  - `GET /api/admin/audit-log` — 60s TTL + `Cache-Control` headers
+  - `GET /api/candles` — already had 5-min in-memory cache + `Cache-Control: public, max-age=300`
+- **Frontend client-side caching:**
+  - `fetchCandles` — 5 min TTL, keyed by symbol+timeframe
+  - `fetchMe` — 1 min TTL, keyed by access token
+  - `fetchAdminUsers` — 1 min TTL, keyed by query params
+  - `clearClientApiCaches()` on sign-out; `clearClientCandlesCache()` after analysis
+- **Supabase egress impact:** Repeated reads of profiles, analysis_usage, candles, and admin lists now hit in-memory or client cache instead of Supabase. With 5-min server cache + HTTP cache headers on `/api/candles`, 10k users viewing the same chart within 5 minutes generate one Supabase candle query instead of 10k.
+- **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
+
 ### Next: Step 8: Telegram bot for Max plan
 - Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.
+
+### Next: Step 9: News panel (economic calendar + RSS feed + LLM tagging)
+- Server polling (every 15–30 min) for free economic calendar events (CPI, NFP, FOMC, Fed speakers, EIA inventories) and RSS/free-tier headlines (gold, crypto, crude oil).
+- LLM tagging via Gemini (`markets`, `lean` bullish/bearish/neutral, `importance` 1–3), cached in Supabase.
+- `GET /api/news` endpoint + frontend News panel with high-impact event warnings on signals.
