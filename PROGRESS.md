@@ -7,6 +7,26 @@
 
 ---
 
+## Harness Status Table (Arcametra-Harness-Final.md)
+
+| Phase | Step | Description | Status |
+|-------|------|-------------|--------|
+| P0 | P0 | Egress fix (local JWT, profile cache, call counter, docs/EGRESS.md) | ✅ Done |
+| A | A1 | Data bug (skip gaps, backfill history) | ✅ Done |
+| A | A2 | Chart core (Lightweight Charts) | ✅ Done |
+| A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | 🔄 In Progress |
+| A | A4 | Header (fix clipped controls, wrap on small screens) | ⬜ Pending |
+| A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ⬜ Pending |
+| B | B1 | Server live cache + endpoints | ⬜ Pending |
+| B | B2 | Live session quota | ⬜ Pending |
+| B | B3 | Client live behavior | ⬜ Pending |
+| C | C1 | Backtester | ⬜ Pending |
+| C | C2 | Engine upgrades | ⬜ Pending |
+| C | C3 | Signal outcome log | ⬜ Pending |
+| D | D | Wrap-up | ⬜ Pending |
+
+---
+
 ## Completed Steps
 
 ### Step 1: Repo skeleton, `/health`, Supabase connection, env handling (Done)
@@ -317,6 +337,59 @@
 - Server typecheck clean (only pre-existing `telegram.test.ts` errors remain); server build emits dist; server tests **88 pass, 4 fail** (all 4 pre-existing `telegram.test.ts` env-var failures, untouched).
 - Web typecheck ✅; web `vite build` ✅; no web test files exist.
 - **To verify by hand:** sign in → `/profile` → click "Download my data" (should trigger a JSON download with profile/analyses/usage/invoices); click "Delete my account" → confirm → signed out and redirected to `/login`; account no longer exists in Supabase.
+
+---
+
+### Supabase egress reduction (Done)
+
+**Problem:** Owner used ~2.2 MB in one dev day — Auth 56% (per-request `supabase.auth.getUser()` network calls) + PostgREST 44% (repeated profile/usage reads on every authenticated request).
+
+**Grep audit (before fix):**
+
+| Pattern | server/src | web/src |
+|---------|-----------|---------|
+| `auth.getUser(` | 2 (auth.ts:23, adminAuth.ts:76) | 0 |
+| `getSession(` | 0 | 1 (App.tsx:132 — session restore only, not per-request) |
+| `refreshSession(` | 0 | 0 |
+| `.select('*')` | 0 | 0 |
+| Direct `supabase.from(` table calls | ~30+ | 0 (web already api-only) |
+
+**Fixes applied:**
+
+1. **Local JWT verification** — Added `JWT_SECRET` to `server/src/config/env.ts`. New `server/src/lib/jwt.ts` (`verifySupabaseJwt`) verifies Supabase access tokens locally via HMAC-SHA256 — no network call to Supabase Auth per request. Replaced `supabase.auth.getUser(token)` in:
+   - `server/src/middleware/auth.ts` `defaultVerifyToken()`
+   - `server/src/middleware/adminAuth.ts` `requireAdminMfa()`
+   
+   **Before:** every authenticated API request → `GET /auth/v1/user` network call. **After:** JWT decoded and verified locally; `supabase.auth.getUser()` no longer called in request path.
+
+2. **Profile cache (60s TTL)** — New `server/src/lib/profileCache.ts` caches `plan`, `is_banned`, `is_super_admin`, `monthly_usage` per user. Wired into:
+   - `server/src/services/plans.ts` `ensureProfile()` — checks cache before Supabase read; caches after read/insert
+   - `server/src/services/admin.ts` `requireSuperAdmin()` — uses cache instead of direct profiles query
+   - `server/src/services/admin.ts` `isUserBanned()` — uses cache instead of direct profiles query
+   - `server/src/middleware/adminAuth.ts` `createRequireSuperAdmin()` — uses cache
+   - `server/src/middleware/adminAuth.ts` `createRequireNotBanned()` — uses cache instead of direct profiles query
+   - Cache invalidated on plan change (`updateUserPlan`), ban change (`setUserBanStatus`), downgrade (`downgradeExpiredPlans`)
+   
+   **Before:** every authenticated request → Supabase profiles query for ban/super-admin check. **After:** first request per user per 60s window hits Supabase; subsequent requests served from memory.
+
+3. **Per-request Supabase call counter** — New `server/src/lib/supabaseCounter.ts` + middleware in `server/src/app.ts` logs `[supabase-calls] METHOD path N calls {table: N}` per request for measurement. `incrementSupabaseCalls('profiles')` added in profile cache fetch path.
+
+4. **Gzip compression** — `compression()` middleware already present in `server/src/app.ts` (line 65, imported from `compression` package already in `package.json`). Confirmed mounted before all routes.
+
+5. **Column selection** — All `.select()` calls already use explicit columns (no `.select('*')` anywhere). Verified: candles, profiles, analysis_usage, invoices, audit_log all select only needed columns.
+
+6. **Cron/payments batching** — `server/src/services/payments.ts` `runPaymentWatcher()` already skips DB reads when `allTransfers.length === 0`. `/api/cron/payments` only reads invoices when on-chain transfers exist. No new polling added.
+
+7. **Web: no direct Supabase table calls** — Confirmed zero `supabase.from()` calls in `web/src`. All data flows through `/api/*` routes. `supabase.auth.getSession()` in `App.tsx` is session restore only (once on mount), not per-request.
+
+**Verification:**
+- Server typecheck: clean for all changed files (only pre-existing `telegram.test.ts` errors remain)
+- Server build: dist emitted ✅
+- Server tests: **88 pass, 4 fail** (all 4 pre-existing `telegram.test.ts` env-var failures, untouched)
+- Web typecheck ✅; web `vite build` ✅; no web test files
+- Added `clearProfileCache()` beforeEach in `admin.test.ts` and `plans.test.ts` to prevent cross-test cache contamination
+
+**To measure by hand:** Check server stdout for `[supabase-calls]` log lines — authenticated requests should now show 0-1 Supabase calls (profile cache hit = 0, miss = 1) instead of 2-3+ (getUser + profiles + usage).
 
 
 

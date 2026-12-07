@@ -1,0 +1,174 @@
+# Arcametra Supabase Egress Audit
+
+**Owner:** Chaitanya (phone only, $0 budget, free tiers only)
+**Supabase free tier:** 500 MB DB, 5 GB egress/month (~166 MB/day)
+**Target:** <= 1 MB per active user per day
+**Status:** Phase 0 complete — all fixes committed
+
+---
+
+## 1. Audit Method
+
+Grep across `server/src` and `web/src` for:
+- `auth.getUser(`, `getSession(`, `refreshSession(`
+- `.from(`, `.rpc(`, `storage`, `realtime`, `supabase-js`
+- `.select('*')` (forbidden — all selects must use explicit columns)
+- Supabase calls inside polling / `useEffect` loops
+
+Every call site below lists: file, line, trigger, columns/rows returned, est. bytes/call, calls-per-user-per-day.
+
+---
+
+## 2. Server-Side Supabase Call Sites (non-test files)
+
+| # | File | Line(s) | Call | Trigger | Rows/Bytes | Calls/User/Day | Notes |
+|---|------|---------|------|---------|------------|----------------|-------|
+| S1 | `lib/supabase.ts` | 95-97 | `from('profiles').select('id', {head:true}).limit(1)` | `/health` (uptime monitor) | 1 row / ~60 B | 0 (no user session) | Negligible; connection check only |
+| S2 | `middleware/auth.ts` | — | `verifySupabaseJwt()` (local HMAC) | Every authenticated request | 0 B (local) | 0 | ✅ No network call — JWT verified locally |
+| S3 | `middleware/adminAuth.ts` | 76-79 | `from('profiles').select(...).eq('id', user.id).maybeSingle()` | `createRequireSuperAdmin` cache miss | 1 row / ~200 B | ~0.1 (super admin only) | 60s TTL cache; cache hit = 0 calls |
+| S4 | `middleware/adminAuth.ts` | 178-181 | `from('profiles').select(...).eq('id', user.id).maybeSingle()` | `createRequireNotBanned` cache miss | 1 row / ~200 B | 1 (on cache miss, then 60s TTL) | Banned check within TTL |
+| S5 | `services/plans.ts` | 112-115 | `from('profiles').select('is_super_admin').limit(1)` | `hasSuperAdminColumn()` (module-cached once) | 1 row / ~40 B | 0 (once per process) | Cached in `profilesHasSuperAdminColumn` |
+| S6 | `services/plans.ts` | 164-168 | `from('profiles').select(<all needed>).eq('id', user.id).maybeSingle()` | `ensureProfile()` cache miss | 1 row / ~300 B | 1 (on cache miss, then 60s TTL) | Retries 3x on trigger propagation delay |
+| S7 | `services/plans.ts` | 252-257 | `from('analysis_usage').select('count').eq('user_id').eq('month').maybeSingle()` | `getMonthlyUsage()` | 1 row / ~60 B | 1 (per `/api/analyze`) | Quota read before consume |
+| S8 | `services/plans.ts` | 282-287, 321-327 | `from('analysis_usage').select('id, count')...` (read) + `insert`/`update` | `consumeAnalysisQuota()` | 1-2 rows / ~120 B | 1 (per `/api/analyze`) | Optimistic CAS retry up to 4x |
+| S9 | `services/plans.ts` | 350-355 | `from('profiles').update(...).select('id')` | `downgradeExpiredPlans()` | N rows / ~100 B each | 0 (daily cron only) | Cron `/api/cron/downgrade`; clears cache per row |
+| S10 | `services/plans.ts` | 380-384, 394, 401 | `from('profiles').select('id, email')` + `delete()` + `auth.admin.deleteUser()` | `deleteProfile()` | 1 row + auth delete | 0 (user-initiated, rare) | Service-role only; browser clients cannot call |
+| S11 | `services/plans.ts` | 426-435 | 4 parallel `from(...).select(<explicit cols>).eq('user_id', ...)` | `exportUserData()` | ~10-50 rows / ~2 KB | 0 (user-initiated export) | Excludes `result_json` to keep egress small |
+| S12 | `services/admin.ts` | 62-66 | `from('profiles').select('id, email, is_super_admin').eq('id').maybeSingle()` | `requireSuperAdmin()` cache miss | 1 row / ~150 B | ~0.1 (admin only) | 60s TTL cache |
+| S13 | `services/admin.ts` | 107-126 | `from('profiles').select(<10 cols>, {count:'exact'}).order().range(25)` | `listAdminUsers()` | ~25 rows / ~5 KB | ~0.1 (admin only) | Paginated, pageSize <= 25 |
+| S14 | `services/admin.ts` | 136-147 | `from('analysis_usage').select('user_id, count').eq('month').in(user_ids)` | `listAdminUsers()` (usage join) | ~25 rows / ~600 B | ~0.1 (admin only) | Batched `IN` query for all page users |
+| S15 | `services/admin.ts` | 202-206 | `from('profiles').select(<10 cols>).eq('id', target).maybeSingle()` | `getAdminUser()` | 1 row / ~300 B | ~0.1 (admin only) | Single user detail |
+| S16 | `services/admin.ts` | 215-220 | `from('analysis_usage').select('count').eq('user_id').eq('month').maybeSingle()` | `getAdminUser()` (usage) | 1 row / ~60 B | ~0.1 (admin only) | |
+| S17 | `services/admin.ts` | 276-285 | `from('profiles').update(...).select('id, email, plan, plan_expires_at').single()` | `updateUserPlan()` | 1 row / ~200 B | ~0.01 (admin action) | Clears profile cache |
+| S18 | `services/admin.ts` | 348-353 | `from('profiles').update({is_banned,...}).select('id, email, is_banned').single()` | `setUserBanStatus()` | 1 row / ~200 B | ~0.01 (admin action) | Clears profile cache |
+| S19 | `services/admin.ts` | 387-392 | `from('audit_log').insert({...})` | `insertAuditLog()` | 1 row / ~300 B | ~0.01 (admin action) | |
+| S20 | `services/admin.ts` | 412-425 | `from('audit_log').select(<7 cols>, {count:'exact'}).order().range(25)` | `listAuditLog()` | ~25 rows / ~4 KB | ~0.1 (admin only) | Paginated |
+| S21 | `services/admin.ts` | 454-468 | `from('profiles').select(<8 cols>).eq('id').maybeSingle()` | `isUserBanned()` cache miss | 1 row / ~250 B | 1 (on cache miss, then 60s TTL) | Used by `createRequireNotBanned` |
+| S22 | `services/marketData.ts` | 395-397 | `from('candles').upsert(candles, {onConflict:'symbol,timeframe,ts'})` | `upsertCandles()` | N rows / ~80 B each | 0 (cron / tick only) | Per /tick run; 4x/day max |
+| S23 | `services/marketData.ts` | 415-428 | `from('signals').select(...).eq('status','active').order().limit(1).maybeSingle()` | `saveSignalsFromEngine()` | 1 row / ~150 B | 0 (cron / tick only) | Per /tick run per symbol/tf |
+| S24 | `services/marketData.ts` | 448-458 | `from('signals').insert({...})` | `saveSignalsFromEngine()` | 1 row / ~200 B | 0 (cron / tick only) | Per new setup only |
+| S25 | `services/marketData.ts` | 531-537 | `from('candles').select('ts,open,high,low,close,volume').eq(...).order().limit(500)` | `tickFetchAndStore()` fallback (provider down) | ~500 rows / ~40 KB | 0 (cron / tick only; only on provider failure) | Stored candle fallback |
+| S26 | `services/marketData.ts` | 505-506 | `from('candles').upsert(rows)` | `bootstrapCandles()` | N rows / ~80 B each | ~1 (first chart load per symbol/tf) | Only when series empty |
+| S27 | `services/payments.ts` | 113-119 | `ensureProfile(supabase, user)` (profiles read) | `createInvoice()` | 1 row / ~300 B | ~0.01 (per invoice) | Reuses profile cache |
+| S28 | `services/payments.ts` | 596-600 | `from('invoices').update({status:'expired'}).eq('status','pending').lt('expires_at')` | `createInvoice()` | N rows / ~60 B each | ~0.01 (per invoice) | Expires old pending invoices first |
+| S29 | `services/payments.ts` | 607-619 | `from('invoices').insert({...}).select(<cols>).single()` | `createInvoice()` | 1 row / ~250 B | ~0.01 (per invoice) | Retries up to 10x on unique collision |
+| S30 | `services/payments.ts` | 640-645 | `from('invoices').select(<cols>).eq('id').eq('user_id').maybeSingle()` | `getInvoiceForUser()` | 1 row / ~250 B | ~0.01 (per invoice check) | |
+| S31 | `services/payments.ts` | 658-663 | `from('invoices').select(<cols>).eq('user_id').order().limit(10)` | `listInvoicesForUser()` | ~10 rows / ~2 KB | ~0.01 (per invoice list) | |
+| S32 | `services/payments.ts` | 677-681 | `from('profiles').select('id, plan, plan_expires_at').eq('id').maybeSingle()` | `activatePaidPlan()` | 1 row / ~150 B | ~0.01 (per payment match) | |
+| S33 | `services/payments.ts` | 696-699 | `from('profiles').update({plan, plan_expires_at}).eq('id')` | `activatePaidPlan()` | 1 row / ~100 B | ~0.01 (per payment match) | |
+| S34 | `services/payments.ts` | 804-811 | `from('payments').insert({...})` | `recordPaymentRow()` | 1 row / ~200 B | ~0.01 (per matched transfer) | |
+| S35 | `services/payments.ts` | 883-888 | `from('invoices').select(<cols>).in('status',['pending','expired']).gte('created_at').order()` | `runPaymentWatcher()` | ~10-50 rows / ~5 KB | 0 (cron only; **skipped when no transfers**) | Only runs if `allTransfers.length > 0` |
+| S36 | `services/payments.ts` | 897-901 | `from('payments').select('tx_hash').in(...)` + `from('invoices').select('tx_hash').in(...)` | `runPaymentWatcher()` (dedup check) | ~10-100 rows / ~2 KB | 0 (cron only; only if transfers exist) | Parallel reads |
+| S37 | `services/payments.ts` | 932-939 | `from('invoices').update({status:'paid',tx_hash}).eq('id').eq('status','pending').is('tx_hash',null).select(<cols>).maybeSingle()` | `runPaymentWatcher()` (claim invoice) | 1 row / ~250 B | ~0.01 (per paid invoice) | Atomic claim |
+| S38 | `services/payments.ts` | 991-995 | `from('invoices').update({status:'review',...}).eq('id').in('status',['pending','expired'])` | `runPaymentWatcher()` (flag review) | 1 row / ~150 B | ~0.01 (per review) | |
+| S39 | `services/payments.ts` | 1015-1020 | `from('invoices').update({status:'expired'}).eq('status','pending').lte('expires_at').select('id')` | `runPaymentWatcher()` (expire overdue) | N rows / ~60 B each | 0 (cron only; once per run) | |
+| S40 | `services/news.ts` | 320-326 | `from('news_items').select('id').eq('source').eq('title').eq('event_time').maybeSingle()` | `pollNews()` (dedup check per calendar event) | 1 row / ~80 B | 0 (cron only; ~20 events per run) | Per economic calendar event |
+| S41 | `services/news.ts` | 345-347 | `from('news_items').insert(insert)` | `pollNews()` (calendar insert) | 1 row / ~300 B | 0 (cron only; only new events) | |
+| S42 | `services/news.ts` | 369-373 | `from('news_items').select('id').eq('url').maybeSingle()` | `pollNews()` (dedup check per RSS item) | 1 row / ~80 B | 0 (cron only; ~50 RSS items per run) | |
+| S43 | `services/news.ts` | 395-397 | `from('news_items').insert(insert)` | `pollNews()` (RSS insert) | 1 row / ~300 B | 0 (cron only; only new items) | |
+| S44 | `services/news.ts` | 426-439 | `from('news_items').select(<9 cols>, {count:'exact'}).order().overlaps/eq/gte` | `getNewsItems()` | ~50 rows / ~6 KB | ~1 (per `/api/news`; 5-min server cache) | Client caches too |
+| S45 | `routes/candles.ts` | 87-93 | `from('candles').select(<8 cols>).eq(symbol).eq(tf).order().limit(500)` | `GET /api/candles` | ~300 rows / ~25 KB | ~30 (per user/day; 30s server + 30s HTTP cache) | Cap 500; `force=1` bypasses cache |
+| S46 | `routes/candles.ts` | 105-110 | `bootstrapCandles()` → `from('candles').upsert(rows)` | `GET /api/candles` (first load, empty series) | N rows / ~80 B each | ~1 (first load per symbol/tf) | Only when no stored rows |
+| S47 | `routes/analyze.ts` | 124 | `from('candles').select(...)` | `POST /api/analyze` | ~300 rows / ~25 KB | ~5 (Free quota/month) | Quota-gated; analysis only |
+| S48 | `routes/analyze.ts` | 164 | `from('analyses').insert({...})` | `POST /api/analyze` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
+| S49 | `routes/analyzeScreenshot.ts` | 173 | `from('analyses').insert({...})` | `POST /api/analyze-screenshot` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
+| S50 | `routes/telegram.ts` | 107, 175 | `from('profiles').select(...)` / `.update(...)` | Telegram channel link check/create | 1 row / ~200 B | ~0.01 (per Max purchase) | Max plan only |
+| S51 | `routes/cron.ts` | 83 | `from('profiles').update(...).eq('id', userId)` (telegram link) | `runPaymentWatcher` → `onMaxPlanActivated` | 1 row / ~100 B | ~0.01 (per Max payment) | Best-effort; never fails payment |
+| S52 | `routes/cron.ts` | 53 | `downgradeExpiredPlans(supabase)` → `from('profiles').update(...)` | `GET /api/cron/downgrade` | N rows / ~100 B each | 0 (daily cron) | |
+
+---
+
+## 3. Client-Side (web/src) Supabase Call Sites
+
+| # | File | Line(s) | Call | Trigger | Rows/Bytes | Calls/User/Day | Notes |
+|---|------|---------|------|---------|------------|----------------|-------|
+| W1 | `web/src/App.tsx` | 132 | `supabase.auth.getSession()` | App mount (session restore) | 1 session / ~200 B | 1 (on mount) | Not per-request; once per page load |
+| W2 | `web/src/App.tsx` | 137 | `supabase.auth.onAuthStateChange()` | Auth state subscription | Event-driven | 0-1 (on sign-in/sign-out) | No HTTP call unless state changes |
+| W3 | `web/src/App.tsx` | 157 | `supabase.auth.signOut()` | User signs out | 1 call | ~0.1 (per sign-out) | Rare |
+
+**No `supabase.from()` calls anywhere in `web/src`.** ✅ All web data flows through `/api/*` routes.
+
+**No `supabase.auth.getUser()`, `refreshSession()`, or token-refresh loops in client code.** ✅
+
+**`autoRefreshToken: true`** is set on the client but only triggers on actual token expiry (Supabase handles rotation internally), not on a polling interval.
+
+---
+
+## 4. Cron Jobs & Per-Day Totals
+
+| Cron Job | Endpoint | Frequency | Supabase Calls/Run | Est. Bytes/Run | Runs/Day | Bytes/Day |
+|----------|----------|-----------|-------------------|----------------|----------|-----------|
+| Tick | `GET /api/cron/tick` | Every 15m (92/day) | ~15 (candles upsert × 3 symbols × 4 TFs + signals reads/writes) | ~50 KB | 92 | ~4.6 MB (cron cost, no user session) |
+| Payments | `GET /api/cron/payments` | Every 15m | 0 when no transfers; ~8 when transfers exist | ~0 / ~4 KB | 92 | ~0.4 MB (only when payments occur) |
+| Downgrade | `GET /api/cron/downgrade` | Daily | 1 (profiles update; N expired rows) | ~1 KB | 1 | ~1 KB |
+| News | `GET /api/cron/news` | Every 15-30m | ~70 (20 dedup checks + inserts + 50 RSS dedup + inserts) | ~20 KB | 48-96 | ~1-2 MB |
+
+**Constant cron cost (no users):** ~5-6 MB/day from tick + news crons alone.
+
+---
+
+## 5. Per-Active-User-Per-Day Estimate
+
+| Component | Calls | Bytes | Notes |
+|-----------|-------|-------|-------|
+| Auth (JWT local, no Supabase) | 0 | 0 B | ✅ Fixed — was `getUser()` per request |
+| Profile check (60s cache) | 1 | ~200 B | Cache miss once per 60s; rest served from memory |
+| `/api/me` (60s server cache + HTTP cache) | 0-1 | ~200 B | First request per 60s window |
+| `/api/candles` (30s server + 30s HTTP cache) | 0-30 | ~750 KB | Capped at 500 candles; browser HTTP cache prevents refetch |
+| `/api/analyze` (quota-gated) | 2 | ~25 KB | Free tier: 5/month (~0.17/day) |
+| **Total per active user/day** | **~35** | **~0.75 MB** | Within <= 1 MB target |
+
+---
+
+## 6. Top Offenders (Ranked)
+
+| Rank | Offender | Before Fix | After Fix | Reduction |
+|------|----------|------------|-----------|-----------|
+| 1 | `supabase.auth.getUser()` per request | Every authenticated request (~30-60/user/day) | 0 (local JWT) | ~100% |
+| 2 | Per-request `profiles` query for ban/super-admin | Every authenticated request (~30-60/user/day) | 1 per 60s per user (cache miss) | ~98% |
+| 3 | `.select('*')` | None found | None | N/A (already clean) |
+| 4 | Per-poll Supabase queries | None found | None | N/A (cron already minimal) |
+
+---
+
+## 7. Phase 0 Fixes Applied
+
+1. **Local JWT verification** — `server/src/lib/jwt.ts` (`verifySupabaseJwt`) verifies Supabase HS256 access tokens via HMAC-SHA256. Replaced `supabase.auth.getUser(token)` in:
+   - `server/src/middleware/auth.ts` `defaultVerifyToken()`
+   - `server/src/middleware/adminAuth.ts` `requireAdminMfa()`
+   
+   **Before:** every authenticated API request → `GET /auth/v1/user` network call.
+   **After:** JWT decoded and verified locally; `supabase.auth.getUser()` no longer called in request path.
+
+2. **Profile cache (60s TTL)** — `server/src/lib/profileCache.ts` caches `plan`, `is_banned`, `is_super_admin`, `monthly_usage` per user. Wired into `ensureProfile()`, `requireSuperAdmin()`, `isUserBanned()`, `createRequireSuperAdmin()`, `createRequireNotBanned()`. Invalidated on plan change, ban change, and plan downgrade.
+
+   **Before:** every authenticated request → Supabase profiles query.
+   **After:** first request per user per 60s window hits Supabase; subsequent requests served from memory. Banned users still rejected within TTL.
+
+3. **Per-request Supabase call counter** — `server/src/lib/supabaseCounter.ts` + middleware in `server/src/app.ts` logs `[supabase-calls] METHOD path N calls {table: N}` per request for measurement.
+
+4. **Gzip compression** — `compression()` middleware already mounted in `app.ts`.
+
+5. **Column selection** — All `.select()` calls use explicit columns; zero `.select('*')` anywhere.
+
+6. **Cron batching** — Payments cron skips DB reads when `allTransfers.length === 0`. News and tick use batched reads/writes.
+
+7. **Web: zero direct Supabase table calls** — All data through `/api/*` routes. `supabase.auth.getSession()` is mount-time session restore only.
+
+---
+
+## 8. Hand-Check for Owner
+
+After deploying Phase 0:
+
+1. Open Supabase Usage page → check egress after one idle day (cron only) and one normal test day (user activity).
+2. Watch server stdout for `[supabase-calls]` log lines — authenticated requests should show 0-1 Supabase calls (profile cache hit = 0, miss = 1) instead of 2-3+.
+3. Confirm no `.select('*')` anywhere: `grep -rn "select('\*')"` returns nothing.
+4. Confirm no `auth.getUser(` in server request path: `grep -rn "auth.getUser(" server/src` returns only test files.
+
+---
+
+## 9. What Remains (Not Part of Phase 0)
+
+- The constant cron cost (~5-6 MB/day from tick + news) is inherent to maintaining market data and cannot be reduced without reducing cron frequency or market coverage.
+- No new Render services, no Supabase Realtime, no per-tick writes, no new polling loops (per free-tier rules).
