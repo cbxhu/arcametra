@@ -149,6 +149,12 @@
 - **API** (`web/src/lib/api.ts`): `fetchNews()` + `NewsItem`/`NewsListResponse` types.
 - **Verification:** server typecheck, build, and **76/76 tests** pass; web typecheck, build, and **25/25 tests** pass.
 
+### Fixes: Screenshot preview overflow, Gemini vision 404, News upcoming events (Done)
+- **Screenshot upload overflow**: Replaced the overflowing `<img>` preview in `ScreenshotAnalyzer.tsx` with a constrained `.file-box` showing only the filename and file size. Added `.file-box`, `.file-name`, `.file-size` CSS in `web/src/styles.css`.
+- **Gemini Vision API key 404**: Changed default `GEMINI_MODEL` from `gemini-2.0-flash-lite` (text-only, 404s when sent an image) to `gemini-1.5-flash` (vision-capable, free tier) in `server/src/config/env.ts`. Improved Gemini error messages in `screenshotAnalysis.ts` to include the response body so users can debug remaining key errors.
+- **News upcoming events**: Updated `NewsPanel.tsx` to show `event_time` for upcoming economic calendar events (formatted as "in 3 h", "in 2 d", etc.) instead of `published_at` "ago" timestamps. Added color-coded importance badges (Low=gray, Medium=amber, High=red) and highlighted upcoming events with an accent border and future-time styling. Added `formatEventTime()` helper. Added `.news-upcoming` and `.news-time-upcoming` CSS in `web/src/styles.css`.
+- **Verification:** server typecheck ✅, build ✅, **76/76 tests pass**; web typecheck ✅, build ✅, **25/25 tests pass**.
+
 ### Next: Step 8: Telegram bot for Max plan
 - Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.
 
