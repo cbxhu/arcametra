@@ -9,6 +9,7 @@ import {
   type MeResponse,
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
+import { AIChat } from './AIChat';
 import { NewsPanel } from './NewsPanel';
 import { ScreenshotAnalyzer } from './ScreenshotAnalyzer';
 import { UpgradeCheckout } from './UpgradeCheckout';
@@ -210,6 +211,14 @@ export function AccountDashboard({
         accessToken={accessToken}
         currentEffectivePlan={me.plan.effective}
         onPlanActivated={onMeUpdated}
+      />
+
+      <AIChat
+        context={{
+          symbol,
+          timeframe,
+          trend: engineOutput?.trend ?? 'range',
+        }}
       />
     </section>
   );
