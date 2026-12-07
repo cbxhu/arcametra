@@ -1,6 +1,33 @@
 import { webEnv } from '../config/env';
+import { ClientTtlCache, clientCacheKey } from './cache.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
+
+/**
+ * Client-side caches keyed by request parameters.
+ * - candles: 5 minutes (matches server TTL, avoids refetching same chart)
+ * - me: 1 minute (user plan/quota doesn't change second to second)
+ * - adminUsers: 1 minute (admin dashboard lists change infrequently)
+ */
+const candlesCache = new ClientTtlCache<CandlesResponse>(5 * 60 * 1000);
+const meCache = new ClientTtlCache<MeResponse>(60 * 1000);
+const adminUsersCache = new ClientTtlCache<AdminListResponse>(60 * 1000);
+
+/**
+ * Clears all client-side API caches (call on sign-out or major state change).
+ */
+export function clearClientApiCaches(): void {
+  candlesCache.clear();
+  meCache.clear();
+  adminUsersCache.clear();
+}
+
+/**
+ * Clears the client-side candle cache (call after /tick or when the user switches markets).
+ */
+export function clearClientCandlesCache(): void {
+  candlesCache.clear();
+}
 
 export interface MeResponse {
   profile: {
@@ -143,6 +170,10 @@ export class ApiError extends Error {
 }
 
 export async function fetchMe(accessToken: string): Promise<MeResponse> {
+  const key = clientCacheKey('me', accessToken);
+  const cached = meCache.get(key);
+  if (cached) return cached;
+
   const res = await fetch(`${webEnv.apiUrl}/api/me`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -152,6 +183,7 @@ export async function fetchMe(accessToken: string): Promise<MeResponse> {
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
+  meCache.set(key, data);
   return data;
 }
 
@@ -160,6 +192,10 @@ export async function fetchCandles(
   symbol: string,
   timeframe: string,
 ): Promise<CandlesResponse> {
+  const key = clientCacheKey('candles', symbol, timeframe);
+  const cached = candlesCache.get(key);
+  if (cached) return cached;
+
   const params = new URLSearchParams({ symbol, timeframe });
   const res = await fetch(`${webEnv.apiUrl}/api/candles?${params.toString()}`, {
     headers: {
@@ -170,6 +206,7 @@ export async function fetchCandles(
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
+  candlesCache.set(key, data);
   return data;
 }
 
@@ -320,6 +357,18 @@ export async function fetchAdminUsers(
   if (params?.plan) searchParams.set('plan', params.plan);
   if (params?.banned !== undefined) searchParams.set('banned', params.banned);
 
+  const key = clientCacheKey(
+    'admin:users',
+    accessToken,
+    searchParams.get('page') ?? 'null',
+    searchParams.get('pageSize') ?? 'null',
+    searchParams.get('search') ?? 'null',
+    searchParams.get('plan') ?? 'null',
+    searchParams.get('banned') ?? 'null',
+  );
+  const cached = adminUsersCache.get(key);
+  if (cached) return cached;
+
   const res = await fetch(`${webEnv.apiUrl}/api/admin/users?${searchParams.toString()}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -329,6 +378,7 @@ export async function fetchAdminUsers(
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
+  adminUsersCache.set(key, data);
   return data;
 }
 

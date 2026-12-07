@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { TtlCache, cacheKey } from '../lib/cache.js';
 import type { AdminAuthenticatedRequest } from '../middleware/adminAuth.js';
 import {
   getAdminUser,
@@ -12,6 +13,18 @@ import {
   type AdminListOptions,
   type AdminServiceDeps,
 } from '../services/admin.js';
+
+/**
+ * /api/admin/users cache: 60 seconds TTL, keyed by normalized query string.
+ * Admin member lists don't change second-to-second; caching avoids repeated
+ * Supabase profile/usage scans when admins page through the dashboard.
+ */
+const adminUsersCache = new TtlCache<string, {
+  users: unknown[];
+  total: number;
+  page: number;
+  pageSize: number;
+}>(60 * 1000);
 
 export interface AdminRouteDeps {
   adminServiceDeps?: AdminServiceDeps;
@@ -47,7 +60,27 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
         banned: typeof req.query.banned === 'string' ? (req.query.banned === 'true' ? true : req.query.banned === 'false' ? false : '') : '',
       };
 
+      // Normalize options into a cache key (undefined -> 'null').
+      const key = cacheKey(
+        'admin:users',
+        callerId,
+        options.page ?? 'null',
+        options.pageSize ?? 'null',
+        options.search ?? 'null',
+        options.plan ?? 'null',
+        options.banned ?? 'null',
+      );
+      const cached = adminUsersCache.get(key);
+      if (cached) {
+        res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
+        res.json(cached);
+        return;
+      }
+
       const result = await listAdminUsers(svc, callerId, options);
+
+      adminUsersCache.set(key, result);
+      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to list users';
@@ -124,6 +157,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
           return;
         }
 
+        clearAdminUsersCache();
         res.json(updated);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to update plan';
@@ -167,6 +201,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
           return;
         }
 
+        clearAdminUsersCache();
         res.json(updated);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to update ban status';
@@ -194,6 +229,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
         pageSize: typeof req.query.pageSize === 'string' ? Number(req.query.pageSize) : undefined,
         action: typeof req.query.action === 'string' ? req.query.action : undefined,
       });
+      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch audit log';
@@ -224,4 +260,11 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
   );
 
   return router;
+}
+
+/**
+ * Clears the /api/admin/users cache (call after plan or ban changes).
+ */
+export function clearAdminUsersCache(): void {
+  adminUsersCache.clear();
 }

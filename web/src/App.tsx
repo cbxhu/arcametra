@@ -4,7 +4,13 @@ import { AccountDashboard } from './components/AccountDashboard';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AuthCard } from './components/AuthCard';
 import { webEnv } from './config/env';
-import { ApiError, fetchMe, type MeResponse } from './lib/api';
+import {
+  ApiError,
+  clearClientApiCaches,
+  clearClientCandlesCache,
+  fetchMe,
+  type MeResponse,
+} from './lib/api';
 import { supabase } from './lib/supabase';
 
 interface HealthStatus {
@@ -104,6 +110,7 @@ export function App() {
     if (supabase) {
       await supabase.auth.signOut();
     }
+    clearClientApiCaches();
     setSession(null);
     setMe(null);
   };
@@ -139,6 +146,7 @@ export function App() {
               me={me}
               onMeUpdated={async () => {
                 await loadMe(session.access_token);
+                clearClientCandlesCache();
               }}
               onSignOut={handleSignOut}
             />

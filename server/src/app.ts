@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { checkSupabaseConnection, getSupabaseAdmin } from './lib/supabase.js';
+import { TtlCache } from './lib/cache.js';
 import {
   createRequireAuth,
   createRequireCronSecret,
@@ -35,6 +36,19 @@ export interface AppOptions {
   };
 }
 
+/**
+ * /health cache: 30 seconds TTL. Health checks are called frequently by
+ * uptime monitors and load balancers; caching avoids hitting Supabase on
+ * every single probe while still reflecting database state within 30s.
+ */
+const healthCache = new TtlCache<string, {
+  ok: boolean;
+  service: string;
+  supabase: string;
+  timestamp: string;
+  error?: string;
+}>(30 * 1000);
+
 export function createApp(options: AppOptions = {}) {
   const app = express();
 
@@ -59,25 +73,36 @@ export function createApp(options: AppOptions = {}) {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', async (_req, res) => {
+    const cached = healthCache.get('health');
+    if (cached) {
+      res.status(cached.ok ? 200 : 503).json(cached);
+      return;
+    }
+
     try {
       const db = await checkSupabaseConnection();
       const status = db.connected ? 200 : 503;
 
-      res.status(status).json({
+      const payload = {
         ok: db.connected,
         service: 'arcametra-server',
         supabase: db.connected ? 'connected' : db.configured ? 'error' : 'not_configured',
         ...(db.error ? { error: db.error } : {}),
         timestamp: new Date().toISOString(),
-      });
+      };
+
+      healthCache.set('health', payload);
+      res.status(status).json(payload);
     } catch (err) {
-      res.status(503).json({
+      const payload = {
         ok: false,
         service: 'arcametra-server',
         supabase: 'error',
         error: err instanceof Error ? err.message : 'Unknown error',
         timestamp: new Date().toISOString(),
-      });
+      };
+      healthCache.set('health', payload);
+      res.status(503).json(payload);
     }
   });
 

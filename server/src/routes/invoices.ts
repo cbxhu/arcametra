@@ -132,6 +132,7 @@ export function createInvoicesRouter(deps: InvoicesRouteDeps = {}) {
         rows = await listInvoicesForUser(supabase, user.id);
       }
 
+      res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=15');
       res.json({
         invoices: rows.map(formatInvoiceDto),
         disclaimer: PAYMENT_DISCLAIMER,
@@ -182,6 +183,7 @@ export function createInvoicesRouter(deps: InvoicesRouteDeps = {}) {
         return;
       }
 
+      res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=15');
       res.json({
         invoice: formatInvoiceDto(invoice),
         warning: getNetworkWarning(invoice.network),

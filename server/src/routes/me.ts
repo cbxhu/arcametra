@@ -1,5 +1,6 @@
 import { Router, type Response } from 'express';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { TtlCache, cacheKey } from '../lib/cache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   buildQuotaSummary,
@@ -16,6 +17,20 @@ export interface MeRouteDeps {
   getUsage?: (userId: string, month: string) => Promise<number>;
 }
 
+// Per-user /api/me cache: 60 seconds TTL. Reduces repeated Supabase reads
+// when the dashboard re-mounts or the user refreshes the page.
+const meCache = new TtlCache<string, {
+  profile: { id: string; email: string; telegramUserId: number | null; createdAt: string };
+  plan: {
+    stored: ProfileRow['plan'];
+    effective: string;
+    planExpiresAt: string | null;
+    monthlyLimit: number | null;
+    isSuperAdmin: boolean;
+  };
+  quota: QuotaSummary;
+}>(60 * 1000);
+
 export function createMeRouter(deps: MeRouteDeps = {}) {
   const router = Router();
 
@@ -23,6 +38,14 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
     const user = req.user;
     if (!user) {
       res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
+      return;
+    }
+
+    const key = cacheKey('me', user.id);
+    const cached = meCache.get(key);
+    if (cached) {
+      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
+      res.json(cached);
       return;
     }
 
@@ -47,7 +70,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
       const planInfo = resolveEffectivePlan(profile);
       const quota: QuotaSummary = buildQuotaSummary(month, planInfo.monthlyLimit, used);
 
-      res.json({
+      const payload = {
         profile: {
           id: profile.id,
           email: profile.email,
@@ -62,7 +85,12 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           isSuperAdmin: planInfo.isSuperAdmin,
         },
         quota,
-      });
+      };
+
+      meCache.set(key, payload);
+
+      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
+      res.json(payload);
     } catch (err) {
       res.status(500).json({
         error: 'me_failed',
@@ -72,4 +100,15 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
   });
 
   return router;
+}
+
+/**
+ * Clears the /api/me cache for a specific user (call after plan/quota changes).
+ */
+export function clearMeCache(userId?: string): void {
+  if (userId) {
+    meCache.delete(cacheKey('me', userId));
+  } else {
+    meCache.clear();
+  }
 }
