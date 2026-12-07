@@ -172,3 +172,30 @@
 - Public landing/pricing view explaining Free/Pro/Max tiers.
 - Consistent "Not financial advice" disclaimers across signals, analyses, and exported PNGs.
 - Finalized SETUP.md instructions for every key and dashboard setting.
+
+---
+
+### Multi-page website restructure (Done)
+- **React Router** (`react-router-dom`): client-side routing with `BrowserRouter`, `Routes`, `Route`, `Navigate`
+- **AuthProvider + useAuthContext**: central auth state (session, me, handleSignOut) shared across pages via context
+- **PrivateRoute**: protects `/analysis`, `/news`, `/profile`, `/plans`; redirects unauthenticated to `/login`
+- **Super-admin-only route**: `/admin` requires `me.plan.isSuperAdmin`, otherwise redirects to `/analysis`
+- **Navbar**: auth-aware navigation — shows Sign in/Create account when unauthenticated; Analysis, News, Profile, Plans & Billing, About, Contact, Sign out when authenticated; Admin link for super admins; mobile hamburger menu
+- **Pages** (all in `web/src/pages/`):
+  - `LoginPage` — standalone `AuthCard` (sign in / create account)
+  - `AnalysisPage` — chart, ICT/SMC analysis, screenshot analyzer, news panel, AI chat (extracted from old `AccountDashboard`)
+  - `NewsPage` — standalone `NewsPanel`
+  - `ProfilePage` — account details, plan, monthly usage, sign out
+  - `PlansBillingPage` — plan comparison + `UpgradeCheckout` for Pro/Max subscriptions
+  - `AboutPage` — platform description, features, disclaimer
+  - `ContactPage` — contact form (email + message) → `POST /api/contact`
+  - `AdminPage` — wraps `AdminDashboard` for super admins
+- **Server contact route** (`server/src/routes/contact.ts`):
+  - `POST /api/contact` — public endpoint (no auth), accepts `{ email, message }`
+  - Forwards to Telegram via Bot API using `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CONTACT_CHAT_ID`
+  - Telegram failure does not block the user-facing response
+  - Mounted before auth middleware in `server/src/app.ts`
+- **Env vars**: `TELEGRAM_CONTACT_CHAT_ID` added to `server/src/config/env.ts`
+- **Tests**: 2 new contact route tests (400 on missing fields, 200 on valid input)
+- **Verification:** server typecheck ✅, build ✅, **78/78 tests pass**; web typecheck ✅, build ✅, **25/25 tests pass**
+- **Owner setup:** add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CONTACT_CHAT_ID` to Render environment variables; create a Telegram bot via @BotFather and get your chat ID
