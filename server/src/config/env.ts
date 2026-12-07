@@ -80,9 +80,10 @@ export const env = {
   superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   newsApiKey: process.env.NEWS_API_KEY?.trim() ?? '',
 
-  // Secondary chart explanation provider. Keep these values on Render only.
-  geminiApiKey: normalizeSecret(process.env.GEMINI_API_KEY, 'GEMINI_API_KEY'),
-  // gemini-1.5-flash supports vision (image input) on the free tier.
-  // gemini-2.0-flash-lite is text-only and WILL 404 when sent an image.
-  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-1.5-flash',
+  // LLM provider (NVIDIA NIM, OpenAI-compatible). Keep these values on Render only.
+  nvidiaApiKey: normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),
+  nvidiaBaseUrl: process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1',
+  nvidiaVisionModel: process.env.NVIDIA_VISION_MODEL?.trim() || '',
+  nvidiaTextModel: process.env.NVIDIA_TEXT_MODEL?.trim() || '',
+  llmDailyCap: parsePositiveNumber(process.env.LLM_DAILY_CAP, 300),
 } as const;
