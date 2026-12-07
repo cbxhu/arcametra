@@ -5,10 +5,12 @@ import {
   parseCoinbaseCandles,
   parseTwelveDataResponse,
   aggregateCandles,
+  fetchTwelveData15m,
   isGoldMarketClosed,
   toTwelveDataSymbol,
   type RawCandle,
 } from './marketData.js';
+import { env } from '../config/env.js';
 
 function createRawCandle(
   ts: Date,
@@ -251,4 +253,91 @@ test('isGoldMarketClosed returns false on weekday (UTC)', () => {
   assert.equal(isGoldMarketClosed(monday), false);
   assert.equal(isGoldMarketClosed(wednesday), false);
   assert.equal(isGoldMarketClosed(friday), false);
+});
+
+test('fetchTwelveData15m caps output at limit and sorts ascending', async () => {
+  const originalFetch = globalThis.fetch as typeof globalThis.fetch;
+  const envAny = env as { twelveDataApiKey: string };
+  const originalKey = envAny.twelveDataApiKey;
+  envAny.twelveDataApiKey = 'test-key';
+
+  try {
+    let callCount = 0;
+    globalThis.fetch = async () => {
+      callCount++;
+      // Return 5 candles; fetchTwelveData15m must cap at the requested limit.
+      return new Response(
+        JSON.stringify({
+          status: 'ok',
+          values: [
+            { datetime: '2024-01-01 00:00:00', open: '100', high: '105', low: '99', close: '102', volume: '10' },
+            { datetime: '2024-01-01 00:15:00', open: '102', high: '108', low: '101', close: '106', volume: '15' },
+            { datetime: '2024-01-01 00:30:00', open: '106', high: '110', low: '104', close: '108', volume: '20' },
+            { datetime: '2024-01-01 00:45:00', open: '108', high: '112', low: '107', close: '110', volume: '25' },
+            { datetime: '2024-01-01 01:00:00', open: '110', high: '115', low: '109', close: '113', volume: '30' },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const result = await fetchTwelveData15m('XAUUSD', 3);
+
+    // One batch call (limit 3 <= batchSize 1000)
+    assert.equal(callCount, 1);
+    // Capped at requested limit
+    assert.equal(result.candles.length, 3);
+    // Sorted ascending
+    assert.ok(result.candles[0].ts <= result.candles[1].ts);
+    assert.ok(result.candles[1].ts <= result.candles[2].ts);
+  } finally {
+    globalThis.fetch = originalFetch;
+    envAny.twelveDataApiKey = originalKey;
+  }
+});
+
+test('fetchTwelveData15m makes multiple batch calls when limit exceeds batch size', async () => {
+  const originalFetch = globalThis.fetch as typeof globalThis.fetch;
+  const envAny = env as { twelveDataApiKey: string };
+  const originalKey = envAny.twelveDataApiKey;
+  envAny.twelveDataApiKey = 'test-key';
+
+  try {
+    let callCount = 0;
+    // First call returns batchSize worth; second returns fewer (end of history).
+    globalThis.fetch = async () => {
+      callCount++;
+      if (callCount === 1) {
+        // 1000 candles at 15-minute intervals starting 2024-01-01 00:00 UTC
+        const values = Array.from({ length: 1000 }, (_, i) => {
+          const totalMinutes = i * 15;
+          const h = Math.floor(totalMinutes / 60);
+          const m = totalMinutes % 60;
+          const day = 1 + Math.floor(h / 24);
+          const hh = h % 24;
+          return {
+            datetime: `2024-01-${String(day).padStart(2, '0')} ${String(hh).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`,
+            open: '100', high: '105', low: '99', close: '102', volume: '10',
+          };
+        });
+        return new Response(
+          JSON.stringify({ status: 'ok', values }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ status: 'ok', values: [] }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    };
+
+    const result = await fetchTwelveData15m('XAUUSD', 2500);
+
+    // 3 batches: 1000 + 1000 + 500 (but second returns empty, so we stop)
+    assert.equal(callCount, 2);
+    assert.equal(result.candles.length, 1000);
+  } finally {
+    globalThis.fetch = originalFetch;
+    envAny.twelveDataApiKey = originalKey;
+  }
 });

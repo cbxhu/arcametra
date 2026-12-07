@@ -1,3 +1,4 @@
+import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -59,6 +60,8 @@ export function createApp(options: AppOptions = {}) {
   const app = express();
 
   app.use(helmet());
+  // Gzip compression for all responses (keeps payloads small for mobile clients).
+  app.use(compression());
   app.use(
     cors({
       origin: (origin, callback) => {

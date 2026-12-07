@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import type { SupportedSymbol, SupportedTimeframe } from '../config/markets.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { acquireTwelveDataSlot } from '../lib/twelveDataRateLimiter.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface RawCandle {
@@ -202,9 +203,14 @@ export async function fetchBinance15m(
 }
 
 /**
- * Fetches 15m candles from Twelve Data for XAUUSD.
- * Twelve Data API: https://api.twelvedata.com/time_series
+ * Fetches 15m candles from Twelve Data for XAUUSD in small, rate-limited batches.
+ * Twelve Data free tier: 8 requests / minute, 800 requests / day.
+ * Each batch asks for at most TWELVE_DATA_BATCH_SIZE candles; larger limits are
+ * split across multiple calls separated by rate-limiter enforced delays.
+ * Twelve Data time_series API: https://api.twelvedata.com/time_series
  */
+const TWELVE_DATA_BATCH_SIZE = 1000;
+
 export async function fetchTwelveData15m(
   symbol: string,
   limit = 300
@@ -219,57 +225,83 @@ export async function fetchTwelveData15m(
     };
   }
 
-  const url = new URL('https://api.twelvedata.com/time_series');
-  url.searchParams.set('symbol', toTwelveDataSymbol(symbol));
-  url.searchParams.set('interval', '15min');
-  url.searchParams.set('outputsize', String(limit));
-  url.searchParams.set('timezone', 'UTC');
-  url.searchParams.set('apikey', env.twelveDataApiKey);
-  url.searchParams.set('format', 'JSON');
-
+  const allCandles = new Map<number, RawCandle>(); // dedup by timestamp
   let delayed = false;
-  let error: string | undefined;
+  let lastError: string | undefined;
+  let fetched = 0;
 
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await fetch(url.toString(), {
-        headers: { 'User-Agent': 'Arcametra/1.0' },
-      });
+  while (fetched < limit) {
+    const batchSize = Math.min(TWELVE_DATA_BATCH_SIZE, limit - fetched);
 
-      if (res.status === 429) {
-        delayed = true;
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
+    // Reserve a rate-limit slot before every Twelve Data request.
+    await acquireTwelveDataSlot();
 
-      if (!res.ok) {
-        throw new Error(`Twelve Data HTTP ${res.status}: ${res.statusText}`);
-      }
+    const url = new URL('https://api.twelvedata.com/time_series');
+    url.searchParams.set('symbol', toTwelveDataSymbol(symbol));
+    url.searchParams.set('interval', '15min');
+    url.searchParams.set('outputsize', String(batchSize));
+    url.searchParams.set('timezone', 'UTC');
+    url.searchParams.set('apikey', env.twelveDataApiKey);
+    url.searchParams.set('format', 'JSON');
 
-      const data = (await res.json()) as Record<string, unknown>;
+    let batchOk = false;
+    let parsed: RawCandle[] = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch(url.toString(), {
+          headers: { 'User-Agent': 'Arcametra/1.0' },
+        });
 
-      const message = typeof data.message === 'string' ? data.message : '';
-      if (data.code === 429 || message.includes('limit')) {
-        delayed = true;
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
+        if (res.status === 429) {
+          delayed = true;
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
 
-      if (data.status === 'error') {
-        throw new Error(message || 'Twelve Data API error');
-      }
+        if (!res.ok) {
+          throw new Error(`Twelve Data HTTP ${res.status}: ${res.statusText}`);
+        }
 
-      return { candles: parseTwelveDataResponse(data), delayed, error };
-    } catch (err) {
-      error = err instanceof Error ? err.message : 'Unknown error';
-      if (attempt === 0) {
-        delayed = true;
-        await new Promise((r) => setTimeout(r, 2000));
+        const data = (await res.json()) as Record<string, unknown>;
+
+        const message = typeof data.message === 'string' ? data.message : '';
+        if (data.code === 429 || message.includes('limit')) {
+          delayed = true;
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
+        }
+
+        if (data.status === 'error') {
+          throw new Error(message || 'Twelve Data API error');
+        }
+
+        parsed = parseTwelveDataResponse(data);
+        for (const c of parsed) {
+          allCandles.set(c.ts.getTime(), c);
+        }
+        fetched += parsed.length;
+        batchOk = true;
+        break;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : 'Unknown error';
+        if (attempt === 0) {
+          delayed = true;
+          await new Promise((r) => setTimeout(r, 2000));
+        }
       }
     }
+
+    if (!batchOk) break;
+    // Twelve Data returns the most recent N points; fewer than requested means
+    // we've reached the end of available history.
+    if (parsed.length < batchSize) break;
   }
 
-  return { candles: [], delayed: true, error };
+  const candles = [...allCandles.values()]
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime())
+    .slice(0, limit);
+
+  return { candles, delayed, error: lastError };
 }
 
 /**
