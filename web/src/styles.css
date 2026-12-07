@@ -756,6 +756,129 @@
     font-size: 0.75rem;
     text-align: center;
   }
+
+  /* ---------- Admin dashboard table overflow fix ---------- */
+  .admin-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+    margin-bottom: 1rem;
+  }
+  .admin-table-wrap::-webkit-scrollbar {
+    height: 6px;
+  }
+  .admin-table-wrap::-webkit-scrollbar-thumb {
+    background: #2a3344;
+    border-radius: 3px;
+  }
+  .admin-table-wrap::-webkit-scrollbar-thumb:hover {
+    background: #38bdf8;
+  }
+
+  .admin-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.875rem;
+  }
+
+  .admin-table th {
+    position: sticky;
+    top: 0;
+    background: #0f1523;
+    z-index: 10;
+    text-align: left;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    color: #98a4b8;
+    border-bottom: 1px solid #222c3f;
+  }
+
+  .admin-table td {
+    border-bottom: 1px solid #1a1e2c;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  .admin-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .user-cell {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .user-email {
+    max-width: 210px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #e6edf7;
+    font-weight: 500;
+  }
+
+  .tag-admin {
+    font-size: 0.65rem;
+    padding: 0.15rem 0.45rem;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.1);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .usage-cell {
+    min-width: 110px;
+  }
+
+  .usage-bar {
+    width: 90px;
+    height: 6px;
+    background: #1a1e2c;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-top: 4px;
+  }
+  .usage-bar-fill {
+    height: 100%;
+    background: linear-gradient(90deg, #38bdf8, #818cf8);
+    border-radius: 3px;
+  }
+
+  .badge.active {
+    background: rgba(16, 185, 129, 0.12);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+  }
+  .badge.banned {
+    background: rgba(239, 68, 68, 0.12);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+  }
+
+  .actions-cell {
+    min-width: 120px;
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .admin-table tr:hover td {
+    background: rgba(30, 38, 55, 0.4);
+  }
+
+  .admin-table tr.empty td {
+    text-align: center;
+    padding: 2rem 1rem;
+    color: #98a4b8;
+  }
 }
 
 @layer components {
