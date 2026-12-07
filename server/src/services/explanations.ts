@@ -55,7 +55,7 @@ export async function generateGeminiExplanation(
   try {
     const model = encodeURIComponent(env.geminiModel);
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`,
+      `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent?key=${encodeURIComponent(env.geminiApiKey)}`,
       {
         method: 'POST',
         signal: controller.signal,
