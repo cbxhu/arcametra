@@ -46,6 +46,37 @@ const COINBASE_GRANULARITY: Record<string, number> = {
   '1d': 86400,
 };
 
+/** Validate a candle: finite numbers, high >= low, price > 0, not a zero-range print. */
+export function isValidCandle(c: { open: number; high: number; low: number; close: number; volume: number }): boolean {
+  const { open, high, low, close } = c;
+  return (
+    Number.isFinite(open) &&
+    open > 0 &&
+    Number.isFinite(high) &&
+    high > 0 &&
+    Number.isFinite(low) &&
+    low > 0 &&
+    Number.isFinite(close) &&
+    close > 0 &&
+    high >= low &&
+    open >= low &&
+    open <= high &&
+    close >= low &&
+    close <= high &&
+    !(open === high && high === low && low === close)
+  );
+}
+
+/** Sort candles by timestamp ascending and dedupe by ts (keep last). */
+export function sortAndDedupeCandles(candles: Candle[]): Candle[] {
+  const byTs = new Map<number, Candle>();
+  for (const c of candles) {
+    if (!isValidCandle(c)) continue;
+    byTs.set(c.ts, c);
+  }
+  return [...byTs.values()].sort((a, b) => a.ts - b.ts);
+}
+
 let sessionSource: FeedSource = null;
 
 /** The last successfully used feed source (null if none yet). */
@@ -130,15 +161,30 @@ function aggregate1hTo4h(candles: Candle[]): Candle[] {
     }));
 }
 
-async function fetchJson(url: string): Promise<unknown> {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Arcametra/1.0' },
-    // No credentials — public endpoints only.
-  });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+/** Per-source fetch timeout in ms (~4s). A slow or dead exchange falls back
+ *  quickly instead of leaving the chart stuck on "Loading..." forever. */
+const FETCH_TIMEOUT_MS = 4000;
+
+async function fetchJsonWithTimeout(url: string, ms = FETCH_TIMEOUT_MS): Promise<unknown> {
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Arcametra/1.0' },
+      signal: ctrl.signal,
+      // No credentials — public endpoints only.
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return res.json();
+  } finally {
+    clearTimeout(timeout);
   }
-  return res.json();
+}
+
+async function fetchJson(url: string): Promise<unknown> {
+  return fetchJsonWithTimeout(url);
 }
 
 async function tryBinance(
@@ -157,7 +203,7 @@ async function tryBinance(
     try {
       const data = (await fetchJson(url.toString())) as unknown[][];
       if (Array.isArray(data) && data.length > 0) {
-        const candles = normalizeBinanceKlines(symbol, timeframe, data);
+        const candles = sortAndDedupeCandles(normalizeBinanceKlines(symbol, timeframe, data));
         if (candles.length > 0) {
           const src = host.includes('data-api') ? 'binance-data-api' : 'binance';
           setSessionSource(src);
@@ -187,7 +233,7 @@ async function tryCoinbase(
     const url = `https://api.exchange.coinbase.com/products/${productId}/candles?granularity=${granularity}`;
     const data = (await fetchJson(url)) as unknown[][];
     if (Array.isArray(data) && data.length > 0) {
-      let candles = normalizeCoinbaseCandles(symbol, timeframe, data);
+      let candles = sortAndDedupeCandles(normalizeCoinbaseCandles(symbol, timeframe, data));
       // Coinbase has no native 4h; aggregate from 1h.
       if (timeframe === '4h') {
         candles = aggregate1hTo4h(candles);
@@ -368,7 +414,7 @@ export class CryptoLiveFeed {
     this.lastClosedTs = 0;
     this.status = 'connecting';
     this.subscribed = true;
-    if (onUpdate) onUpdate(this.currentCandle(), this.status);
+    // Don't emit a zero candle — wait for real data from the socket or REST.
     this.connectWebSocket();
     this.scheduleReconnectIfNeeded();
     this.startVisibilityHandling();
@@ -516,6 +562,9 @@ export class CryptoLiveFeed {
     }
     if (parsed.e !== 'kline' || parsed.s !== this.symbol) return;
 
+    const interval = INTERVAL_TO_BINANCE[this.timeframe];
+    if (!interval || parsed.k.i !== interval) return;
+
     const k = parsed.k;
     const isClosed = k.x === true;
     const candle: LiveCandle = {
@@ -529,16 +578,7 @@ export class CryptoLiveFeed {
     };
 
     // Validate the candle before passing it up.
-    if (
-      !Number.isFinite(candle.open) ||
-      !Number.isFinite(candle.high) ||
-      !Number.isFinite(candle.low) ||
-      !Number.isFinite(candle.close) ||
-      candle.high < candle.low ||
-      (candle.open === candle.high && candle.high === candle.low && candle.low === candle.close)
-    ) {
-      return;
-    }
+    if (!isValidCandle(candle)) return;
 
     // Only emit closed candles newer than the last closed one (backfill dedup).
     // For forming candles (closed=false), always emit so the chart moves live.
@@ -549,16 +589,9 @@ export class CryptoLiveFeed {
     if (this.onUpdate) this.onUpdate(candle, this.status);
   }
 
-  private currentCandle(): LiveCandle {
-    return {
-      ts: Date.now(),
-      open: 0,
-      high: 0,
-      low: 0,
-      close: 0,
-      volume: 0,
-      closed: false,
-    } as LiveCandle;
+  /** No candle to show until we have real data — never emit a zero candle. */
+  private currentCandle(): LiveCandle | null {
+    return null;
   }
 
   // ---- Polling fallback (REST, every 5s, latest candle only) ----
@@ -643,7 +676,10 @@ export class CryptoLiveFeed {
 
   private notify(): void {
     if (this.onUpdate) {
-      this.onUpdate(this.currentCandle(), this.status);
+      // Always propagate status (live/delayed/error/connecting) even when
+      // we have no candle yet; callers use the status for the badge.
+      const c = this.currentCandle();
+      this.onUpdate(c ?? ({} as LiveCandle), this.status);
     }
   }
 }
