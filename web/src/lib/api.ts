@@ -26,6 +26,14 @@ export function clearClientApiCaches(): void {
 }
 
 /**
+ * Clears only the client-side admin users cache (call after plan or ban changes
+ * so the dashboard immediately reflects the update instead of showing stale data).
+ */
+export function clearAdminUsersCache(): void {
+  adminUsersCache.clear();
+}
+
+/**
  * Clears the client-side candle cache (call after /tick or when the user switches markets).
  */
 export function clearClientCandlesCache(): void {

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  fetchAdminUser,
   fetchAdminUsers,
   setAdminUserBan,
+  clearAdminUsersCache,
   updateAdminUserPlan,
   type AdminUser,
 } from '../lib/api';
@@ -61,11 +61,14 @@ export function AdminDashboard({
   const handleBanChange = async (user: AdminUser, isBanned: boolean) => {
     setSaving((prev) => ({ ...prev, [user.id]: true }));
     try {
-      await setAdminUserBan(accessToken, user.id, {
+      const updated = await setAdminUserBan(accessToken, user.id, {
         is_banned: isBanned,
         reason: isBanned ? 'Banned by admin' : null,
       });
-      setRefreshKey((k) => k + 1);
+      setUsers((curr) =>
+        curr.map((u) => (u.id === user.id ? { ...u, is_banned: updated.is_banned } : u)),
+      );
+      clearAdminUsersCache();
       void onMeUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update ban status');
@@ -78,7 +81,6 @@ export function AdminDashboard({
     if (!['free', 'pro', 'max'].includes(plan)) return;
     setSaving((prev) => ({ ...prev, [user.id]: true }));
     try {
-      await fetchAdminUser(accessToken, user.id);
       const updated = await updateAdminUserPlan(accessToken, user.id, {
         plan: plan as 'free' | 'pro' | 'max',
         plan_expires_at: null,
@@ -86,6 +88,7 @@ export function AdminDashboard({
       setUsers((curr) =>
         curr.map((u) => (u.id === user.id ? { ...u, plan: updated.plan, plan_expires_at: updated.plan_expires_at } : u)),
       );
+      clearAdminUsersCache();
       void onMeUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to update plan');
