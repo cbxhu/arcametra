@@ -12,6 +12,8 @@ export type PlanTier = 'free' | 'pro' | 'max';
 const candlesCache = new ClientTtlCache<CandlesResponse>(30 * 1000);
 const meCache = new ClientTtlCache<MeResponse>(60 * 1000);
 const adminUsersCache = new ClientTtlCache<AdminListResponse>(60 * 1000);
+/** Short-lived cache for live prices (~30s TTL) so polling doesn't hammer the server. */
+const livePriceCache = new ClientTtlCache<LivePriceEntry>(30 * 1000);
 
 /**
  * Clears all client-side API caches (call on sign-out or major state change).
@@ -20,6 +22,7 @@ export function clearClientApiCaches(): void {
   candlesCache.clear();
   meCache.clear();
   adminUsersCache.clear();
+  livePriceCache.clear();
 }
 
 /**
@@ -27,6 +30,13 @@ export function clearClientApiCaches(): void {
  */
 export function clearClientCandlesCache(): void {
   candlesCache.clear();
+}
+
+/**
+ * Clears the client-side live price cache (call on symbol switch).
+ */
+export function clearClientLivePriceCache(): void {
+  livePriceCache.clear();
 }
 
 export interface MeResponse {
@@ -121,6 +131,14 @@ export interface CandlesResponse {
   candles: CandleItem[];
   cached: boolean;
   delayed?: boolean;
+}
+
+export interface LivePriceEntry {
+  symbol: string;
+  price: number;
+  ts: string;
+  timeframe: string;
+  source: string;
 }
 
 export interface AnalyzeSuccessResponse {
@@ -515,6 +533,51 @@ export async function fetchNews(
     },
   });
   const data = (await res.json()) as NewsListResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+/**
+ * Fetch the latest live price for a single symbol.
+ * Backed by a short client TTL cache (~30s) so rapid re-fetches don't hit the server.
+ */
+export async function fetchLivePrice(
+  accessToken: string,
+  symbol: string,
+): Promise<LivePriceEntry> {
+  const key = clientCacheKey('live-price', symbol);
+  const cached = livePriceCache.get(key);
+  if (cached) return cached;
+
+  const res = await fetch(`${webEnv.apiUrl}/api/live-price/${encodeURIComponent(symbol)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Cache-Control': 'no-cache',
+    },
+  });
+  const data = (await res.json()) as LivePriceEntry & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  livePriceCache.set(key, data);
+  return data;
+}
+
+/**
+ * Fetch all currently cached live prices (one request, no per-symbol calls).
+ */
+export async function fetchLivePrices(
+  accessToken: string,
+): Promise<{ prices: LivePriceEntry[]; count: number; timestamp: string }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/live-prices`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Cache-Control': 'no-cache',
+    },
+  });
+  const data = (await res.json()) as { prices: LivePriceEntry[]; count: number; timestamp: string } & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
