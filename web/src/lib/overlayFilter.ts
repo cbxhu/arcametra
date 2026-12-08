@@ -45,6 +45,7 @@ const MERGE_DISTANCE_ATR_MULT = 0.15; // merge items within 0.15 x ATR
 const RELEVANCE_ATR_MULT = 3.0; // only items within +/- 3 x ATR of price
 const DEFAULT_MAX_ITEMS = 8;
 const ALL_MAX_ITEMS = 20;
+const MAX_AXIS_LABELS = 3; // last price + entry/SL/TP only
 const RECENT_CANDLES = 5; // show mitigated/swept items only within last ~5 candles
 
 // Priority: lower = more important
@@ -358,8 +359,8 @@ export function overlayFilter(input: OverlayFilterInput): OverlayFilterOutput {
   // 4. Rank and cap
   const capped = rankAndCap(merged, maxItems);
 
-  // 5. Determine axis labels: only last price + entry/SL/TP setups
-  const axisLabels = capped.filter((i) => i.axisLabel);
+  // 5. Determine axis labels: only last price + entry/SL/TP setups, capped at MAX_AXIS_LABELS.
+  const axisLabels = capped.filter((i) => i.axisLabel).slice(0, MAX_AXIS_LABELS);
 
   // 6. Entry setup: the highest-priority setup item (if any)
   const entrySetup = capped.find((i) => i.kind === 'setup' && i.subType === 'entry') ?? null;

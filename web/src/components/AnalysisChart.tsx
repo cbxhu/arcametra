@@ -26,12 +26,20 @@ interface AnalysisChartProps {
   delayed: boolean;
   feedStatus?: 'connecting' | 'live' | 'delayed' | 'error';
   error: string | null;
+  source?: string | null;
+  lastError?: string | null;
   onRefresh: () => void;
   onTimeframeChange?: (timeframe: string) => void;
   forceResetView?: number;
 }
 
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
+
+/** Show at most this many recent candles so autoscale focuses on the current window. */
+const VISIBLE_CANDLES = 100;
+
+/** Max price-axis labels (last price + entry/SL/TP only). */
+const MAX_AXIS_LABELS = 3;
 
 function formatPrice(price: number): string {
   if (!Number.isFinite(price)) return '—';
@@ -44,6 +52,21 @@ function formatPrice(price: number): string {
 
 function candleTime(ts: string): number {
   return Math.floor(Date.parse(ts) / 1000);
+}
+
+/** Format risk-reward to one decimal. */
+function formatRR(rr: number): string {
+  if (!Number.isFinite(rr)) return '—';
+  return rr.toFixed(1);
+}
+
+/** Debug info shown under the chart when ?debug=1 is in the URL. */
+function debugInfo(candles: CandleItem[], source: string, lastError: string | null): string {
+  if (!candles.length) return 'debug: no candles';
+  const closes = candles.map((c) => c.close).filter(Number.isFinite);
+  const min = closes.length ? Math.min(...closes) : 0;
+  const max = closes.length ? Math.max(...closes) : 0;
+  return `debug: source=${source} candles=${candles.length} first=${candles[0].ts} last=${candles[candles.length - 1].ts} min=${min.toFixed(2)} max=${max.toFixed(2)}${lastError ? ' lastError=' + lastError : ''}`;
 }
 
 /** Simple 14-period ATR from OHLC candles (fallback 0 when not enough data). */
@@ -92,6 +115,8 @@ export function AnalysisChart({
   delayed,
   feedStatus = 'connecting',
   error,
+  source = null,
+  lastError = null,
   onRefresh,
   onTimeframeChange,
   forceResetView,
@@ -109,6 +134,7 @@ export function AnalysisChart({
   const resetViewRef = useRef<(() => void) | null>(null);
   const prevSymbolRef = useRef(symbol);
   const prevTimeframeRef = useRef(timeframe);
+  const visibleCandlesRef = useRef<CandleItem[]>([]);
 
   const hasCandles = candles.length > 0;
   const trend = engineOutput?.trend ?? 'range';
@@ -160,6 +186,7 @@ export function AnalysisChart({
           timeVisible: true,
           secondsVisible: false,
           borderColor: '#2d3748',
+          rightOffset: 20,
         },
         rightPriceScale: {
           borderColor: '#2d3748',
@@ -210,9 +237,12 @@ export function AnalysisChart({
     prevSymbolRef.current = symbol;
     prevTimeframeRef.current = timeframe;
 
-    // Set candlestick data (empty array clears the chart on timeframe switch)
+    // Set candlestick data (empty array clears the chart on timeframe switch).
+    // Slice to the last VISIBLE_CANDLES so autoscale focuses on the current window.
+    const visible = candles.slice(-VISIBLE_CANDLES);
+    visibleCandlesRef.current = visible;
     series.setData(
-      candles.map((c) => ({
+      visible.map((c) => ({
         time: candleTime(c.ts) as unknown as Time,
         open: c.open,
         high: c.high,
@@ -234,8 +264,8 @@ export function AnalysisChart({
     priceLinesRef.current = [];
 
     let overlayResult: OverlayFilterOutput | null = null;
-    if (engineOutput && candles.length > 0) {
-      const lastPrice = candles[candles.length - 1].close;
+    if (engineOutput && visible.length > 0) {
+      const lastPrice = visible[visible.length - 1].close;
       const atr = computeATR(candles);
       overlayResult = overlayFilter({
         engineOutput,
@@ -446,6 +476,22 @@ export function AnalysisChart({
       {error && <p className="error-text">{error}</p>}
       {exportError && <p className="error-text">{exportError}</p>}
 
+      {/* Debug line behind ?debug=1 */}
+      {(() => {
+        try {
+          const params = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+          if (params.get('debug') === '1') {
+            const src = source ?? (feedStatus === 'live' ? 'websocket' : feedStatus === 'delayed' ? 'polling' : 'unknown');
+            return (
+              <p className="debug-text">{debugInfo(visibleCandlesRef.current, src, lastError ?? error ?? null)}</p>
+            );
+          }
+        } catch {
+          // ignore
+        }
+        return null;
+      })()}
+
       {/* Timeframe bar (inline buttons above the chart) */}
       {onTimeframeChange && (
         <div className="timeframe-bar">
@@ -529,7 +575,7 @@ export function AnalysisChart({
             {engineOutput.setups.map((setup, idx) => (
               <div key={idx} className="setup-card">
                 <strong className={setup.direction === 'long' ? 'text-bull' : 'text-bear'}>
-                  {setup.direction.toUpperCase()} Setup ({setup.rr}R)
+                  {setup.direction.toUpperCase()} Setup ({formatRR(setup.rr)}R)
                 </strong>
                 <span className="muted-sm">
                   Entry {formatPrice(setup.entry)} · SL {formatPrice(setup.stop)} · TP{' '}

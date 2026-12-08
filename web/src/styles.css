@@ -1096,6 +1096,29 @@
   line-height: 1.4;
 }
 
+/* ---------- Chart header pill row ---------- */
+.pill-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.25rem;
+}
+
+/* ---------- Debug line (?debug=1) ---------- */
+.debug-text {  font-size: 0.7rem;
+  color: #64748b;
+  margin: 0.5rem 0 0.75rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(56, 189, 248, 0.2);
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @layer components {
   /* Tailwind component layer for shadcn/ui overrides */
 }
