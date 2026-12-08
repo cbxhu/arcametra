@@ -116,10 +116,11 @@ Add these to **Render → Environment Variables** as we reach each build step:
      - \`NVIDIA_BASE_URL\` = https://integrate.api.nvidia.com/v1 (optional; this is the default)
      - \`NVIDIA_VISION_MODEL\` = meta/llama-3.2-90b-vision-instruct (optional; auto-discovered if unset)
      - \`NVIDIA_TEXT_MODEL\` = mistralai/mistral-large-4-instruct (optional; auto-discovered if unset)
-     - \`LLM_DAILY_CAP\` = 300 (optional; max LLM calls per day per server process)
+     - \`LLM_DAILY_CAP\` = 300 (optional; max LLM calls per day per server process, shared across screenshot, explanation, news tagging, and chat)
    - Keep all values on Render. Do not put them in Vercel, \`web/.env\`, \`VITE_*\` variables, the browser, or git.
    - To select **Mistral Large 4 exclusively**, set \`NVIDIA_TEXT_MODEL=mistralai/mistral-large-4-instruct\` (and optionally \`NVIDIA_VISION_MODEL\` to a vision model). When set, the model is used exclusively — no auto-fallback to other models.
-   - WebLLM (~500 MB, \`Llama-3.2-1B-Instruct\`) is the browser-side primary for chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
-   - NVIDIA NIM is the server-side secondary for screenshot vision, chart explanation fallback, and news tagging. It receives only compact ICT/SMC results or chart screenshots, has short timeouts/output caps, and falls back to deterministic explanations on failure.
+   - WebLLM (~500 MB, \`Llama-3.2-1B-Instruct\`) is the browser-side primary for AI chat and chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
+   - NVIDIA NIM is the server-side fallback for AI chat (/api/chat), screenshot vision, chart explanation fallback, and news tagging. Chat rate limits: per-user cooldown 3s, per-user daily cap (Free 20 / Pro 60 / Max 120), shared LLM_DAILY_CAP. Super admins bypass chat caps.
+   - Knowledge base: \`knowledge/arcametra.md\` is loaded once at server startup and used as the system prompt for /api/chat. Edit it to update what the assistant knows about Arcametra. See the file for editing instructions.
 7. **News API (Step 9 — Optional)**
    - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.

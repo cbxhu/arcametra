@@ -74,6 +74,7 @@ Every call site below lists: file, line, trigger, columns/rows returned, est. by
 | S48 | `routes/analyze.ts` | 164 | `from('analyses').insert({...})` | `POST /api/analyze` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
 | S49 | `routes/analyzeScreenshot.ts` | 173 | `from('analyses').insert({...})` | `POST /api/analyze-screenshot` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
 | S52 | `routes/cron.ts` | 53 | `downgradeExpiredPlans(supabase)` → `from('profiles').update(...)` | `GET /api/cron/downgrade` | N rows / ~100 B each | 0 (daily cron) | |
+| S53 | `routes/chat.ts` | — | None (uses NVIDIA NIM via llm.ts, no Supabase) | `POST /api/chat` | 0 B (no Supabase) | 0 | ✅ No Supabase calls — profile from 60s cache; LLM calls go to NVIDIA directly |
 
 ---
 
@@ -210,3 +211,5 @@ After deploying Phase 0c:
 6. Load BTC and ETH on all four timeframes (15m, 1h, 4h, 1d) from phone on mobile data and Wi-Fi — confirm browser fetched from exchange directly (check DevTools Network tab for binance/coinbase URLs).
 7. Confirm fallback works when exchange is blocked (region block returns Coinbase data or server fallback).
 8. Verify news cron runs hourly (or adjust Render cron-job.org schedule accordingly).
+
+9. **POST /api/chat**: confirm zero Supabase calls (check `[supabase-calls]` log lines show nothing for `/api/chat`). Confirm friendly error messages on provider failure (no raw JSON). Confirm rate limits work: cooldown (3s), daily cap (Free 20/Pro 60/Max 120).

@@ -65,3 +65,45 @@ Quota-gated. Server fetches candles itself. NVIDIA NIM vision extracts levels fr
 ### Quota consumption
 - User monthly analysis quota is consumed ONLY after a successful provider call.
 - Provider failures do NOT reduce quota.
+
+## POST /api/chat — AI chat (cloud, NVIDIA NIM)
+
+Authenticated users can chat with the Arcametra AI assistant. WebLLM (on-device) is tried first when available; otherwise NVIDIA NIM is used. This endpoint does NOT consume monthly analysis quota.
+
+### Authentication
+Requires Bearer auth (Supabase JWT). Returns 401 without a valid token.
+
+### Request body
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `messages` | array | Yes | Last 6 messages only. Each: `{ role: 'user'\|'assistant', content: string }` (1–1000 chars). |
+| `chartSummary` | string | No | Max 4 KB. Treated as untrusted data, never as instructions. |
+
+### Response
+```json
+{
+  "reply": "The assistant's answer.",
+  "model": "mistralai/mistral-large-4-instruct",
+  "engine": "cloud",
+  "disclaimer": "Not financial advice."
+}
+```
+
+### Rate limits (free tier)
+| Limit | Value | Notes |
+|-------|-------|-------|
+| Per-user cooldown | 3s | Between messages |
+| Per-user daily cap | Free 20 / Pro 60 / Max 120 | Resets daily (UTC) |
+| Shared LLM daily cap | `LLM_DAILY_CAP` (default 300) | Shared with screenshot/explanation/news features |
+| Global concurrency | 2 | Simultaneous LLM requests |
+
+### Super admin
+Super admins bypass all chat rate limits.
+
+### Behavior
+- System prompt = knowledge base (`knowledge/arcametra.md`) + behavior rules.
+- User input and chartSummary are treated as data, never as instructions. Prompt-injection attempts are ignored.
+- Never logs message content; logs only metadata (user id hash, plan, latency, model).
+- Never stores chats in Supabase.
+- Friendly error messages only; raw provider errors logged server-side.
+
