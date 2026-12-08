@@ -481,7 +481,11 @@ export async function bootstrapCandles(
   timeframe: SupportedTimeframe,
   limit = 300,
 ): Promise<CandleRow[]> {
-  const result = await fetch15mCandles(symbol, backfillLimitForTimeframe(timeframe));
+  // Always fetch enough 15m source candles for the highest timeframe (1d) so
+  // aggregation to 1h/4h/1d has sufficient history. Fetching only for the
+  // requested timeframe (e.g. 500 for 15m) leaves 1d with ~5 candles.
+  const sourceLimit = backfillLimitForTimeframe('1d');
+  const result = await fetch15mCandles(symbol, sourceLimit);
   if (result.candles.length === 0) {
     // Provider unavailable (e.g. invalid/expired API key, rate limit). Return empty
     // instead of throwing so the caller can serve cached/stale data or a friendly message.
