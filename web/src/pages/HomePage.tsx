@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { BarChart3, Bot, Image as ImageIcon, Newspaper, Play, ShieldCheck } from 'lucide-react';
 import { Head } from '../components/Head';
 import {
@@ -41,6 +41,11 @@ const PLANS = [
 ] as const;
 
 export function HomePage() {
+  const navigate = useNavigate();
+
+  const goToLogin = () => void navigate('/login');
+  const goToPlans = () => void navigate('/plans');
+
   return (
     <section className="page-container flex flex-col gap-4 sm:gap-6 min-h-screen pt-4 sm:pt-6 pb-24 sm:pb-32 relative">
       <Head
@@ -68,15 +73,11 @@ export function HomePage() {
           economic calendar. Built for traders who want clean, repeatable structure, not noise.
         </CardDescription>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
-          <Button size="lg" className="w-full sm:w-auto">
-            <Link to="/login" className="flex items-center justify-center gap-2">
-              <Play className="w-4 h-4" /> Get started
-            </Link>
+          <Button size="lg" className="w-full sm:w-auto" onClick={goToLogin}>
+            <Play className="w-4 h-4 mr-1.5" /> Get started
           </Button>
-          <Button variant="outline" size="lg" className="w-full sm:w-auto">
-            <Link to="/login" className="flex items-center justify-center gap-2">
-              <BarChart3 className="w-4 h-4" /> Sign in
-            </Link>
+          <Button variant="outline" size="lg" className="w-full sm:w-auto" onClick={goToLogin}>
+            <BarChart3 className="w-4 h-4 mr-1.5" /> Sign in
           </Button>
         </div>
         <CardFooter className="pt-4 border-t border-border/50">
@@ -164,8 +165,8 @@ export function HomePage() {
                 </ul>
               </CardContent>
               <CardFooter className="pt-2 sm:pt-3 border-t border-border/50">
-                <Button variant="outline" className="w-full text-xs sm:text-sm" size="sm">
-                  <Link to="/plans">Choose {plan.name}</Link>
+                <Button variant="outline" className="w-full text-xs sm:text-sm" size="sm" onClick={goToPlans}>
+                  Choose {plan.name}
                 </Button>
               </CardFooter>
             </Card>
@@ -198,10 +199,8 @@ export function HomePage() {
         <CardDescription className="text-xs sm:text-sm text-muted text-sm mt-2 mb-6">
           Sign in — your session restores automatically and you start on Free with 5 analyses per month.
         </CardDescription>
-        <Button size="lg" className="w-full sm:w-auto mx-auto">
-          <Link to="/login" className="flex items-center justify-center gap-2">
-            <BarChart3 className="w-4 h-4" /> Open the app
-          </Link>
+        <Button size="lg" className="w-full sm:w-auto mx-auto" onClick={goToLogin}>
+          <BarChart3 className="w-4 h-4 mr-1.5" /> Open the app
         </Button>
       </Card>
 

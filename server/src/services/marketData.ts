@@ -483,7 +483,9 @@ export async function bootstrapCandles(
 ): Promise<CandleRow[]> {
   const result = await fetch15mCandles(symbol, backfillLimitForTimeframe(timeframe));
   if (result.candles.length === 0) {
-    throw new Error(result.error ?? `No ${symbol} candles are available from the market provider`);
+    // Provider unavailable (e.g. invalid/expired API key, rate limit). Return empty
+    // instead of throwing so the caller can serve cached/stale data or a friendly message.
+    return [];
   }
 
   // Use all fetched candles as the aggregation source so higher timeframes
