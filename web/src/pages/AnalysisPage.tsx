@@ -8,7 +8,7 @@ import {
   type CandleItem,
   type EngineOutput,
 } from '../lib/api';
-import { getCandles, getLiveFeed, type Candle as CryptoCandle, type LiveCandle, type FeedStatus } from '../lib/cryptoFeed';
+import { getCandles, getLiveFeed, isValidCandle, type Candle as CryptoCandle, type LiveCandle, type FeedStatus } from '../lib/cryptoFeed';
 import { useAuthContext } from '../App';
 import { AnalysisChart } from '../components/AnalysisChart';
 import {
@@ -54,6 +54,7 @@ export function AnalysisPage() {
   const [chartDelayed, setChartDelayed] = useState(false);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
+  const [chartSource, setChartSource] = useState<string | null>(null);
   const [analysisReady, setAnalysisReady] = useState(false);
   const [feedStatus, setFeedStatus] = useState<FeedStatus>('connecting');
 
@@ -84,6 +85,8 @@ export function AnalysisPage() {
 
       setChartLoading(true);
       setChartError(null);
+      setResultMsg(null); // clear stale "Saved ..." message on switch
+      setChartSource(null);
       setCandles([]); // clear old candles when switching timeframe/symbol
       setEngineOutput(null);
       setServerExplanation(null);
@@ -100,7 +103,8 @@ export function AnalysisPage() {
             options?.forceFresh ? 500 : 300,
           );
           if (ctrl.signal.aborted) return;
-          const mapped: CandleItem[] = candles.map((c) => ({
+          const valid = candles.filter(isValidCandle);
+          const mapped: CandleItem[] = valid.map((c) => ({
             symbol: targetSymbol,
             timeframe: targetTimeframe,
             ts: new Date(c.ts).toISOString(),
@@ -113,13 +117,16 @@ export function AnalysisPage() {
           setCandles(mapped);
           setChartCached(false);
           setChartDelayed(false);
+          setChartSource('exchange');
         } else {
           // Gold: server-backed /api/candles (Twelve Data, stored in Supabase).
           const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
           if (ctrl.signal.aborted) return;
-          setCandles(data.candles);
+          const valid = data.candles.filter(isValidCandle);
+          setCandles(valid);
           setChartCached(data.cached);
           setChartDelayed(Boolean(data.delayed));
+          setChartSource(data.cached ? 'server-cache' : 'twelve-data');
         }
       } catch (err) {
         if (ctrl.signal.aborted) return;
@@ -153,6 +160,8 @@ export function AnalysisPage() {
 
     liveFeed.subscribe(symbol, timeframe, (candle, status) => {
       setFeedStatus(status);
+      // Ignore status-only notifications (empty candle) and invalid candles.
+      if (!isValidCandle(candle)) return;
       const item: CandleItem = {
         symbol,
         timeframe,
@@ -325,6 +334,8 @@ export function AnalysisPage() {
               delayed={chartDelayed}
               feedStatus={feedStatus}
               error={chartError}
+              source={chartSource}
+              lastError={chartError}
               forceResetView={viewResetKey}
               onRefresh={() => {
                 clearClientCandlesCache();
