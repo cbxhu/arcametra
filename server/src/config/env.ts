@@ -73,7 +73,6 @@ export const env = {
   priceMaxUsd: parsePositiveNumber(process.env.PRICE_MAX_USD, 50),
 
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim() ?? '',
-  telegramMaxChatId: process.env.TELEGRAM_MAX_CHAT_ID?.trim() ?? '',
   telegramContactChatId: process.env.TELEGRAM_CONTACT_CHAT_ID?.trim() ?? '',
 
   superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
