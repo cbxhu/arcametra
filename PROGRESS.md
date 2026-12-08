@@ -22,7 +22,7 @@
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ✅ Done |
 | B | B-chat | WebLLM AI chat with NVIDIA fallback, knowledge base, POST /api/chat | ✅ Done |
 | B | B1 | Server live cache + endpoints | ✅ Done |
-| B | B2 | Live session quota | ⬜ Pending |
+| B | B2 | Live session quota | ✅ Done |
 | B | B3 | Client live behavior | ⬜ Pending |
 | C | C1 | Backtester | ⬜ Pending |
 | C | C2 | Engine upgrades | ⬜ Pending |
@@ -407,6 +407,35 @@
 2. Call again within 60s → served from cache (no Supabase call, check `[supabase-calls]` log shows 0).
 3. Call `GET /api/live-prices` → returns all cached prices.
 4. After a `/tick` cron run, prices refresh from the provider.
+
+---
+
+### B2: Live session quota (Done)
+
+**Files:** `server/src/lib/liveSessionQuota.ts` (new), `server/src/routes/analyze.ts`, `server/src/routes/me.ts`, `web/src/lib/api.ts`, `web/src/components/AccountDashboard.tsx`, `web/src/App.tsx`
+
+**What was built:**
+- **`liveSessionQuota.ts`** — In-memory TTL cache tracking analyses per user within a rolling time window (default 60 minutes). Zero Supabase writes.
+  - Free: 3 analyses per window, Pro: 10 per window, Max: unlimited
+  - Configurable via `LIVE_SESSION_QUOTA_FREE`, `LIVE_SESSION_QUOTA_PRO`, `LIVE_SESSION_QUOTA_MAX`, `LIVE_SESSION_QUOTA_WINDOW_MINS`
+  - `getLiveSessionQuota()` for pre-check/display (no consumption)
+  - `consumeLiveSessionQuota()` consumes one unit; returns `{ allowed, quota }`
+  - `clearLiveSessionQuota()` on logout/plan change
+- **`POST /api/analyze`** — Pre-checks live session quota before running the engine (early feedback). Consumes live session quota after successful analysis. Returns `403 session_quota_exceeded` with friendly message when limit is reached.
+- **`GET /api/me`** — Includes `liveSessionQuota` in the response (windowMinutes, limit, used, remaining, unlimited).
+- **Client** — `MeResponse` type includes `liveSessionQuota`. `AccountDashboard.tsx` displays live session quota alongside monthly quota. `App.tsx` fallback `me` object includes live session quota defaults.
+
+**Tests:**
+- `liveSessionQuota.test.ts` — 8 tests: free tier 3/window, pro tier 10/window, max unlimited, get doesn't consume, clear resets, independent users, cache size reporting.
+- `app.test.ts` — 3 route tests: `GET /api/me` includes `liveSessionQuota`, free tier limited to 3 analyses then 403 `session_quota_exceeded`, max tier unlimited.
+
+**Verification:** server typecheck ✅, `tsc` build ✅, **144/144 server tests pass**; web typecheck ✅, `vite build` ✅.
+
+**To verify by hand:**
+1. Sign in as Free user, run 3 analyses → 4th returns 403 "Live session analysis limit reached."
+2. Wait for the window to expire (default 60 min) or clear cache → analyses work again.
+3. `/api/me` returns `liveSessionQuota` with `used`, `remaining`, `limit`.
+4. Pro/Max users see higher limits (10/unlimited) for live session quota.
 
 ---
 

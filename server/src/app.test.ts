@@ -13,6 +13,8 @@ import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 import { clearUserCooldowns, clearDailyCapForTests, setDailyCapOverride } from './lib/llm.js';
 import { clearUserChatCountsForTests } from './routes/chat.js';
 import { livePriceCache } from './routes/livePrice.js';
+import { clearLiveSessionQuota } from './lib/liveSessionQuota.js';
+import { clearMeCache } from './routes/me.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
 
 // Clear per-user cooldowns and daily LLM cap between tests so state does not
@@ -22,6 +24,8 @@ test.beforeEach(() => {
   clearDailyCapForTests();
   clearUserChatCountsForTests();
   livePriceCache.clear();
+  clearLiveSessionQuota();
+  clearMeCache();
 });
 
 async function startTestServer(options: AppOptions = {}) {
@@ -1737,6 +1741,153 @@ test('GET /api/live-prices returns empty initially', async () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.count, 0);
     assert.deepEqual(res.body.prices, []);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+/// --- Live session quota route tests ---
+
+function makeQuotaServer(options: AppOptions = {}) {
+  return startTestServer({
+    verifyToken: async (token) =>
+      token === 'valid-token' ? { id: 'user-1', email: 'a@b.com' } : null,
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+    ...options,
+  });
+}
+
+test('GET /api/me includes liveSessionQuota', async () => {
+  const freeProfile = makeProfile();
+  const server = await makeQuotaServer({
+    meDeps: {
+      getProfile: async () => freeProfile,
+      getUsage: async () => 0,
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/me', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    assert.ok(res.body.liveSessionQuota, 'liveSessionQuota should be present');
+    const lsq = res.body.liveSessionQuota as Record<string, unknown>;
+    assert.equal(lsq.windowMinutes, 60);
+    assert.equal(lsq.limit, 3); // free tier default
+    assert.equal(lsq.unlimited, false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/analyze enforces live session quota for free tier (3 per window)', async () => {
+  const freeProfile = makeProfile();
+  let analysisCount = 0;
+
+  const server = await makeQuotaServer({
+    analyzeDeps: {
+      getProfile: async () => freeProfile,
+      getCandles: async () => [
+        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+      ],
+      consumeQuota: async (_userId, _month, limit) => {
+        // Always allow monthly quota so we can test live session quota independently.
+        return { allowed: true, quota: buildQuotaSummary('2026-12', limit ?? 5, 0) };
+      },
+      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => {
+        analysisCount += 1;
+        return {
+          id: `analysis-${analysisCount}`,
+          symbol,
+          timeframe,
+          result_json: resultJson,
+          explanation,
+          created_at: new Date().toISOString(),
+        };
+      },
+    },
+  });
+
+  try {
+    // 3 analyses succeed (free live session limit).
+    for (let i = 1; i <= 3; i += 1) {
+      const okRes = await requestJson(server, '/api/analyze', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer valid-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+      });
+      assert.equal(okRes.status, 201, `analysis ${i} should succeed`);
+      assert.ok(okRes.body.liveSessionQuota, 'liveSessionQuota should be in response');
+      const lsq = okRes.body.liveSessionQuota as Record<string, unknown>;
+      assert.equal(lsq.used, i);
+    }
+
+    // 4th analysis is refused with 403 session_quota_exceeded.
+    const blockedRes = await requestJson(server, '/api/analyze', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer valid-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '1h' }),
+    });
+    assert.equal(blockedRes.status, 403);
+    assert.equal(blockedRes.body.error, 'session_quota_exceeded');
+    assert.match(String(blockedRes.body.message), /limit/i);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/analyze allows max tier unlimited live session quota', async () => {
+  const maxProfile = makeProfile({ plan: 'max' });
+  let analysisCount = 0;
+
+  const server = await makeQuotaServer({
+    analyzeDeps: {
+      getProfile: async () => maxProfile,
+      getCandles: async () => [
+        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+      ],
+      consumeQuota: async () => ({
+        allowed: true,
+        quota: buildQuotaSummary('2026-12', null, 0),
+      }),
+      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => {
+        analysisCount += 1;
+        return {
+          id: `analysis-${analysisCount}`,
+          symbol,
+          timeframe,
+          result_json: resultJson,
+          explanation,
+          created_at: new Date().toISOString(),
+        };
+      },
+    },
+  });
+
+  try {
+    // Max tier should allow many analyses without hitting live session limit.
+    for (let i = 1; i <= 5; i += 1) {
+      const okRes = await requestJson(server, '/api/analyze', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer valid-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+      });
+      assert.equal(okRes.status, 201, `max analysis ${i} should succeed`);
+      const lsq = okRes.body.liveSessionQuota as Record<string, unknown>;
+      assert.equal(lsq.unlimited, true, 'max should have unlimited live session quota');
+    }
+    assert.equal(analysisCount, 5);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
