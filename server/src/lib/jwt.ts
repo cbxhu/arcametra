@@ -1,23 +1,38 @@
-import { env } from '../config/env.js';
-
 /**
- * Verifies a Supabase JWT locally using the configured JWT_SECRET.
- * Avoids a network round-trip to Supabase Auth on every authenticated request.
+ * Verifies a Supabase JWT locally using Supabase's published JWKS (JSON Web Key Set).
+ *
+ * Supabase signs access tokens asymmetrically (ES256 / P-256). The public keys are
+ * published at https://<project-ref>.supabase.co/auth/v1/.well-known/jwks.json and
+ * rotated infrequently. We fetch them once per process and cache in memory, avoiding
+ * a network round-trip to Supabase Auth on every authenticated request.
  *
  * Returns the decoded payload (sub = user id, email, role, aal) or null if invalid.
- * Supabase access tokens are HS256-signed JWTs; the JWT_SECRET is shared between
- * the app and Supabase so we can verify the signature ourselves.
+ * Verifies: signature (ES256), issuer (iss='supabase'), audience (aud='authenticated'),
+ * and expiry (exp).
  */
-// Supabase JWT issuer and audience claims we expect.
+const JWKS_PATH = '/auth/v1/.well-known/jwks.json';
+
 const SUPPBASE_ISSUER = 'supabase';
 const SUPPBASE_AUDIENCE = 'authenticated';
 
+// In-memory cache of the JWKS, refreshed on TTL expiry or signature failure.
+type StoredJwk = {
+  kty: string;
+  kid: string;
+  alg: string;
+  crv: string;
+  x: string;
+  y: string;
+};
+
+let jwksCache: { keys: StoredJwk[]; fetchedAt: number } | null = null;
+const JWKS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+
 export async function verifySupabaseJwt(
   token: string,
-  secret?: string,
 ): Promise<{ sub: string; email: string; role: string; aal: string } | null> {
-  const signingSecret = secret ?? env.jwtSecret;
-  if (!secret) {
+  const supabaseUrl = process.env.SUPABASE_URL?.trim();
+  if (!supabaseUrl) {
     return null;
   }
 
@@ -26,74 +41,167 @@ export async function verifySupabaseJwt(
     return null;
   }
 
+  const [headerB64, payloadB64, signatureB64] = parts;
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sigBytes = base64UrlToBytes(signatureB64);
+
+  // Decode the JWT header to find the key id (kid).
+  let header: { alg?: string; kid?: string; typ?: string };
   try {
-    const [headerB64, payloadB64, signatureB64] = parts;
+    header = JSON.parse(new TextDecoder().decode(base64UrlToBytes(headerB64)));
+  } catch {
+    return null;
+  }
+  if (!header.kid) {
+    return null;
+  }
 
-    // Recreate the signing input.
-    const signingInput = `${headerB64}.${payloadB64}`;
+  // Resolve the JWK for this kid, refreshing the cache if needed.
+  let jwk: StoredJwk | undefined;
+  const now = Date.now();
+  if (!jwksCache || now - jwksCache.fetchedAt > JWKS_CACHE_TTL_MS) {
+    const refreshed = await fetchJwks();
+    if (refreshed) {
+      jwksCache = refreshed;
+    }
+  }
+  jwk = jwksCache?.keys.find((k) => k.kid === header.kid);
 
-    // Decode the provided signature (base64url -> bytes).
-    const sigBytes = base64UrlToBytes(signatureB64);
+  // If the key isn't in the cache (key rotation), force a refresh once and retry.
+  if (!jwk) {
+    const refreshed = await fetchJwks(true);
+    if (refreshed) {
+      jwksCache = refreshed;
+      jwk = jwksCache.keys.find((k) => k.kid === header.kid);
+    }
+  }
+  if (!jwk) {
+    return null;
+  }
 
-    // Compute HMAC-SHA256 over the signing input using JWT_SECRET.
-    const keyData = new TextEncoder().encode(signingSecret);
-    const cryptoKey = await crypto.subtle.importKey(
-      'raw',
-      keyData,
-      { name: 'HMAC', hash: 'SHA-256' },
+  // Verify the ES256 signature using the P-256 public key from the JWK.
+  // Node's types don't list 'jwk' for importKey, but it works at runtime in Node 24.
+  let valid = false;
+  try {
+    // Node's @types/node doesn't list 'jwk' for importKey, but it works at runtime in Node 24.
+    const key = await (crypto.subtle as unknown as { importKey: (fmt: string, jwk: unknown, alg: unknown, ext: boolean, usages: string[]) => Promise<CryptoKey> }).importKey(
+      'jwk',
+      {
+        kty: jwk.kty,
+        crv: jwk.crv,
+        x: jwk.x,
+        y: jwk.y,
+      },
+      { name: 'ECDSA', namedCurve: 'P-256' },
       false,
       ['verify'],
     );
-    const valid = await crypto.subtle.verify(
-      'HMAC',
-      cryptoKey,
+    valid = await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      key,
       sigBytes as BufferSource,
       new TextEncoder().encode(signingInput),
     );
-    if (!valid) {
+  } catch {
+    return null;
+  }
+  if (!valid) {
+    return null;
+  }
+
+  // Decode and validate the payload claims.
+  let payload: {
+    sub?: string;
+    email?: string;
+    role?: string;
+    aal?: string;
+    exp?: number;
+    iss?: string;
+    aud?: string | string[];
+  };
+  try {
+    payload = JSON.parse(new TextDecoder().decode(base64UrlToBytes(payloadB64)));
+  } catch {
+    return null;
+  }
+
+  // Verify issuer (Supabase tokens always use iss='supabase').
+  if (payload.iss !== SUPPBASE_ISSUER) {
+    return null;
+  }
+
+  // Verify audience (Supabase access tokens use aud='authenticated').
+  const aud = payload.aud;
+  const audOk =
+    aud === SUPPBASE_AUDIENCE ||
+    (Array.isArray(aud) && aud.includes(SUPPBASE_AUDIENCE));
+  if (!audOk) {
+    return null;
+  }
+
+  // Check expiry if present.
+  if (payload.exp && Date.now() >= payload.exp * 1000) {
+    return null;
+  }
+
+  if (!payload.sub || !payload.role) {
+    return null;
+  }
+
+  return {
+    sub: payload.sub,
+    email: payload.email ?? '',
+    role: payload.role,
+    aal: payload.aal ?? 'aal1',
+  };
+}
+
+/**
+ * Fetches the JWKS from Supabase's well-known endpoint.
+ * If forceRefresh is true, ignores the cache TTL.
+ */
+async function fetchJwks(forceRefresh = false): Promise<{ keys: StoredJwk[]; fetchedAt: number } | null> {
+  const now = Date.now();
+  if (!forceRefresh && jwksCache && now - jwksCache.fetchedAt <= JWKS_CACHE_TTL_MS) {
+    return jwksCache;
+  }
+
+  try {
+    const supabaseUrl = process.env.SUPABASE_URL?.trim();
+    if (!supabaseUrl) {
       return null;
     }
-
-    const payloadJson = new TextDecoder().decode(base64UrlToBytes(payloadB64));
-    const payload = JSON.parse(payloadJson) as {
-      sub?: string;
-      email?: string;
-      role?: string;
-      aal?: string;
-      exp?: number;
-      iss?: string;
-      aud?: string | string[];
+    const jwksUrl = `${supabaseUrl}${JWKS_PATH}`;
+    const response = await fetch(jwksUrl, { headers: { Accept: 'application/json' } });
+    if (!response.ok) {
+      return null;
+    }
+    const json = await response.json() as {
+      keys?: Array<Record<string, unknown>>;
     };
+    const keys = (json.keys ?? [])
+      .filter(
+        (k): k is StoredJwk =>
+          k.kty === 'EC' &&
+          k.crv === 'P-256' &&
+          typeof k.kid === 'string' &&
+          typeof k.x === 'string' &&
+          typeof k.y === 'string',
+      )
+      .map((k) => ({
+        kty: k.kty,
+        kid: k.kid,
+        alg: typeof k.alg === 'string' ? k.alg : 'ES256',
+        crv: k.crv,
+        x: k.x,
+        y: k.y,
+      }));
 
-    // Verify issuer (Supabase tokens always use iss='supabase').
-    if (payload.iss !== SUPPBASE_ISSUER) {
+    if (keys.length === 0) {
       return null;
     }
 
-    // Verify audience (Supabase access tokens use aud='authenticated').
-    const aud = payload.aud;
-    const audOk =
-      aud === SUPPBASE_AUDIENCE ||
-      (Array.isArray(aud) && aud.includes(SUPPBASE_AUDIENCE));
-    if (!audOk) {
-      return null;
-    }
-
-    // Check expiry if present.
-    if (payload.exp && Date.now() >= payload.exp * 1000) {
-      return null;
-    }
-
-    if (!payload.sub || !payload.role) {
-      return null;
-    }
-
-    return {
-      sub: payload.sub,
-      email: payload.email ?? '',
-      role: payload.role,
-      aal: payload.aal ?? 'aal1',
-    };
+    return { keys, fetchedAt: now };
   } catch {
     return null;
   }
@@ -114,4 +222,12 @@ function base64UrlToBytes(input: string): Uint8Array {
     bytes[i] = bin.charCodeAt(i);
   }
   return bytes;
+}
+
+/**
+ * Clears the JWKS cache so the next verification fetches fresh keys.
+ * Exported for tests.
+ */
+export function clearJwksCache(): void {
+  jwksCache = null;
 }
