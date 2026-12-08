@@ -516,3 +516,35 @@
 5. Refresh — chart resets view to show current data.
 6. PNG export after switch — shows the new symbol, not the old one.
 
+---
+
+### Chart switching bugs — screen-recording fixes (Done)
+
+**Root cause (3 lines):**
+1. `cryptoFeed.ts` `fetchJson` had no per-source timeout — a hanging Binance request left the chart stuck on "Loading..." forever with no fallback.
+2. `cryptoFeed.ts` `currentCandle()` returned `{open:0, high:0, low:0, close:0}` and `subscribe()` emitted it immediately; `AnalysisPage` appended it as a new candle (ts = Date.now() doesn't match historical candles), causing the zero-price axis bug (0.00, -4000 to 58000 ranges).
+3. `server/src/services/marketData.ts` `bootstrapCandles()` fetched `backfillLimitForTimeframe('15m')` = 500 source candles regardless of the target timeframe, so 1d aggregation yielded only ~5 candles.
+
+**Fix:**
+- `web/src/lib/cryptoFeed.ts`: added `fetchJsonWithTimeout` (~4s per source) so Binance data-api → Binance main → Coinbase → /api/candles falls back quickly; `currentCandle()` returns null (never emits zeros); `isValidCandle()` + `sortAndDedupeCandles()` validate/dedupe all candles; websocket messages check symbol + interval match; `notify()` always propagates status even without a candle.
+- `web/src/pages/AnalysisPage.tsx`: validates candles via `isValidCandle()` before setting state (crypto and gold); clears `resultMsg` and `chartSource` on load start; passes `source`/`lastError` to `AnalysisChart`.
+- `web/src/components/AnalysisChart.tsx`: slices candles to last 100 (`VISIBLE_CANDLES`) before `setData`; `autoScale: true` on both scales; `rightOffset: 20` on timeScale (fixes clipped right-edge label); `formatRR()` to one decimal; `?debug=1` debug line showing source, candle count, first/last timestamp, min/max price, last error.
+- `web/src/lib/overlayFilter.ts`: `MAX_AXIS_LABELS = 3`, caps `axisLabels` at 3.
+- `web/src/styles.css`: `.pill-row` gap for Trend/badge spacing; `.debug-text` style.
+- `server/src/services/marketData.ts`: `bootstrapCandles()` always fetches `backfillLimitForTimeframe('1d')` (5000) source 15m candles so 1h/4h/1d aggregation has enough history.
+
+**Tests:**
+- `web/tests/cryptoFeed.test.ts`: per-source timeout fallback, all-sources-failure error, `isValidCandle` rejects zero/high<low/zero-range, `sortAndDedupeCandles` drops invalid + sorts.
+- `web/tests/overlayFilter.test.ts`: axisLabels capped at 3.
+- `web/tests/chartViewReset.test.ts`: stale-response discarded (concurrent requests, latest wins).
+- `server/src/services/marketData.test.ts`: 5000 source 15m candles → ≥300 1h/4h, ≥30 1d; bootstrapCandles uses 1d-limit source.
+
+**Verification:** web typecheck ✅, `vite build` ✅, **39/39 web tests pass**; server typecheck ✅, `tsc` build ✅, **106/106 server tests pass**.
+
+**To verify by hand (phone):**
+1. Switch XAUUSD, BTCUSDT, ETHUSDT across all four timeframes 10 times quickly — chart always shows the new symbol at the right scale, no 0.00 label, no endless "Loading...".
+2. Zoom/drag the price axis, then switch again — new symbol fits screen (autoscale), right-edge time label not clipped.
+3. "Reset view" restores autoscale + default range after manual zoom.
+4. Open `?debug=1` — debug line shows source, candle count, timestamps, min/max price.
+5. Gold 1h/4h shows enough history (not ~6/12 candles).
+

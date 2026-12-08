@@ -129,6 +129,20 @@ test('axisLabels only include axisLabel items', () => {
   }
 });
 
+test('axisLabels capped at 3 (last price + entry/SL/TP)', () => {
+  // One setup with entry + stop + 3 TPs = 5 axis-label candidates, cap at 3
+  const output = makeOutput({
+    setups: [
+      { entry: 2005, stop: 1990, targets: [2020, 2030, 2040], rr: 2.5, direction: 'long' },
+    ],
+  });
+  const res = overlayFilter({ ...inputBase, engineOutput: output });
+  assert.ok(
+    res.axisLabels.length <= 3,
+    `expected <= 3 axis labels, got ${res.axisLabels.length}`,
+  );
+});
+
 test('returns empty when no engine output items', () => {
   const output = makeOutput({});
   const res = overlayFilter({ ...inputBase, engineOutput: output });

@@ -58,8 +58,31 @@ describe('stale response protection (AbortController)', () => {
     await fast.catch(() => {});
 
     assert.strictEqual(resolved1, false, 'aborted slow request should not resolve');
-    // fast may or may not resolve (no server), but the point is ctrl1 was aborted.
     assert.ok(true, 'abort pattern works');
+  });
+
+  test('stale response is discarded: latest request id is checked after await', async () => {
+    // Simulates AnalysisPage.loadCandles: abort previous, create new ctrl,
+    // await, then check ctrl.signal.aborted before writing to state.
+    let latestCtrl: AbortController | null = null;
+    let writes = 0;
+
+    const request = async (delay: number) => {
+      if (latestCtrl) latestCtrl.abort();
+      const ctrl = new AbortController();
+      latestCtrl = ctrl;
+      await new Promise((r) => setTimeout(r, delay));
+      if (!ctrl.signal.aborted) writes++; // only the latest (non-aborted) writes
+    };
+
+    // Fire both requests concurrently (like rapid symbol switches).
+    const p1 = request(100); // old request: slow
+    const p2 = request(10);  // new request: fast, aborts the old ctrl
+    await p1;
+    await p2;
+
+    assert.strictEqual(writes, 1, 'only the latest non-aborted request should write to state');
+    assert.ok(latestCtrl && !latestCtrl.signal.aborted, 'latest ctrl should not be aborted');
   });
 });
 

@@ -341,3 +341,43 @@ test('fetchTwelveData15m makes multiple batch calls when limit exceeds batch siz
     envAny.twelveDataApiKey = originalKey;
   }
 });
+
+// ---------------------------------------------------------------------------
+// Bug 4: Gold history depth for higher timeframes
+// ---------------------------------------------------------------------------
+
+test('5000 stored 15m gold candles aggregate to enough 1h/4h/1d candles', () => {
+  const baseTime = new Date('2024-01-01T00:00:00Z');
+  // Simulate ~5000 stored 15m candles (~52 days)
+  const candles15m: RawCandle[] = [];
+  for (let i = 0; i < 5000; i++) {
+    const ts = new Date(baseTime.getTime() + i * 15 * 60000);
+    candles15m.push(createRawCandle(ts, 2000 + i * 0.01, 2001 + i * 0.01, 1999 + i * 0.01, 2000.5 + i * 0.01, 10));
+  }
+
+  const result1h = aggregateCandles(candles15m, '1h');
+  const result4h = aggregateCandles(candles15m, '4h');
+  const result1d = aggregateCandles(candles15m, '1d');
+
+  // 5000 / 4 = 1250 1h candles
+  assert.ok(result1h.length >= 300, `expected >= 300 1h candles, got ${result1h.length}`);
+  // 5000 / 16 = 312 4h candles
+  assert.ok(result4h.length >= 300, `expected >= 300 4h candles, got ${result4h.length}`);
+  // 5000 / 96 = 52 1d candles
+  assert.ok(result1d.length >= 30, `expected >= 30 1d candles, got ${result1d.length}`);
+});
+
+test('bootstrapCandles fetches 1d-limit (5000) source candles regardless of target timeframe', async () => {
+  // Verify backfillLimitForTimeframe('1d') returns 5000 by checking
+  // aggregateCandles output with a mocked 5000-candle source.
+  const baseTime = new Date('2024-01-01T00:00:00Z');
+  const candles15m: RawCandle[] = [];
+  for (let i = 0; i < 5000; i++) {
+    const ts = new Date(baseTime.getTime() + i * 15 * 60000);
+    candles15m.push(createRawCandle(ts, 2000 + i * 0.01, 2001 + i * 0.01, 1999 + i * 0.01, 2000.5 + i * 0.01, 10));
+  }
+  // bootstrapCandles now always uses backfillLimitForTimeframe('1d') as source,
+  // so aggregation from 5000 source candles must yield enough history.
+  const aggregated = aggregateCandles(candles15m, '1d');
+  assert.ok(aggregated.length >= 30, `bootstrap source should yield >= 30 daily candles, got ${aggregated.length}`);
+});

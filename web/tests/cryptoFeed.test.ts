@@ -4,6 +4,8 @@ import {
   getCandles,
   getLiveFeed,
   CryptoLiveFeed,
+  isValidCandle,
+  sortAndDedupeCandles,
   type Candle,
   type FeedStatus,
 } from '../src/lib/cryptoFeed.ts';
@@ -43,7 +45,10 @@ const listeners: Record<string, Array<(e: any) => void>> = {};
 };
 
 function mockFetch(response: unknown, status = 200, delay = 0): void {
-  (globalThis.fetch as unknown) = async () => {
+  (globalThis.fetch as unknown) = async (url: string, opts?: { signal?: AbortSignal }) => {
+    // Honor abort signal so per-source timeout tests work.
+    const signal = opts?.signal;
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (delay > 0) await new Promise((r) => setTimeout(r, delay));
     return {
       ok: status >= 200 && status < 300,
@@ -314,5 +319,121 @@ describe('cryptoFeed getCandles', () => {
     const result = await getCandles('BTCUSDT', '15m', 10);
     assert.ok(result.candles.length > 0);
     assert.strictEqual(result.source, 'binance-data-api');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getCandles timeouts and validation
+// ---------------------------------------------------------------------------
+
+describe('cryptoFeed timeouts and validation', () => {
+  const validKline = [
+    [Date.now() - 900000, '100000', '100100', '99900', '100050', '100', 10, 0, 0, '0', '0', '0'],
+  ];
+
+  test('per-source timeout: slow first source falls back to second', async () => {
+    let callCount = 0;
+    (globalThis.fetch as unknown) = async (url: string, opts?: { signal?: AbortSignal }) => {
+      callCount++;
+      const u = String(url);
+      const signal = opts?.signal;
+      // Honor abort: if already aborted, throw immediately.
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      // First source (binance-data-api) hangs beyond the 4s timeout.
+      if (u.includes('data-api.binance.vision')) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 8000);
+          const onAbort = () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          };
+          if (signal) {
+            if (signal.aborted) { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); }
+            else signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+        return { ok: true, status: 200, json: async () => validKline } as Response;
+      }
+      // Second source (binance main) responds quickly.
+      return { ok: true, status: 200, json: async () => validKline } as Response;
+    };
+
+    const start = Date.now();
+    const result = await getCandles('BTCUSDT', '15m', 10);
+    const elapsed = Date.now() - start;
+
+    assert.ok(result.candles.length > 0, 'should get candles from fallback source');
+    assert.ok(elapsed < 8000, `should not wait for the slow source, took ${elapsed}ms`);
+    assert.strictEqual(result.source, 'binance', 'should fall back to binance main');
+  });
+
+  test('all sources failing throws a clear error', async () => {
+    (globalThis.fetch as unknown) = async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      return { ok: false, status: 500, json: async () => ({}) } as Response;
+    };
+
+    await assert.rejects(
+      getCandles('BTCUSDT', '15m', 10),
+      /No crypto market-data source available|Server candles HTTP/,
+    );
+  });
+
+  test('isValidCandle rejects zero-price candles', () => {
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 0, high: 100, low: 90, close: 95, volume: 10 }),
+      false,
+      'open = 0 should be invalid',
+    );
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 100, high: 0, low: 90, close: 95, volume: 10 }),
+      false,
+      'high = 0 should be invalid',
+    );
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 100, high: 100, low: 0, close: 95, volume: 10 }),
+      false,
+      'low = 0 should be invalid',
+    );
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 100, high: 100, low: 90, close: 0, volume: 10 }),
+      false,
+      'close = 0 should be invalid',
+    );
+  });
+
+  test('isValidCandle rejects high < low and zero-range', () => {
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 100, high: 90, low: 95, close: 92, volume: 10 }),
+      false,
+      'high < low should be invalid',
+    );
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 100, high: 100, low: 100, close: 100, volume: 10 }),
+      false,
+      'zero-range should be invalid',
+    );
+  });
+
+  test('isValidCandle accepts valid candles', () => {
+    assert.strictEqual(
+      isValidCandle({ ts: 1, open: 100, high: 110, low: 90, close: 105, volume: 10 }),
+      true,
+      'valid candle should pass',
+    );
+  });
+
+  test('sortAndDedupeCandles drops invalid and sorts by ts', () => {
+    const now = Date.now();
+    const result = sortAndDedupeCandles([
+      { ts: now, open: 100, high: 110, low: 90, close: 105, volume: 10 },
+      { ts: now - 1000, open: 0, high: 110, low: 90, close: 105, volume: 10 }, // invalid: open=0
+      { ts: now - 2000, open: 100, high: 110, low: 90, close: 105, volume: 10 },
+      { ts: now, open: 101, high: 111, low: 91, close: 106, volume: 10 }, // dup ts, keep last
+    ]);
+    assert.strictEqual(result.length, 2);
+    assert.strictEqual(result[0].ts, now - 2000);
+    assert.strictEqual(result[1].ts, now);
+    assert.strictEqual(result[1].open, 101);
   });
 });
