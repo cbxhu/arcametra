@@ -490,5 +490,5 @@
 6. Crypto live feed: BTC/ETH last candle moves live; "● LIVE" badge (or "Delayed" if WS blocked); switching symbol/timeframe closes old socket and opens new one; tab hide pauses, tab show reconnects + backfills.
 7. Header symbol/timeframe/Save button don't clip on small screens.
 
-
+**Branding** — favicon, apple-touch-icon, 192px icon, og-image, meta tags added to `web/index.html`; `vercel.json` updated to serve static assets directly; 5 of 7 brand files copied (`icon-512.png` and `og-image.png` were not in the provided attachments and remain missing).
 
