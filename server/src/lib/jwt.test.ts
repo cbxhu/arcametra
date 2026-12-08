@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert';
+import { createHmac } from 'node:crypto';
 import { verifySupabaseJwt, clearJwksCache } from './jwt.js';
 
 /**
@@ -21,6 +22,7 @@ type TestJwk = {
 let testPrivateKey: CryptoKey;
 let testPublicJwk: TestJwk;
 const TEST_KID = 'test-kid-123';
+let originalFetch: typeof globalThis.fetch = globalThis.fetch;
 
 async function buildKeyPair(): Promise<void> {
   const { privateKey, publicKey } = await crypto.subtle.generateKey(
@@ -189,5 +191,88 @@ describe('verifySupabaseJwt (JWKS / ES256)', () => {
     const result = await verifySupabaseJwt(token);
     assert.ok(result);
     assert.equal(result.aal, 'aal2');
+  });
+});
+
+describe('verifySupabaseJwt (legacy HMAC-SHA256 fallback)', () => {
+  const legacySecret = 'supabase-legacy-jwt-secret-test';
+
+  function signLegacyHmac(payload: Record<string, unknown>): string {
+    const header = { alg: 'HS256', typ: 'JWT' };
+    const body = {
+      sub: 'user-123',
+      email: 'test@example.com',
+      role: 'authenticated',
+      iss: 'supabase',
+      aud: 'authenticated',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      ...payload,
+    };
+    const signingInput = `${jsonB64(header)}.${jsonB64(body)}`;
+    const sig = createHmac('sha256', legacySecret)
+      .update(signingInput)
+      .digest();
+    return `${signingInput}.${base64UrlEncodeBytes(sig)}`;
+  }
+
+  beforeEach(() => {
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+    process.env.JWT_SECRET = legacySecret;
+    // Ensure JWKS fetch fails so we exercise the HMAC fallback path.
+    globalThis.fetch = async () => {
+      throw new Error('jwks down');
+    };
+    clearJwksCache();
+  });
+
+  afterEach(() => {
+    delete process.env.JWT_SECRET;
+    delete process.env.SUPABASE_URL;
+    globalThis.fetch = originalFetch;
+    clearJwksCache();
+  });
+
+  it('accepts a valid HMAC-SHA256 token signed with the legacy secret', async () => {
+    const token = signLegacyHmac({});
+    const result = await verifySupabaseJwt(token);
+    assert.ok(result);
+    assert.equal(result.sub, 'user-123');
+    assert.equal(result.role, 'authenticated');
+  });
+
+  it('rejects an HMAC-SHA256 token signed with a wrong secret', async () => {
+    const token = signLegacyHmac({});
+    const wrongSig = createHmac('sha256', 'wrong-secret')
+      .update(token.split('.').slice(0, 2).join('.'))
+      .digest();
+    const badToken = `${token.split('.').slice(0, 2).join('.')}.${base64UrlEncodeBytes(wrongSig)}`;
+    const result = await verifySupabaseJwt(badToken);
+    assert.equal(result, null);
+  });
+
+  it('rejects an expired HMAC-SHA256 token', async () => {
+    const expired = signLegacyHmac({ exp: Math.floor(Date.now() / 1000) - 3600 });
+    const result = await verifySupabaseJwt(expired);
+    assert.equal(result, null);
+  });
+
+  it('rejects an HMAC-SHA256 token with wrong audience', async () => {
+    const token = signLegacyHmac({ aud: 'other-audience' });
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+  });
+
+  it('rejects an HMAC-SHA256 token with wrong issuer', async () => {
+    const token = signLegacyHmac({ iss: 'not-supabase' });
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+  });
+
+  it('returns null when JWT_SECRET is not configured', async () => {
+    delete process.env.JWT_SECRET;
+    const token = signLegacyHmac({});
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+    process.env.JWT_SECRET = legacySecret;
   });
 });
