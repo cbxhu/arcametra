@@ -22,6 +22,7 @@ import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
 import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
 import { createContactRouter, type ContactRouteDeps } from './routes/contact.js';
+import { createChatRouter, type ChatRouteDeps } from './routes/chat.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
@@ -32,6 +33,7 @@ export interface AppOptions {
   cronDeps?: CronRouteDeps;
   newsDeps?: NewsRouteDeps;
   contactDeps?: ContactRouteDeps;
+  chatDeps?: ChatRouteDeps;
   meDeps?: MeRouteDeps;
   analyzeDeps?: AnalyzeRouteDeps;
   candlesDeps?: CandlesRouteDeps;
@@ -147,6 +149,8 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
 
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
+
+  app.use('/api', authMiddleware, createChatRouter(options.chatDeps));
 
   // Egress tracking: record approximate outbound bytes for /api responses so
   // operators can monitor Supabase-bound data volume without calling Supabase.

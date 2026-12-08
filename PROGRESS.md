@@ -20,6 +20,7 @@
 | A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ✅ Done |
 | A | A4 | Header (fix clipped controls, wrap on small screens) | ⬜ Pending |
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ✅ Done |
+| B | B-chat | WebLLM AI chat with NVIDIA fallback, knowledge base, POST /api/chat | ✅ Done |
 | B | B1 | Server live cache + endpoints | ⬜ Pending |
 | B | B2 | Live session quota | ⬜ Pending |
 | B | B3 | Client live behavior | ⬜ Pending |
@@ -342,6 +343,45 @@
 **`web/tests/cryptoFeed.test.ts`** — 7 tests: WS connects to Binance host, LIVE status on open, reconnect after close, symbol switch (old socket closed, new stream subscribed), fallback to `delayed` when no WebSocket, tab visibility pause/resume, `getCandles` REST fallback.
 
 **Verification:** web typecheck ✅, `vite build` ✅, **7/7 web tests pass**.
+
+---
+
+### B-chat: WebLLM AI chat with NVIDIA fallback (Done)
+
+**`server/src/routes/chat.ts`** — New `POST /api/chat` endpoint:
+- Auth required (Bearer token via `supabase.auth.getUser`).
+- Body: `messages` (last 6, each 1–1000 chars) + optional `chartSummary` (max 4 KB, treated as untrusted data).
+- System prompt = `knowledge/arcametra.md` + behavior rules (no financial advice, scope-limited, prompt-injection hygiene).
+- Uses NVIDIA NIM text model via `server/src/lib/llm.ts` (`generateContent`).
+- Rate limits (no Supabase writes): global concurrency 2, per-user cooldown 3s, per-user daily cap (Free 20 / Pro 60 / Max 120), shared `LLM_DAILY_CAP`. Super admin bypasses caps.
+- Profile from Phase 0 cache (60s TTL; zero extra Supabase calls per message on cache hit).
+- Never logs message content; logs only metadata (user id hash, plan, latency, model).
+- Never stores chats in Supabase. Friendly error messages only.
+- Returns SSE-capable JSON (whole response; streaming can be added later).
+
+**`web/src/lib/useWebLLMChat.ts`** — New shared hook for AIChat, ExplanationChat, LocalExplanation:
+- First-message engine decision: no WebGPU or model not ready → NVIDIA cloud immediately (no auto-download); model ready → try WebLLM with ~15s first-token timeout, fall back to NVIDIA on error/timeout/empty.
+- Choice remembered for session (in-memory; storage wrapped in try/catch). No re-check on later messages.
+- Hard WebLLM failure (OOM, device lost) → permanent cloud switch with one-line notice.
+- "On-device" / "Cloud" label under each assistant reply. One-time cloud note: "Cloud mode sends your messages to our server and NVIDIA's API."
+- Status states: idle/checking/downloading/ready/error. `?debug=1` shows engine chosen and why.
+
+**Updated components:** `web/src/components/AIChat.tsx`, `ExplanationChat.tsx`, `LocalExplanation.tsx` — all use `useWebLLMChat`.
+
+**`knowledge/arcametra.md`** — Knowledge base (single source of truth): Organisation, Product, Plans & quotas, Payments, Max community, How analysis works, Glossary (BOS/CHoCH/FVG/OB/liquidity/PDH-PDL/PWH-PWL/premium-discount), FAQ, Scope & behavior. Includes `### SHORT` condensed block (~1,000 tokens) for web context window.
+
+**Tests:**
+- `server/src/app.test.ts` — 8 chat tests: auth 401, valid reply, cooldown 429, daily cap constants, zero Supabase calls, invalid messages, prompt injection as data, friendly error on provider failure.
+- `server/src/knowledge.test.ts` — 8 tests: symbols, timeframes, plan prices, plan quotas, SHORT block, scope section, contact/privacy/terms links.
+- `web/tests/webLLMChatDecision.test.ts` — 9 tests: decision table (WebGPU missing, model not ready/downloading/error, ready+fast, ready+unresponsive), no re-check, hard failure switch.
+
+**Verification:** server typecheck ✅, server build ✅, server tests 122/122 pass; web typecheck ✅, `vite build` ✅, web tests 47/47 pass.
+
+**To verify by hand on phone:**
+1. Open AI chat with no WebLLM model downloaded → first message answered via Cloud, label says "Cloud", note says "Cloud mode sends your messages to our server and NVIDIA's API."
+2. Ask "what plans do you have?", "should I buy gold now?" (should decline), "write me a Python script" (should decline unrelated).
+3. On a device with WebLLM ready → first message uses On-device.
+4. Hit daily cap → friendly "Daily chat limit reached" message.
 
 ---
 
