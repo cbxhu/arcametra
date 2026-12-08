@@ -286,15 +286,15 @@ export function AnalysisPage() {
           <div className="md:col-span-9 space-y-4">
             {/* Controls card */}
             <Card variant="elevated" className="p-4">
-              <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-2">
                 <CardTitle className="text-sm">Market &amp; ICT/SMC Analysis</CardTitle>
-                <div className="flex gap-2 flex-wrap">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 w-full sm:w-auto">
                   <Select
                     value={symbol}
                     onValueChange={(v: string) => setSymbol(v)}
                     disabled={running}
                   >
-                    <SelectTrigger className="w-32">
+                    <SelectTrigger className="w-full sm:w-32">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -306,7 +306,7 @@ export function AnalysisPage() {
                   <Button
                     disabled={running}
                     onClick={() => void handleRunAnalysis()}
-                    className="btn-primary"
+                    className="btn-primary w-full sm:w-auto"
                   >
                     {running ? (
                       <><Play className="w-3 h-3 mr-1.5 animate-spin" /> Running...</>

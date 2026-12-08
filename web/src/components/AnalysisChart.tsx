@@ -420,8 +420,8 @@ export function AnalysisChart({
 
   return (
     <div ref={hostRef} className={`status-box ${isFullscreen ? 'fullscreen' : ''}`}>
-      <div className="chart-header">
-        <div className="chart-title-group">
+      <div className="chart-header flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
+        <div className="chart-title-group flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 flex-wrap">
           <h2 className="section-title">{symbol} · {timeframe}</h2>
           <div className="pill-row">
             {hasAnalysis ? (
@@ -438,7 +438,7 @@ export function AnalysisChart({
             )}
           </div>
         </div>
-        <div className="chart-actions">
+        <div className="chart-actions flex flex-col sm:flex-row items-center sm:items-end gap-2 sm:gap-1 flex-wrap w-full sm:w-auto">
           <button
             type="button"
             className="btn btn-secondary btn-sm"
