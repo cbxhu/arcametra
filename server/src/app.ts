@@ -25,6 +25,7 @@ import { createContactRouter, type ContactRouteDeps } from './routes/contact.js'
 import { createChatRouter, type ChatRouteDeps } from './routes/chat.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 import { createLivePriceRouter } from './routes/livePrice.js';
+import { createBacktestRouter, type BacktestRouteDeps } from './routes/backtest.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 
@@ -37,6 +38,7 @@ export interface AppOptions {
   chatDeps?: ChatRouteDeps;
   meDeps?: MeRouteDeps;
   analyzeDeps?: AnalyzeRouteDeps;
+  backtestDeps?: BacktestRouteDeps;
   candlesDeps?: CandlesRouteDeps;
   invoicesDeps?: InvoicesRouteDeps;
   analyzeScreenshotDeps?: AnalyzeScreenshotRouteDeps;
@@ -139,6 +141,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, notBannedMiddleware);
   app.use('/api', authMiddleware, createMeRouter(options.meDeps));
   app.use('/api', authMiddleware, createAnalyzeRouter(options.analyzeDeps));
+  app.use('/api', authMiddleware, createBacktestRouter(options.backtestDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
   app.use('/api', authMiddleware, createInvoicesRouter(options.invoicesDeps));
   app.use(
