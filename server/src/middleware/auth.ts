@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { env, normalizeSecret } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { verifySupabaseJwt } from '../lib/jwt.js';
 
 export interface AuthenticatedUser {
   id: string;
@@ -13,17 +13,28 @@ export interface AuthenticatedRequest extends Request {
   user?: AuthenticatedUser;
 }
 
-export type TokenVerifier = (token: string) => Promise<AuthenticatedUser | null>;
+export type TokenVerifier = (
+  token: string,
+  supabase?: SupabaseClient | null,
+) => Promise<AuthenticatedUser | null>;
 
-async function defaultVerifyToken(token: string): Promise<AuthenticatedUser | null> {
-  const payload = await verifySupabaseJwt(token);
-  if (!payload) {
+export async function defaultVerifyToken(
+  token: string,
+  supabase?: SupabaseClient | null,
+): Promise<AuthenticatedUser | null> {
+  const client = supabase ?? getSupabaseAdmin();
+  if (!client) {
+    return null;
+  }
+
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data?.user) {
     return null;
   }
 
   return {
-    id: payload.sub,
-    email: payload.email,
+    id: data.user.id,
+    email: data.user.email ?? '',
   };
 }
 

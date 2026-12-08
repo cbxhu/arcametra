@@ -6,7 +6,6 @@ import {
   clearProfileCache,
   type CachedProfile,
 } from '../lib/profileCache.js';
-import { verifySupabaseJwt } from '../lib/jwt.js';
 import type { AuthenticatedRequest } from './auth.js';
 
 export interface AdminAuthenticatedRequest extends AuthenticatedRequest {
@@ -125,17 +124,22 @@ export async function requireAdminMfa(
     return;
   }
 
-  // Decode the JWT locally to get the AAL claim — no network call to Supabase Auth.
+  // Ask Supabase Auth to validate the token and return the session (incl. AAL).
+  const supabase = getSupabaseAdmin();
+  if (!supabase) {
+    res.status(503).json({ error: 'supabase_not_configured' });
+    return;
+  }
+
   const authHeader = req.header('authorization') ?? '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
-  const payload = await verifySupabaseJwt(token);
-
-  if (!payload) {
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data?.user) {
     res.status(401).json({ error: 'unauthorized', message: 'Invalid session' });
     return;
   }
 
-  const aal = payload.aal;
+  const aal = (data.user as { aal?: string }).aal;
   if (aal !== 'aal2') {
     res.status(403).json({
       error: 'mfa_required',
