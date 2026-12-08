@@ -82,9 +82,15 @@ export const env = {
   // LLM provider (NVIDIA NIM, OpenAI-compatible). Keep these values on Render only.
   nvidiaApiKey: normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),
 
-  // Legacy Supabase JWT Secret (HMAC-SHA256 shared secret). Used as a fallback
-  // verifier for tokens signed with Supabase's legacy symmetric signing method.
+  // Legacy Supabase JWT Secrets (HMAC-SHA256 shared secrets). Used as fallback
+  // verifiers for tokens signed with Supabase's legacy symmetric signing method.
+  // Supabase may list multiple keys ("still used" and "previously used"); add
+  // each as JWT_SECRET and JWT_SECRET_PREVIOUS in Render env vars.
   jwtSecret: normalizeSecret(process.env.JWT_SECRET, 'JWT_SECRET'),
+  jwtSecretPrevious: normalizeSecret(
+    process.env.JWT_SECRET_PREVIOUS,
+    'JWT_SECRET_PREVIOUS',
+  ),
   nvidiaBaseUrl: process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1',
   nvidiaVisionModel: process.env.NVIDIA_VISION_MODEL?.trim() || '',
   nvidiaTextModel: process.env.NVIDIA_TEXT_MODEL?.trim() || '',

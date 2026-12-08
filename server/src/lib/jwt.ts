@@ -142,13 +142,22 @@ export async function verifySupabaseJwt(
     }
   }
 
-  // Path 2: HMAC-SHA256 via legacy JWT Secret (Supabase's "still used" legacy
-  // symmetric signing method). Used as a fallback when ES256/JWKS is not
-  // applicable (no kid, JWKS unavailable, or signature didn't verify).
+  // Path 2: HMAC-SHA256 via one or more legacy JWT Secrets (Supabase's "still
+  // used" and "previously used" symmetric signing methods). Supabase may list
+  // several keys; add each as JWT_SECRET / JWT_SECRET_PREVIOUS in Render env
+  // vars. Tried as a fallback when ES256/JWKS is not applicable.
   if (!valid) {
-    const jwtSecret = process.env.JWT_SECRET?.trim();
-    if (jwtSecret && verifyLegacyHmac(signingInput, sigBytes, jwtSecret)) {
-      valid = true;
+    const hmacSecrets: string[] = [
+      process.env.JWT_SECRET,
+      process.env.JWT_SECRET_PREVIOUS,
+    ]
+      .map((s) => s?.trim())
+      .filter((s): s is string => Boolean(s));
+    for (const jwtSecret of hmacSecrets) {
+      if (verifyLegacyHmac(signingInput, sigBytes, jwtSecret)) {
+        valid = true;
+        break;
+      }
     }
   }
 
