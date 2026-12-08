@@ -1893,3 +1893,237 @@ test('POST /api/analyze allows max tier unlimited live session quota', async () 
   }
 });
 
+test('GET /api/signal-outcomes requires auth', async () => {
+  const server = await startTestServer();
+  try {
+    const res = await requestJson(server, '/api/signal-outcomes');
+    assert.equal(res.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/signal-outcomes returns outcomes list', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'user@example.com' }),
+    signalOutcomesDeps: {
+      supabase: {
+        from: () => ({
+          select: () => chain,
+        }),
+      } as any,
+    },
+  });
+
+  const chain = {
+    eq: () => chain,
+    order: () => chain,
+    limit: async () => ({
+      data: [
+        {
+          id: 'sig-1',
+          symbol: 'XAUUSD',
+          timeframe: '15m',
+          direction: 'long',
+          entry: 2650,
+          stop_loss: 2640,
+          take_profit: 2670,
+          rr: 2,
+          status: 'hit_tp',
+          created_at: new Date().toISOString(),
+          resolved_at: new Date().toISOString(),
+          resolved_price: 2670,
+          targets: [2670],
+          explanation: null,
+        },
+      ],
+      error: null,
+    }),
+  };
+  try {
+    const res = await requestJson(server, '/api/signal-outcomes', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    const body = res.body as { outcomes: unknown[]; count: number };
+    assert.equal(body.count, 1);
+    assert.equal(body.outcomes.length, 1);
+    const o = body.outcomes[0] as { outcome: string; status: string };
+    assert.equal(o.outcome, 'win');
+    assert.equal(o.status, 'hit_tp');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/signal-outcomes/stats returns aggregate stats', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'user@example.com' }),
+    signalOutcomesDeps: {
+      supabase: {
+        from: () => ({
+          select: () => chain,
+        }),
+      } as any,
+    },
+  });
+
+  const chain = {
+    eq: () => chain,
+    order: () => chain,
+    limit: async () => ({
+      data: [
+        {
+          id: 'sig-1',
+          symbol: 'XAUUSD',
+          timeframe: '15m',
+          direction: 'long',
+          entry: 100,
+          stop_loss: 99,
+          take_profit: 102,
+          rr: 2,
+          status: 'hit_tp',
+          created_at: new Date().toISOString(),
+          resolved_at: new Date().toISOString(),
+          resolved_price: 102,
+          targets: [102],
+          explanation: null,
+        },
+        {
+          id: 'sig-2',
+          symbol: 'XAUUSD',
+          timeframe: '15m',
+          direction: 'long',
+          entry: 100,
+          stop_loss: 99,
+          take_profit: 102,
+          rr: 2,
+          status: 'hit_sl',
+          created_at: new Date().toISOString(),
+          resolved_at: new Date().toISOString(),
+          resolved_price: 99,
+          targets: [102],
+          explanation: null,
+        },
+        {
+          id: 'sig-3',
+          symbol: 'XAUUSD',
+          timeframe: '15m',
+          direction: 'long',
+          entry: 100,
+          stop_loss: 99,
+          take_profit: 102,
+          rr: 2,
+          status: 'active',
+          created_at: new Date().toISOString(),
+          resolved_at: null,
+          resolved_price: null,
+          targets: [102],
+          explanation: null,
+        },
+      ],
+      error: null,
+    }),
+  };
+  try {
+    const res = await requestJson(server, '/api/signal-outcomes/stats', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    const body = res.body as {
+      totalSignals: number;
+      wins: number;
+      losses: number;
+      open: number;
+      winRate: number;
+    };
+    assert.equal(body.totalSignals, 3);
+    assert.equal(body.wins, 1);
+    assert.equal(body.losses, 1);
+    assert.equal(body.open, 1);
+    assert.equal(Math.round(body.winRate), 33);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/signal-outcomes/check requires auth', async () => {
+  const server = await startTestServer();
+  try {
+    const res = await requestJson(server, '/api/signal-outcomes/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prices: { 'XAUUSD:15m': 2655 } }),
+    });
+    assert.equal(res.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('POST /api/signal-outcomes/check returns checked count', async () => {
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'user-1', email: 'user@example.com' }),
+    signalOutcomesDeps: {
+      supabase: {
+        from: (table: string) => {
+          if (table === 'candles') {
+            return {
+              select: () => ({
+                order: async () => ({
+                  data: [
+                    { symbol: 'XAUUSD', timeframe: '15m', close: 2675 },
+                    { symbol: 'BTCUSDT', timeframe: '15m', close: 110000 },
+                  ],
+                  error: null,
+                }),
+              }),
+            };
+          }
+          if (table === 'signals') {
+            return {
+              select: () => ({
+                eq: () => ({
+                  order: async () => ({
+                    data: [
+                      {
+                        id: 'sig-1',
+                        symbol: 'XAUUSD',
+                        timeframe: '15m',
+                        direction: 'long',
+                        entry: 2650,
+                        stop_loss: 2640,
+                        take_profit: 2670,
+                        status: 'active',
+                        created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+                      },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+              update: () => ({
+                eq: async () => ({ data: [{}], error: null }),
+              }),
+            };
+          }
+          return {};
+        },
+      } as any,
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/signal-outcomes/check', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prices: { 'XAUUSD:15m': 2675 } }),
+    });
+    assert.equal(res.status, 200);
+    const body = res.body as { checked: number; resolved: number };
+    assert.equal(body.checked, 1);
+    assert.equal(body.resolved, 1);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
