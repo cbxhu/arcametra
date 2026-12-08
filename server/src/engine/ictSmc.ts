@@ -81,7 +81,7 @@ function roundPrice(value: number): number {
   return Number(value.toFixed(8));
 }
 
-function averageTrueRange(candles: EngineCandle[], period = 14): number {
+export function averageTrueRange(candles: EngineCandle[], period = 14): number {
   if (candles.length < 2) return 0;
   const ranges = candles.slice(1).map((candle, index) =>
     Math.max(

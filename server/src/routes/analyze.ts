@@ -7,6 +7,10 @@ import {
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import {
+  getCachedEngineOutput,
+  setCachedEngineOutput,
+} from '../lib/engineCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   buildQuotaSummary,
@@ -156,9 +160,23 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         candles = [];
       }
 
-      const result = deps.runEngine
-        ? deps.runEngine(rawSymbol, rawTimeframe, candles)
-        : analyzeIctSmc(rawSymbol, rawTimeframe, candles);
+      // Use cached engine output if available (same candles = same result).
+      // This avoids recomputing the ICT/SMC engine on repeated /api/analyze
+      // calls with unchanged data — zero extra compute on cache hit.
+      const cachedEngine = getCachedEngineOutput(
+        rawSymbol,
+        rawTimeframe,
+        candles,
+      );
+      let result: EngineOutput;
+      if (cachedEngine) {
+        result = cachedEngine;
+      } else {
+        result = deps.runEngine
+          ? deps.runEngine(rawSymbol, rawTimeframe, candles)
+          : analyzeIctSmc(rawSymbol, rawTimeframe, candles);
+        setCachedEngineOutput(rawSymbol, rawTimeframe, candles, result);
+      }
       const resultJson = result as unknown as Record<string, unknown>;
       const explanation =
         (await generateLlmExplanation(result, rawSymbol, rawTimeframe)) ??

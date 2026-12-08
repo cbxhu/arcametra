@@ -7,6 +7,10 @@ import {
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import {
+  getCachedEngineOutput,
+  setCachedEngineOutput,
+} from '../lib/engineCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { analyzeScreenshot, type ScreenshotAnalysisResult } from '../services/screenshotAnalysis.js';
 import {
@@ -159,7 +163,15 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
       }
 
       // Step 3: Run ICT/SMC engine on the extracted candles
-      const result = analyzeIctSmc(symbol, timeframe, candles);
+      // Use cached output if available (same extracted candles = same result).
+      const cachedEngine = getCachedEngineOutput(symbol, timeframe, candles);
+      const result: EngineOutput = cachedEngine
+        ? cachedEngine
+        : (() => {
+            const r = analyzeIctSmc(symbol, timeframe, candles);
+            setCachedEngineOutput(symbol, timeframe, candles, r);
+            return r;
+          })();
       const resultJson = result as unknown as Record<string, unknown>;
 
       // Step 4: Generate explanation (LLM or deterministic fallback).
