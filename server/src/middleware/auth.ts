@@ -3,6 +3,30 @@ import type { NextFunction, Request, Response } from 'express';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { env, normalizeSecret } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { TtlCache } from '../lib/cache.js';
+
+/**
+ * Short-TTL cache for Supabase Auth token verification.
+ *
+ * `supabase.auth.getUser(token)` is a network call to Supabase Auth. Without
+ * caching, every authenticated API request hits Supabase Auth, which is the
+ * largest source of Supabase egress on this server. A 30s TTL keeps revoked
+ * tokens out within 30s while dramatically reducing repeated Auth calls for
+ * the same user within a session.
+ */
+const tokenVerifyCache = new TtlCache<string, AuthenticatedUser | null>(30 * 1000);
+
+/**
+ * Clears the token verification cache for a user (call on ban/unban/plan
+ * change so the new state takes effect immediately).
+ */
+export function clearTokenVerifyCache(token?: string): void {
+  if (token) {
+    tokenVerifyCache.delete(token);
+  } else {
+    tokenVerifyCache.clear();
+  }
+}
 
 export interface AuthenticatedUser {
   id: string;
@@ -22,20 +46,24 @@ export async function defaultVerifyToken(
   token: string,
   supabase?: SupabaseClient | null,
 ): Promise<AuthenticatedUser | null> {
+  // Check short-TTL cache first to avoid repeated Supabase Auth network calls.
+  const cached = tokenVerifyCache.get(token);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   const client = supabase ?? getSupabaseAdmin();
   if (!client) {
     return null;
   }
 
   const { data, error } = await client.auth.getUser(token);
-  if (error || !data?.user) {
-    return null;
-  }
+  const user = error || !data?.user
+    ? null
+    : { id: data.user.id, email: data.user.email ?? '' };
 
-  return {
-    id: data.user.id,
-    email: data.user.email ?? '',
-  };
+  tokenVerifyCache.set(token, user);
+  return user;
 }
 
 /**

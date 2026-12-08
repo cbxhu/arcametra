@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 import type { AuthenticatedUser } from '../middleware/auth.js';
+import { clearTokenVerifyCache } from '../middleware/auth.js';
 import { ensureProfile, type PlanTier } from './plans.js';
 import { clearProfileCache } from '../lib/profileCache.js';
 
@@ -709,6 +710,7 @@ export async function activatePaidPlan(
   // not after the 60s TTL. Quota enforcement reads the DB directly, so this
   // ensures the next /api/analyze sees the updated plan immediately.
   clearProfileCache(userId);
+  clearTokenVerifyCache();
 
   return nextExpiresAt;
 }

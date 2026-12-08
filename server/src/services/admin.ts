@@ -3,6 +3,7 @@ import { env } from '../config/env.js';
 import { inspectServiceRoleKey } from '../lib/supabase.js';
 import { getProfileCached, clearProfileCache } from '../lib/profileCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
+import { clearTokenVerifyCache } from '../middleware/auth.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
 
@@ -299,6 +300,8 @@ export async function updateUserPlan(
 
   // Invalidate profile cache so the change is reflected within one request, not 60s.
   clearProfileCache(targetUserId);
+  // Invalidate token verify cache so banned/downgraded users lose access quickly.
+  clearTokenVerifyCache();
 
   return {
     id: data.id,
@@ -366,6 +369,8 @@ export async function setUserBanStatus(
 
   // Invalidate profile cache so the ban status is reflected within one request, not 60s.
   clearProfileCache(targetUserId);
+  // Invalidate token verify cache so banned users lose access quickly.
+  clearTokenVerifyCache();
 
   return {
     id: data.id,
