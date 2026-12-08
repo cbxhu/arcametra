@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Mail, ShieldCheck, Lock, ArrowRight, Send, RefreshCw, UserPlus } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'verify-reset-code' | 'reset-password' | 'verify-otp';
 
 export function AuthCard() {
-  const navigate = useNavigate();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -96,10 +94,12 @@ export function AuthCard() {
       return;
     }
 
-    // If Supabase auto-confirms (email confirmations disabled), session exists → go to app.
+    // If Supabase auto-confirms (email confirmations disabled), session exists → session
+    // is propagated via onAuthStateChange; LoginPage auto-redirects to /analysis.
     // Otherwise user must check email to confirm before signing in.
     if (signUpData?.session) {
-      navigate('/analysis', { replace: true });
+      // Session propagated via onAuthStateChange in AuthProvider.
+      // Do not navigate here — it races with session propagation.
     } else {
       setMessage(
         'Account created. Check your email to confirm your address, then sign in with your password.',
@@ -133,7 +133,9 @@ export function AuthCard() {
       return;
     }
 
-    navigate('/analysis', { replace: true });
+    // Session is propagated via onAuthStateChange in AuthProvider.
+    // LoginPage auto-redirects to /analysis once session && me are ready.
+    // Do not navigate here — it races with session propagation and bounces users back to /login.
   };
 
   /*──────────────────────────────────────────────
@@ -267,12 +269,11 @@ export function AuthCard() {
     }
 
     // If this was a reset-code verification, move to the reset-password form.
-    // Otherwise (sign-in OTP), navigate to the app.
+    // Otherwise (sign-in OTP), session is propagated via onAuthStateChange;
+    // LoginPage auto-redirects to /analysis once session && me are ready.
     if (mode === 'verify-reset-code') {
       setMode('reset-password');
       setMessage('Code verified. Enter your new password below.');
-    } else {
-      navigate('/analysis', { replace: true });
     }
   };
 

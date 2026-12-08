@@ -92,7 +92,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     }
   }, []);
 
-  const loadMe = useCallback(async (accessToken: string) => {
+  const loadMe = useCallback(async (accessToken: string, sess: Session | null) => {
     setMeError(null);
     const maxAttempts = 3;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -121,6 +121,30 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
         } else {
           setMeError(baseMsg);
         }
+        // Last resort: provide a minimal me so the user isn't stuck on /login
+        // when the profile endpoint is temporarily unavailable.
+        setMe({
+          profile: {
+            id: sess?.user.id ?? '',
+            email: sess?.user.email ?? '',
+            telegramUserId: null,
+            createdAt: '',
+          },
+          plan: {
+            stored: 'free',
+            effective: 'free',
+            planExpiresAt: null,
+            monthlyLimit: 5,
+            isSuperAdmin: false,
+          },
+          quota: {
+            month: new Date().toISOString().slice(0, 7),
+            limit: 5,
+            used: 0,
+            remaining: 5,
+            unlimited: false,
+          },
+        });
         return;
       }
     }
@@ -152,9 +176,9 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
 
   useEffect(() => {
     if (session?.access_token) {
-      void loadMe(session.access_token);
+      void loadMe(session.access_token, session);
     }
-  }, [session?.access_token, loadMe]);
+  }, [session, loadMe]);
 
   const handleSignOut = async () => {
     if (supabase) {

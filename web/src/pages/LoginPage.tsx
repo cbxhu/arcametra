@@ -24,6 +24,20 @@ export function LoginPage() {
     return <Navigate to="/analysis" replace />;
   }
 
+  // Session exists but profile still loading (or failed) — show a spinner,
+  // not the login form, so the user isn't stuck staring at a sign-in page
+  // they can't use.
+  if (session && !me) {
+    return (
+      <section className="page-container flex flex-col items-center justify-center min-h-screen pt-16 pb-24 relative">
+        <div className="flex flex-col items-center justify-center gap-3">
+          <Loader2 className="w-8 h-8 text-accent animate-spin" />
+          <p className="text-muted text-sm">Signing in…</p>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="page-container flex flex-col items-center justify-center min-h-screen pt-16 pb-24 relative">
       {/* Decorative alive background blobs */}
