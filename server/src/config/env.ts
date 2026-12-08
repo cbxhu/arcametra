@@ -61,8 +61,7 @@ export const env = {
   ),
 
   cronSecret: normalizeSecret(process.env.CRON_SECRET, 'CRON_SECRET'),
-  jwtSecret: normalizeSecret(process.env.JWT_SECRET, 'JWT_SECRET'),
-  twelveDataApiKey: process.env.TWELVEDATA_API_KEY?.trim() ?? '',
+  twelveDataApiKey: normalizeSecret(process.env.TWELVEDATA_API_KEY, 'TWELVEDATA_API_KEY'),
 
   etherscanApiKey: process.env.ETHERSCAN_API_KEY?.trim() ?? '',
   trongridApiKey: process.env.TRONGRID_API_KEY?.trim() ?? '',

@@ -1,124 +1,193 @@
-import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
-import test from 'node:test';
-import { verifySupabaseJwt } from './jwt.js';
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert';
+import { verifySupabaseJwt, clearJwksCache } from './jwt.js';
 
-function makeToken(
-  payload: Record<string, unknown>,
-  secret: string,
-): string {
-  const header = Buffer.from(
-    JSON.stringify({ alg: 'HS256', typ: 'JWT' }),
-  ).toString('base64url');
-  const payloadB64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const signingInput = `${header}.${payloadB64}`;
-  const sig = createHmac('sha256', secret)
-    .update(signingInput)
-    .digest('base64url');
+/**
+ * Helpers to build and sign ES256 (P-256) JWTs for testing the JWKS verifier.
+ * Supabase signs access tokens asymmetrically (ES256 / P-256); public keys come
+ * from the JWKS endpoint. These tests mock fetch to return a test JWKS.
+ */
 
-  return `${header}.${payloadB64}.${sig}`;
+type TestJwk = {
+  kty: string;
+  kid: string;
+  alg: string;
+  crv: string;
+  x: string;
+  y: string;
+  key_ops?: string[];
+};
+
+let testPrivateKey: CryptoKey;
+let testPublicJwk: TestJwk;
+const TEST_KID = 'test-kid-123';
+
+async function buildKeyPair(): Promise<void> {
+  const { privateKey, publicKey } = await crypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign', 'verify'],
+  );
+  testPrivateKey = privateKey;
+  const exported = (await crypto.subtle.exportKey('jwk', publicKey)) as JsonWebKey;
+  testPublicJwk = {
+    kty: exported.kty!,
+    kid: TEST_KID,
+    alg: exported.alg ?? 'ES256',
+    crv: exported.crv!,
+    x: exported.x!,
+    y: exported.y!,
+    key_ops: ['verify'],
+  };
 }
 
-test('verifySupabaseJwt accepts valid HS256 token with correct iss/aud', async () => {
+function base64UrlEncodeBytes(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function jsonB64(obj: unknown): string {
+  return base64UrlEncodeBytes(new TextEncoder().encode(JSON.stringify(obj)));
+}
+
+async function signJwt(payload: Record<string, unknown>, opts?: { kid?: string; expired?: boolean }): Promise<string> {
+  const header = {
+    alg: 'ES256',
+    typ: 'JWT',
+    kid: opts?.kid ?? TEST_KID,
+  };
   const now = Math.floor(Date.now() / 1000);
-  const token = makeToken(
-    {
-      sub: 'user-1',
-      email: 'trader@example.com',
-      role: 'authenticated',
-      aal: 'aal1',
-      iss: 'supabase',
-      aud: 'authenticated',
-      exp: now + 3600,
-    },
-    'test-secret',
+  const body = {
+    sub: 'user-123',
+    email: 'test@example.com',
+    role: 'authenticated',
+    aal: 'aal1',
+    iss: 'supabase',
+    aud: 'authenticated',
+    exp: opts?.expired ? now - 100 : now + 3600,
+    ...payload,
+  };
+  const signingInput = `${jsonB64(header)}.${jsonB64(body)}`;
+  const sigBytes = await crypto.subtle.sign(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    testPrivateKey,
+    new TextEncoder().encode(signingInput),
   );
+  const signature = base64UrlEncodeBytes(new Uint8Array(sigBytes));
+  return `${signingInput}.${signature}`;
+}
 
-  const result = await verifySupabaseJwt(token, 'test-secret');
-  assert.equal(result?.sub, 'user-1');
-  assert.equal(result?.email, 'trader@example.com');
-  assert.equal(result?.role, 'authenticated');
-  assert.equal(result?.aal, 'aal1');
-});
+describe('verifySupabaseJwt (JWKS / ES256)', () => {
+  let originalFetch: typeof fetch;
+  let jwksResponse: Response | null = null;
+  let originalSupabaseUrl: string | undefined;
 
-test('verifySupabaseJwt rejects expired token', async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const token = makeToken(
-    {
-      sub: 'user-1',
-      email: 'trader@example.com',
-      role: 'authenticated',
-      aal: 'aal1',
-      iss: 'supabase',
-      aud: 'authenticated',
-      exp: now - 3600, // 1 hour ago
-    },
-    'test-secret',
-  );
+  beforeEach(async () => {
+    clearJwksCache();
+    await buildKeyPair();
+    originalFetch = globalThis.fetch as typeof fetch;
+    originalSupabaseUrl = process.env.SUPABASE_URL;
+    process.env.SUPABASE_URL = 'https://test-project.supabase.co';
+  });
 
-  const result = await verifySupabaseJwt(token, 'test-secret');
-  assert.equal(result, null);
-});
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    jwksResponse = null;
+    if (originalSupabaseUrl !== undefined) {
+      process.env.SUPABASE_URL = originalSupabaseUrl;
+    } else {
+      delete process.env.SUPABASE_URL;
+    }
+  });
 
-test('verifySupabaseJwt rejects wrong secret', async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const token = makeToken(
-    {
-      sub: 'user-1',
-      email: 'trader@example.com',
-      role: 'authenticated',
-      aal: 'aal1',
-      iss: 'supabase',
-      aud: 'authenticated',
-      exp: now + 3600,
-    },
-    'wrong-secret',
-  );
+  function mockJwks(keys: TestJwk[]): void {
+    jwksResponse = new Response(JSON.stringify({ keys }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    globalThis.fetch = async () => jwksResponse! as Response;
+  }
 
-  const result = await verifySupabaseJwt(token, 'test-secret');
-  assert.equal(result, null);
-});
+  it('accepts a valid ES256 token with correct iss/aud', async () => {
+    mockJwks([testPublicJwk]);
+    const token = await signJwt({});
+    const result = await verifySupabaseJwt(token);
+    assert.ok(result);
+    assert.equal(result.sub, 'user-123');
+    assert.equal(result.email, 'test@example.com');
+    assert.equal(result.role, 'authenticated');
+    assert.equal(result.aal, 'aal1');
+  });
 
-test('verifySupabaseJwt rejects wrong audience', async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const token = makeToken(
-    {
-      sub: 'user-1',
-      email: 'trader@example.com',
-      role: 'authenticated',
-      aal: 'aal1',
-      iss: 'supabase',
-      aud: 'other-audience',
-      exp: now + 3600,
-    },
-    'test-secret',
-  );
+  it('rejects an expired token', async () => {
+    mockJwks([testPublicJwk]);
+    const token = await signJwt({}, { expired: true });
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+  });
 
-  const result = await verifySupabaseJwt(token, 'test-secret');
-  assert.equal(result, null);
-});
+  it('rejects a token signed with a wrong key (different kid / key)', async () => {
+    mockJwks([testPublicJwk]);
+    const { privateKey: wrongPriv } = await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['sign'],
+    );
+    const header = { alg: 'ES256', typ: 'JWT', kid: 'wrong-kid' };
+    const now = Math.floor(Date.now() / 1000);
+    const body = {
+      sub: 'user-123', email: 'test@example.com', role: 'authenticated',
+      iss: 'supabase', aud: 'authenticated', exp: now + 3600,
+    };
+    const signingInput = `${jsonB64(header)}.${jsonB64(body)}`;
+    const sig = await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      wrongPriv,
+      new TextEncoder().encode(signingInput),
+    );
+    const wrongToken = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(sig))}`;
+    const result = await verifySupabaseJwt(wrongToken);
+    assert.equal(result, null);
+  });
 
-test('verifySupabaseJwt rejects wrong issuer', async () => {
-  const now = Math.floor(Date.now() / 1000);
-  const token = makeToken(
-    {
-      sub: 'user-1',
-      email: 'trader@example.com',
-      role: 'authenticated',
-      aal: 'aal1',
-      iss: 'other-issuer',
-      aud: 'authenticated',
-      exp: now + 3600,
-    },
-    'test-secret',
-  );
+  it('rejects a token with wrong audience', async () => {
+    mockJwks([testPublicJwk]);
+    const token = await signJwt({ aud: 'other-audience' });
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+  });
 
-  const result = await verifySupabaseJwt(token, 'test-secret');
-  assert.equal(result, null);
-});
+  it('rejects a token with wrong issuer', async () => {
+    mockJwks([testPublicJwk]);
+    const token = await signJwt({ iss: 'not-supabase' });
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+  });
 
-test('verifySupabaseJwt rejects malformed token', async () => {
-  assert.equal(await verifySupabaseJwt('not-a-jwt', 'test-secret'), null);
-  assert.equal(await verifySupabaseJwt('a.b', 'test-secret'), null);
-  assert.equal(await verifySupabaseJwt('', 'test-secret'), null);
+  it('rejects a malformed token', async () => {
+    mockJwks([testPublicJwk]);
+    assert.equal(await verifySupabaseJwt('not-a-jwt'), null);
+    assert.equal(await verifySupabaseJwt('a.b'), null);
+    assert.equal(await verifySupabaseJwt(''), null);
+  });
+
+  it('returns null when JWKS fetch fails', async () => {
+    globalThis.fetch = async () => {
+      throw new Error('network down');
+    };
+    const token = await signJwt({});
+    const result = await verifySupabaseJwt(token);
+    assert.equal(result, null);
+  });
+
+  it('reads aal from the token for MFA checks', async () => {
+    mockJwks([testPublicJwk]);
+    const token = await signJwt({ aal: 'aal2' });
+    const result = await verifySupabaseJwt(token);
+    assert.ok(result);
+    assert.equal(result.aal, 'aal2');
+  });
 });
