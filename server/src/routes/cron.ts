@@ -3,7 +3,6 @@ import { getSupabaseAdmin } from '../lib/supabase.js';
 import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
 import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
-import { createChannelInviteLink } from '../services/telegram.js';
 import { invalidateCandlesCache } from '../routes/candles.js';
 import { SUPPORTED_SYMBOLS, SUPPORTED_TIMEFRAMES } from '../config/markets.js';
 
@@ -78,28 +77,7 @@ export function createCronRouter(deps: CronRouteDeps = {}) {
           res.status(503).json({ error: 'supabase_not_configured' });
           return;
         }
-        summary = await runPaymentWatcher(supabase, {
-          onMaxPlanActivated: async (userId) => {
-            const created = await createChannelInviteLink({ memberLimit: 1, expireInDays: 7 });
-            if (created.ok && created.link) {
-              const now = new Date();
-              const expiresAt = new Date(
-                now.getTime() + 7 * 24 * 60 * 60 * 1000,
-              ).toISOString();
-              const { error } = await supabase
-                .from('profiles')
-                .update({
-                  telegram_channel_link: created.link.inviteLink,
-                  telegram_channel_link_created_at: now.toISOString(),
-                  telegram_channel_link_expires_at: expiresAt,
-                })
-                .eq('id', userId);
-              if (error) {
-                throw error;
-              }
-            }
-          },
-        });
+        summary = await runPaymentWatcher(supabase);
       }
 
       res.json({

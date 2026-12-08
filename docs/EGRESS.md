@@ -73,8 +73,6 @@ Every call site below lists: file, line, trigger, columns/rows returned, est. by
 | S47 | `routes/analyze.ts` | 124 | `from('candles').select(...)` | `POST /api/analyze` | ~300 rows / ~25 KB | ~5 (Free quota/month) | Quota-gated; analysis only |
 | S48 | `routes/analyze.ts` | 164 | `from('analyses').insert({...})` | `POST /api/analyze` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
 | S49 | `routes/analyzeScreenshot.ts` | 173 | `from('analyses').insert({...})` | `POST /api/analyze-screenshot` | 1 row / ~400 B | ~5 (Free quota/month) | Saves analysis record |
-| S50 | `routes/telegram.ts` | 107, 175 | `from('profiles').select(...)` / `.update(...)` | Telegram channel link check/create | 1 row / ~200 B | ~0.01 (per Max purchase) | Max plan only |
-| S51 | `routes/cron.ts` | 83 | `from('profiles').update(...).eq('id', userId)` (telegram link) | `runPaymentWatcher` → `onMaxPlanActivated` | 1 row / ~100 B | ~0.01 (per Max payment) | Best-effort; never fails payment |
 | S52 | `routes/cron.ts` | 53 | `downgradeExpiredPlans(supabase)` → `from('profiles').update(...)` | `GET /api/cron/downgrade` | N rows / ~100 B each | 0 (daily cron) | |
 
 ---

@@ -206,7 +206,6 @@
 - **Integrated** into `web/src/components/AccountDashboard.tsx` below the UpgradeCheckout section.
 - **CSS** (`web/src/styles.css`): `.ai-chat`, `.ai-download`, `.ai-messages`, `.ai-message`, `.ai-input-row`, `.ai-input`, `.progress-track`, `.progress-fill`, `.ai-error` styles plus mobile media query.
 - **Verification:** web typecheck ✅, `vite build` ✅, **22/22 web tests pass**; server typecheck ✅, build ✅, **76/76 server tests pass**.
-- Telegram bot single-use invite link (`member_limit=1`) for Max plan users, downgrade/removal on plan expiry.
 
 ### Next: Step 10: Landing page, disclaimers & final polish
 - Public landing/pricing view explaining Free/Pro/Max tiers.
