@@ -21,7 +21,7 @@
 | A | A4 | Header (fix clipped controls, wrap on small screens) | ✅ Done |
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ✅ Done |
 | B | B-chat | WebLLM AI chat with NVIDIA fallback, knowledge base, POST /api/chat | ✅ Done |
-| B | B1 | Server live cache + endpoints | ⬜ Pending |
+| B | B1 | Server live cache + endpoints | ✅ Done |
 | B | B2 | Live session quota | ⬜ Pending |
 | B | B3 | Client live behavior | ⬜ Pending |
 | C | C1 | Backtester | ⬜ Pending |
@@ -382,6 +382,31 @@
 2. Ask "what plans do you have?", "should I buy gold now?" (should decline), "write me a Python script" (should decline unrelated).
 3. On a device with WebLLM ready → first message uses On-device.
 4. Hit daily cap → friendly "Daily chat limit reached" message.
+
+---
+
+### B1: Server live cache + endpoints (Done)
+
+**Files:** `server/src/lib/livePriceCache.ts` (new), `server/src/routes/livePrice.ts` (new), `server/src/services/marketData.ts`, `server/src/app.ts`
+
+**What was built:**
+- **`livePriceCache.ts`** — TTL in-memory cache (60s default) storing the latest close price per symbol. Zero Supabase calls on cache hit.
+- **`GET /api/live-price/:symbol`** — returns `{ symbol, price, ts, timeframe, source }`. Auth required. Cache hit = instant, zero Supabase calls. Cache miss fetches from exchange (crypto) or Supabase (gold), then populates cache.
+- **`GET /api/live-prices`** — returns all cached live prices with count and timestamp.
+- **`tickFetchAndStore()`** — now updates `livePriceCache` after fetching each symbol's candles during the cron tick, so prices stay fresh.
+- Mounted in `app.ts` under `/api` with `authMiddleware` (same as other authenticated routes).
+
+**Tests:**
+- `livePriceCache.test.ts` — 7 tests: set/get, missing symbol, TTL expiry, delete, clear, getAll, size purges expired.
+- `app.test.ts` — 5 route tests: 401 no token, 400 invalid symbol, 200 price from mocked Binance, 404 empty provider, 200 empty live-prices.
+
+**Verification:** server typecheck ✅, `tsc` build ✅, **134/134 server tests pass**.
+
+**To verify by hand:**
+1. Call `GET /api/live-price/BTCUSDT` with a valid Bearer token → returns latest close price, source, and timestamp.
+2. Call again within 60s → served from cache (no Supabase call, check `[supabase-calls]` log shows 0).
+3. Call `GET /api/live-prices` → returns all cached prices.
+4. After a `/tick` cron run, prices refresh from the provider.
 
 ---
 
