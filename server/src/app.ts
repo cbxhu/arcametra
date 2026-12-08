@@ -26,6 +26,7 @@ import { createChatRouter, type ChatRouteDeps } from './routes/chat.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 import { createLivePriceRouter } from './routes/livePrice.js';
 import { createBacktestRouter, type BacktestRouteDeps } from './routes/backtest.js';
+import { createSignalOutcomesRouter, type SignalOutcomesRouteDeps } from './routes/signalOutcomes.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 
@@ -43,6 +44,7 @@ export interface AppOptions {
   invoicesDeps?: InvoicesRouteDeps;
   analyzeScreenshotDeps?: AnalyzeScreenshotRouteDeps;
   adminDeps?: AdminRouteDeps;
+  signalOutcomesDeps?: SignalOutcomesRouteDeps;
   notBannedDeps?: {
     checkBanned?: (userId: string) => Promise<{ banned: boolean; reason: string | null }>;
   };
@@ -155,6 +157,8 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 
   app.use('/api', authMiddleware, createLivePriceRouter());
+
+  app.use('/api', authMiddleware, createSignalOutcomesRouter(options.signalOutcomesDeps ?? { supabase: getSupabaseAdmin() ?? undefined }));
 
   app.use('/api', authMiddleware, createChatRouter(options.chatDeps));
 

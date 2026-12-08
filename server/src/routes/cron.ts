@@ -4,6 +4,7 @@ import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
 import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
 import { invalidateCandlesCache } from '../routes/candles.js';
+import { checkOpenSignals } from '../lib/signalOutcome.js';
 import { SUPPORTED_SYMBOLS, SUPPORTED_TIMEFRAMES } from '../config/markets.js';
 
 export interface CronRouteDeps {
@@ -21,12 +22,33 @@ export async function handleTick(_req: Request, res: Response): Promise<void> {
     const result = await tickFetchAndStore(supabase);
 
     // Invalidate per-symbol/timeframe candle cache entries after storing fresh candles.
-    // This ensures the next /api/candles read fetches from Supabase once (shared cache),
-    // then serves all users from memory until the next tick.
     for (const symbol of SUPPORTED_SYMBOLS) {
       for (const timeframe of SUPPORTED_TIMEFRAMES) {
         invalidateCandlesCache(symbol, timeframe);
       }
+    }
+
+    // Check open signals against the latest close prices and mark hit_tp/hit_sl/expired.
+    const { data: latestCandles, error: candlesError } = await supabase
+      .from('candles')
+      .select('symbol, timeframe, close')
+      .order('ts', { ascending: false });
+
+    let signalChecks = 0;
+    let signalResolved = 0;
+
+    if (!candlesError) {
+      const latestPrices = new Map<string, number>();
+      for (const row of latestCandles ?? []) {
+        const key = `${row.symbol}:${row.timeframe}`;
+        if (!latestPrices.has(key)) {
+          latestPrices.set(key, Number(row.close));
+        }
+      }
+
+      const signalResults = await checkOpenSignals(supabase, latestPrices);
+      signalChecks = signalResults.length;
+      signalResolved = signalResults.filter((r) => r.newStatus !== 'unchanged').length;
     }
 
     res.json({
@@ -35,6 +57,8 @@ export async function handleTick(_req: Request, res: Response): Promise<void> {
       signalsCreated: result.signalsCreated,
       delayed: result.delayed,
       errors: result.errors,
+      signalChecks,
+      signalResolved,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
