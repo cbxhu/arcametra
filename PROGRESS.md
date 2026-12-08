@@ -23,7 +23,7 @@
 | B | B-chat | WebLLM AI chat with NVIDIA fallback, knowledge base, POST /api/chat | ✅ Done |
 | B | B1 | Server live cache + endpoints | ✅ Done |
 | B | B2 | Live session quota | ✅ Done |
-| B | B3 | Client live behavior | ⬜ Pending |
+| B | B3 | Client live behavior | ✅ Done |
 | C | C1 | Backtester | ⬜ Pending |
 | C | C2 | Engine upgrades | ⬜ Pending |
 | C | C3 | Signal outcome log | ⬜ Pending |
@@ -436,6 +436,38 @@
 2. Wait for the window to expire (default 60 min) or clear cache → analyses work again.
 3. `/api/me` returns `liveSessionQuota` with `used`, `remaining`, `limit`.
 4. Pro/Max users see higher limits (10/unlimited) for live session quota.
+
+---
+
+### B3: Client live behavior (Done)
+
+**Files:** `web/src/lib/api.ts`, `web/src/pages/AnalysisPage.tsx`, `web/src/components/AnalysisChart.tsx`, `web/src/config/env.ts`, `web/tests/livePrice.test.ts` (new)
+
+**What was built:**
+
+- **`fetchLivePrice(symbol, accessToken)`** — calls `GET /api/live-price/:symbol`, backed by a ~30s client TTL cache so polling doesn't hammer the server.
+- **`fetchLivePrices(accessToken)`** — calls `GET /api/live-prices` for all cached prices in one request.
+- **`clearClientLivePriceCache()`** — clears the cache on symbol switch (avoids stale cross-symbol prices).
+- **`AnalysisPage.tsx`** — For gold (XAUUSD), polls `/api/live-price` every ~30s to show live price updates. Crypto (BTCUSDT/ETHUSDT) continues using the existing websocket feed (zero server load). Live price state is cleared on symbol switch.
+- **`AnalysisChart.tsx`** — Shows a `● $price` badge in the header pill row when a live price is available, plus a "Price error" badge on failure.
+- **`web/src/config/env.ts`** — Made `import.meta.env` access defensive so the module loads in plain Node.js (Vite always provides it in production).
+- **Tests** — `web/tests/livePrice.test.ts` (8 tests): 200 response parsing, Bearer auth header, 400/404 error handling, `fetchLivePrices`, client TTL cache (no refetch within TTL), cache clear allows refetch, `clearClientApiCaches` clears live price cache.
+
+**Verification:**
+| Check | Result |
+|-------|--------|
+| Web typecheck | ✅ exit 0 |
+| Web `vite build` | ✅ built |
+| Web tests | ✅ **55/55 pass** (47 previous + 8 new livePrice) |
+| Server typecheck | ✅ exit 0 (unaffected) |
+| Push to GitHub | ✅ on `main` |
+
+**To verify by hand (phone, signed in):**
+1. Open `/analysis` with XAUUSD — after ~30s, a `● $2650.50` badge appears in the chart header next to Trend/Cached/Live.
+2. Switch to BTCUSDT → back to XAUUSD — live price badge shows the current XAUUSD price, not a stale BTC price.
+3. Switch to BTCUSDT — the `● LIVE` websocket badge shows (crypto path), no polling badge.
+4. `?debug=1` shows source, candle count, timestamps, min/max price.
+5. Header controls don't clip on small screens (A4 already done).
 
 ---
 
