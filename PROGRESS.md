@@ -18,7 +18,7 @@
 | A | A2 | Chart core (Lightweight Charts) | ✅ Done |
 | B3-crypto | B3-crypto | Live crypto websocket feed (Binance public WS, zero server load, LIVE badge) | ✅ Done |
 | A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ✅ Done |
-| A | A4 | Header (fix clipped controls, wrap on small screens) | ⬜ Pending |
+| A | A4 | Header (fix clipped controls, wrap on small screens) | ✅ Done |
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ✅ Done |
 | B | B-chat | WebLLM AI chat with NVIDIA fallback, knowledge base, POST /api/chat | ✅ Done |
 | B | B1 | Server live cache + endpoints | ⬜ Pending |
@@ -587,4 +587,23 @@
 3. "Reset view" restores autoscale + default range after manual zoom.
 4. Open `?debug=1` — debug line shows source, candle count, timestamps, min/max price.
 5. Gold 1h/4h shows enough history (not ~6/12 candles).
+
+---
+
+### A4: Header clipped controls + mobile wrap (Done)
+
+**Files:** `web/src/components/AnalysisChart.tsx`, `web/src/pages/AnalysisPage.tsx`, `web/src/styles.css`
+
+**Fix:**
+- **AnalysisPage controls:** Symbol Select + "Save & Run Analysis" button now stack vertically on small screens (full-width Select `w-full sm:w-32`, full-width Button `w-full sm:w-auto`), side-by-side on wider screens (`flex-col sm:flex-row`).
+- **AnalysisChart header:** `chart-header` stacks title group + actions vertically on mobile (`flex-col sm:flex-row`), `chart-title-group` wraps title + pill row, `chart-actions` buttons stack vertically on mobile (`flex-col sm:flex-row`, full-width `btn` on mobile, auto on desktop).
+- **styles.css:** Added `.chart-header`, `.chart-title-group`, `.chart-actions` with mobile-first column layout switching to row at 640px+, full-width buttons on mobile.
+
+**Verification:** web typecheck ✅, `vite build` ✅, **47/47 web tests pass**.
+
+**To verify by hand (phone):**
+1. Open `/analysis` on a narrow screen — Symbol Select and "Save & Run Analysis" button stack vertically without clipping.
+2. Chart header: symbol/timeframe title and pill row (Trend, Cached/Live, LIVE badge) don't overlap or clip.
+3. Chart action buttons (Refresh, Reset view, Fullscreen, Download analysis) stack vertically on mobile, side-by-side on desktop.
+4. Rotate between portrait and landscape — no clipping in either orientation.
 
