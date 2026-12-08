@@ -122,10 +122,10 @@ test('createChannelInviteLink returns error on non-ok Telegram response', async 
 
 test('sendChannelMessage sends to the max chat id', async () => {
   setEnv({ TELEGRAM_BOT_TOKEN: '123:ABC', TELEGRAM_MAX_CHAT_ID: '-100123456' });
-  let capturedBody: unknown = null;
+  let capturedBody: Record<string, unknown> = {};
   mockFetch(async (_url, init) => {
     assert.equal(init.method, 'POST');
-    capturedBody = JSON.parse(init.body as string);
+    capturedBody = JSON.parse(init.body as string) as Record<string, unknown>;
     return new Response(
       JSON.stringify({ ok: true, result: { message_id: 42 } }),
       { status: 200, headers: { 'content-type': 'application/json' } },
