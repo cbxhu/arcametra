@@ -24,7 +24,7 @@
 | B | B1 | Server live cache + endpoints | ✅ Done |
 | B | B2 | Live session quota | ✅ Done |
 | B | B3 | Client live behavior | ✅ Done |
-| C | C1 | Backtester | ⬜ Pending |
+| C | C1 | Backtester | ✅ Done |
 | C | C2 | Engine upgrades | ⬜ Pending |
 | C | C3 | Signal outcome log | ⬜ Pending |
 | D | D | Wrap-up | ⬜ Pending |
@@ -468,6 +468,54 @@
 3. Switch to BTCUSDT — the `● LIVE` websocket badge shows (crypto path), no polling badge.
 4. `?debug=1` shows source, candle count, timestamps, min/max price.
 5. Header controls don't clip on small screens (A4 already done).
+
+---
+
+### C1: Backtester (Done)
+
+**Files:** `server/src/lib/backtester.ts` (new), `server/src/lib/backtester.test.ts` (new), `server/src/routes/backtest.ts` (new), `server/src/app.ts`
+
+**What was built:**
+- **`server/src/lib/backtester.ts`** — Pure ICT/SMC historical backtester.
+  - Runs `analyzeIctSmc` on sliding windows of historical candles (one setup per window).
+  - Simulates one trade at a time: entry at setup price, TP at first target, SL at stop price.
+  - Scans subsequent candles for TP hit (win) or SL hit (loss); open trades marked at end of data.
+  - Tracks equity curve (R-based and capital-based), peak equity, max drawdown.
+  - Returns metrics: totalTrades, wins, losses, winRate, avgRR, totalR, profitFactor,
+    maxDrawdown, maxDrawdownPct, initialCapital, finalCapital, totalReturnPct,
+    avgBarsHeld, and per-trade details (entry/exit prices, times, R multiple, bars held).
+  - Configurable: `minLookback` (default 100), `initialCapital` (default 10,000),
+    `riskPerTradePct` (default 1%).
+  - Zero Supabase calls — pure function over candle arrays.
+- **`server/src/routes/backtest.ts`** — `POST /api/backtest` (auth required).
+  - Body: `{ symbol, timeframe, lookbackDays?, initialCapital?, riskPerTradePct? }`.
+  - Fetches historical candles (Supabase for gold/XAUUSD, `deps.getCandles` for crypto
+    via Binance/Coinbase — zero Supabase).
+  - Runs `runBacktest` and returns metrics + trade list.
+  - Minimum 100 candles required; max 5000.
+- **`server/src/app.ts`** — Mounts `createBacktestRouter()` under `/api` with `authMiddleware`.
+
+**Tests:** `server/src/lib/backtester.test.ts` — 4 tests:
+  - No-setup market returns zero trades, valid metrics structure
+  - Insufficient candles (< minLookback) returns zero trades
+  - Open-trade fields preserved at end of data
+  - Default options work (initialCapital=10000, etc.)
+
+**Verification:**
+| Check | Result |
+|-------|--------|
+| Server typecheck | ✅ exit 0 |
+| Server `tsc` build | ✅ dist emitted |
+| Server tests | ✅ **148/148 pass** (4 new backtester tests) |
+| Web typecheck | ✅ exit 0 (unaffected) |
+| Push | ✅ `68336dc` on `main` |
+
+**Hand-check list (signed in, phone):**
+1. Call `POST /api/backtest` with `{ "symbol": "XAUUSD", "timeframe": "15m" }` → returns metrics with `totalTrades`, `winRate`, `avgRR`, `profitFactor`, `maxDrawdownPct`, `trades` array.
+2. Call with `{ "symbol": "BTCUSDT", "timeframe": "1h" }` → crypto path uses Binance/Coinbase (zero Supabase calls, check `[supabase-calls]` log).
+3. Call with insufficient data → returns `400 insufficient_data`.
+4. Call without auth token → returns `401`.
+5. Different `riskPerTradePct` values change `maxDrawdownPct` and `totalReturnPct` accordingly.
 
 ---
 
