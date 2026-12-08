@@ -28,6 +28,8 @@ interface AnalysisChartProps {
   error: string | null;
   source?: string | null;
   lastError?: string | null;
+  livePrice?: { price: number; ts: string; source: string } | null;
+  livePriceError?: string | null;
   onRefresh: () => void;
   onTimeframeChange?: (timeframe: string) => void;
   forceResetView?: number;
@@ -117,6 +119,8 @@ export function AnalysisChart({
   error,
   source = null,
   lastError = null,
+  livePrice = null,
+  livePriceError = null,
   onRefresh,
   onTimeframeChange,
   forceResetView,
@@ -428,10 +432,12 @@ export function AnalysisChart({
               <>
                 <span className={trendClass}>Trend: {trend.toUpperCase()}</span>
                 <span className="pill">{cached ? 'Cached' : 'Live'}</span>
+                {livePrice && <span className="pill">● ${formatPrice(livePrice.price)}</span>}
                 {delayed && <span className="pill pill-warn">Delayed data</span>}
                 {feedStatus === 'live' && <span className="pill pill-live">● LIVE</span>}
                 {feedStatus === 'delayed' && <span className="pill pill-warn">Delayed</span>}
                 {feedStatus === 'error' && <span className="pill pill-warn">Feed error</span>}
+                {livePriceError && <span className="pill pill-warn">Price error</span>}
               </>
             ) : (
               <span className="pill pill-warn">No analysis run yet</span>
