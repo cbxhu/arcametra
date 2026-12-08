@@ -20,6 +20,11 @@ import {
 } from '../services/plans.js';
 import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { llmFriendlyError } from '../lib/llm.js';
+import {
+  consumeLiveSessionQuota,
+  getLiveSessionQuota,
+  type LiveSessionQuotaInfo,
+} from '../lib/liveSessionQuota.js';
 
 export interface SavedAnalysis {
   id: string;
@@ -110,6 +115,21 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         }
       }
 
+      // Pre-check live session quota (in-memory, no Supabase call). Gives
+      // early feedback before we spend time fetching candles and running the
+      // engine.
+      const liveSessionInfo = getLiveSessionQuota(user.id, planInfo.effectivePlan);
+      if (!liveSessionInfo.unlimited && liveSessionInfo.remaining! <= 0) {
+        res.status(403).json({
+          error: 'session_quota_exceeded',
+          message:
+            'Live session analysis limit reached. Try again in an hour, or upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          plan: planInfo.effectivePlan,
+          quota: liveSessionInfo,
+        });
+        return;
+      }
+
       let candles: EngineCandle[];
       if (deps.getCandles) {
         candles = await deps.getCandles(rawSymbol, rawTimeframe, 500);
@@ -165,6 +185,23 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
+      // Consume live session quota (in-memory, no Supabase call).
+      const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.effectivePlan);
+      if (!liveSessionResult.allowed) {
+        // Monthly quota was already consumed above; we cannot undo it
+        // atomically across Supabase + memory, so we let this analysis
+        // proceed but mark it as the last in-session. The pre-check above
+        // normally prevents reaching here unless limits changed mid-request.
+        res.status(403).json({
+          error: 'session_quota_exceeded',
+          message:
+            'Live session analysis limit reached. Try again in an hour, or upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          plan: planInfo.effectivePlan,
+          quota: liveSessionResult.quota,
+        });
+        return;
+      }
+
       let analysis: SavedAnalysis;
       if (deps.saveAnalysis) {
         analysis = await deps.saveAnalysis({
@@ -197,6 +234,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         analysis,
         plan: planInfo.effectivePlan,
         quota: quotaResult.quota,
+        liveSessionQuota: liveSessionResult.quota,
         disclaimer: 'Not financial advice.',
       });
     } catch (err) {

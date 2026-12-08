@@ -14,6 +14,7 @@ import {
   type ProfileRow,
   type QuotaSummary,
 } from '../services/plans.js';
+import { getLiveSessionQuota, type LiveSessionQuotaInfo } from '../lib/liveSessionQuota.js';
 
 export interface MeRouteDeps {
   getProfile?: (user: { id: string; email: string }) => Promise<ProfileRow>;
@@ -32,6 +33,7 @@ const meCache = new TtlCache<string, {
     isSuperAdmin: boolean;
   };
   quota: QuotaSummary;
+  liveSessionQuota: LiveSessionQuotaInfo;
 }>(60 * 1000);
 
 // Approximate response-byte egress tracking per endpoint (kept in memory only;
@@ -90,6 +92,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
 
       const planInfo = resolveEffectivePlan(profile);
       const quota: QuotaSummary = buildQuotaSummary(month, planInfo.monthlyLimit, used);
+      const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.effectivePlan);
 
       const payload = {
         profile: {
@@ -106,6 +109,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           isSuperAdmin: planInfo.isSuperAdmin,
         },
         quota,
+        liveSessionQuota,
       };
 
       meCache.set(key, payload);
