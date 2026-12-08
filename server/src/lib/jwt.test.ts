@@ -275,4 +275,57 @@ describe('verifySupabaseJwt (legacy HMAC-SHA256 fallback)', () => {
     assert.equal(result, null);
     process.env.JWT_SECRET = legacySecret;
   });
+
+  it('accepts an HMAC-SHA256 token signed with JWT_SECRET_PREVIOUS', async () => {
+    const previousSecret = 'supabase-previous-jwt-secret-test';
+    process.env.JWT_SECRET_PREVIOUS = previousSecret;
+
+    const header = { alg: 'HS256', typ: 'JWT' };
+    const body = {
+      sub: 'user-456',
+      email: 'prev@example.com',
+      role: 'authenticated',
+      iss: 'supabase',
+      aud: 'authenticated',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    const signingInput = `${jsonB64(header)}.${jsonB64(body)}`;
+    const sig = createHmac('sha256', previousSecret)
+      .update(signingInput)
+      .digest();
+    const token = `${signingInput}.${base64UrlEncodeBytes(sig)}`;
+
+    const result = await verifySupabaseJwt(token);
+    assert.ok(result);
+    assert.equal(result.sub, 'user-456');
+
+    delete process.env.JWT_SECRET_PREVIOUS;
+  });
+
+  it('accepts an HMAC-SHA256 token signed with JWT_SECRET_PREVIOUS when JWT_SECRET is wrong', async () => {
+    const previousSecret = 'supabase-previous-jwt-secret-test';
+    process.env.JWT_SECRET_PREVIOUS = previousSecret;
+    delete process.env.JWT_SECRET;
+
+    const header = { alg: 'HS256', typ: 'JWT' };
+    const body = {
+      sub: 'user-789',
+      email: 'prev2@example.com',
+      role: 'authenticated',
+      iss: 'supabase',
+      aud: 'authenticated',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    };
+    const signingInput = `${jsonB64(header)}.${jsonB64(body)}`;
+    const sig = createHmac('sha256', previousSecret)
+      .update(signingInput)
+      .digest();
+    const token = `${signingInput}.${base64UrlEncodeBytes(sig)}`;
+
+    const result = await verifySupabaseJwt(token);
+    assert.ok(result);
+    assert.equal(result.sub, 'user-789');
+
+    delete process.env.JWT_SECRET_PREVIOUS;
+  });
 });
