@@ -144,6 +144,13 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
             remaining: 5,
             unlimited: false,
           },
+          liveSessionQuota: {
+            windowMinutes: 60,
+            limit: 3,
+            used: 0,
+            remaining: 3,
+            unlimited: false,
+          },
         });
         return;
       }

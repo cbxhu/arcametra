@@ -148,6 +148,16 @@ export function AccountDashboard({
           <span>Monthly Quota ({me.quota.month})</span>
           <strong>{quotaText}</strong>
         </div>
+        <div className="status-row">
+          <span>Live Session ({me.liveSessionQuota.windowMinutes} min)</span>
+          <strong>
+            {me.liveSessionQuota.unlimited
+              ? 'Unlimited'
+              : `${me.liveSessionQuota.used} / ${me.liveSessionQuota.limit} used (${
+                  me.liveSessionQuota.remaining ?? 0
+                } left)`}
+          </strong>
+        </div>
       </div>
 
       <div className="status-box">

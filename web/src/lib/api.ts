@@ -50,6 +50,13 @@ export interface MeResponse {
     remaining: number | null;
     unlimited: boolean;
   };
+  liveSessionQuota: {
+    windowMinutes: number;
+    limit: number | null;
+    used: number;
+    remaining: number | null;
+    unlimited: boolean;
+  };
 }
 
 export interface CandleItem {
