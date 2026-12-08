@@ -1,0 +1,328 @@
+/**
+ * ICT/SMC historical backtester.
+ *
+ * Runs the pure rule-based ICT/SMC engine (`analyzeIctSmc`) on sliding windows
+ * of historical candle data. Each time the engine produces a setup at a
+ * historical candle, a trade is simulated: entry at the setup's entry price,
+ * stop at the setup's stop price, take-profit at the first target. Subsequent
+ * candles are scanned for a TP hit (win) or SL hit (loss).
+ *
+ * One trade at a time: while a trade is open, new setups are ignored until the
+ * current trade closes (TP or SL).
+ *
+ * All logic is pure (no Supabase, no network). The route layer handles data
+ * fetching.
+ */
+
+import type { EngineCandle } from '../engine/ictSmc.js';
+import { analyzeIctSmc } from '../engine/ictSmc.js';
+
+export interface BacktestTrade {
+  entryIndex: number;
+  entryTime: string;
+  entryPrice: number;
+  stopPrice: number;
+  takeProfit: number;
+  direction: 'long' | 'short';
+  rr: number;
+  outcome: 'win' | 'loss' | 'open';
+  exitIndex?: number;
+  exitTime?: string;
+  exitPrice?: number;
+  rMultiple?: number; // profit/loss in R units (positive = win, negative = loss)
+  barsHeld?: number;
+}
+
+export interface BacktestMetrics {
+  symbol: string;
+  timeframe: string;
+  totalCandles: number;
+  totalTrades: number;
+  wins: number;
+  losses: number;
+  winRate: number; // 0-100
+  avgRR: number;
+  totalR: number; // sum of R multiples
+  profitFactor: number; // gross profit / gross loss (Infinity if no losses)
+  maxDrawdown: number; // in R (largest peak-to-trough drawdown of equity curve)
+  maxDrawdownPct: number; // % of initial capital
+  initialCapital: number;
+  finalCapital: number;
+  totalReturnPct: number;
+  avgBarsHeld: number;
+  trades: BacktestTrade[];
+}
+
+/**
+ * Simulate a single trade from `entryIndex` onward using `candles`.
+ * Returns the trade with outcome determined by TP/SL hits.
+ */
+function simulateTrade(
+  candles: EngineCandle[],
+  entryIndex: number,
+  setup: { entry: number; stop: number; takeProfit: number; direction: 'long' | 'short' },
+): BacktestTrade {
+  const entryCandle = candles[entryIndex];
+  const entryPrice = setup.entry;
+  const stopPrice = setup.stop;
+  const takeProfit = setup.takeProfit;
+  const direction = setup.direction;
+
+  const trade: BacktestTrade = {
+    entryIndex,
+    entryTime: entryCandle.ts.toISOString(),
+    entryPrice,
+    stopPrice,
+    takeProfit,
+    direction,
+    rr: Math.abs((takeProfit - entryPrice) / (entryPrice - stopPrice)),
+    outcome: 'open',
+  };
+
+  // Scan subsequent candles for TP or SL hit.
+  for (let i = entryIndex + 1; i < candles.length; i += 1) {
+    const c = candles[i];
+    let hit: 'tp' | 'sl' | null = null;
+
+    if (direction === 'long') {
+      if (c.low <= stopPrice) {
+        hit = 'sl';
+      } else if (c.high >= takeProfit) {
+        hit = 'tp';
+      }
+    } else {
+      // short: stop is above entry, TP is below entry
+      if (c.high >= stopPrice) {
+        hit = 'sl';
+      } else if (c.low <= takeProfit) {
+        hit = 'tp';
+      }
+    }
+
+    if (hit === 'tp') {
+      trade.outcome = 'win';
+      trade.exitIndex = i;
+      trade.exitTime = c.ts.toISOString();
+      trade.exitPrice = takeProfit;
+      const risk = Math.abs(entryPrice - stopPrice);
+      trade.rMultiple = risk > 0 ? Math.abs((takeProfit - entryPrice) / risk) : 0;
+      trade.barsHeld = i - entryIndex;
+      return trade;
+    }
+    if (hit === 'sl') {
+      trade.outcome = 'loss';
+      trade.exitIndex = i;
+      trade.exitTime = c.ts.toISOString();
+      trade.exitPrice = stopPrice;
+      trade.rMultiple = -1; // lost 1R
+      trade.barsHeld = i - entryIndex;
+      return trade;
+    }
+  }
+
+  // Trade still open at end of data.
+  trade.outcome = 'open';
+  trade.rMultiple = undefined;
+  trade.barsHeld = candles.length - 1 - entryIndex;
+  return trade;
+}
+
+/**
+ * Run a historical backtest of the ICT/SMC engine on `candles`.
+ *
+ * @param candles - Chronologically sorted engine candles (oldest first).
+ * @param symbol - Symbol being backtested (for report labeling).
+ * @param timeframe - Timeframe being backtested.
+ * @param minLookback - Minimum number of candles before the first setup is
+ *   considered (engine needs enough history for swings/zones/structure).
+ * @param initialCapital - Starting capital for drawdown % calculation.
+ * @param riskPerTradePct - Fraction of current equity risked per trade (0-1).
+ *   Used only for equity curve / drawdown %; R-based metrics are unaffected.
+ */
+export function runBacktest(
+  candles: EngineCandle[],
+  symbol: string,
+  timeframe: string,
+  options?: {
+    minLookback?: number;
+    initialCapital?: number;
+    riskPerTradePct?: number;
+  },
+): BacktestMetrics {
+  const minLookback = options?.minLookback ?? 50;
+  const initialCapital = options?.initialCapital ?? 10_000;
+  const riskPerTradePct = options?.riskPerTradePct ?? 0.01;
+
+  const trades: BacktestTrade[] = [];
+  let inTrade = false;
+  let currentTrade: BacktestTrade | null = null;
+
+  // Equity curve tracking (in R units, starting at 0).
+  let equityR = 0;
+  let peakEquityR = 0;
+  let maxDrawdownR = 0;
+
+  for (let i = minLookback; i < candles.length; i += 1) {
+    // If a trade is open, check if it closes on this candle.
+    if (inTrade && currentTrade) {
+      // The trade's entryIndex is < i, so currentTrade was created at an
+      // earlier index. We check whether candle i closes it.
+      const c = candles[i];
+      let hit: 'tp' | 'sl' | null = null;
+
+      if (currentTrade.direction === 'long') {
+        if (c.low <= currentTrade.stopPrice) hit = 'sl';
+        else if (c.high >= currentTrade.takeProfit) hit = 'tp';
+      } else {
+        if (c.high >= currentTrade.stopPrice) hit = 'sl';
+        else if (c.low <= currentTrade.takeProfit) hit = 'tp';
+      }
+
+      if (hit === 'tp') {
+        currentTrade.outcome = 'win';
+        currentTrade.exitIndex = i;
+        currentTrade.exitTime = c.ts.toISOString();
+        currentTrade.exitPrice = currentTrade.takeProfit;
+        currentTrade.rMultiple = currentTrade.rr;
+        currentTrade.barsHeld = i - currentTrade.entryIndex;
+        equityR += currentTrade.rMultiple;
+        inTrade = false;
+        trades.push(currentTrade);
+        currentTrade = null;
+        peakEquityR = Math.max(peakEquityR, equityR);
+        maxDrawdownR = Math.max(maxDrawdownR, peakEquityR - equityR);
+        continue;
+      }
+      if (hit === 'sl') {
+        currentTrade.outcome = 'loss';
+        currentTrade.exitIndex = i;
+        currentTrade.exitTime = c.ts.toISOString();
+        currentTrade.exitPrice = currentTrade.stopPrice;
+        currentTrade.rMultiple = -1;
+        currentTrade.barsHeld = i - currentTrade.entryIndex;
+        equityR += currentTrade.rMultiple;
+        inTrade = false;
+        trades.push(currentTrade);
+        currentTrade = null;
+        peakEquityR = Math.max(peakEquityR, equityR);
+        maxDrawdownR = Math.max(maxDrawdownR, peakEquityR - equityR);
+        continue;
+      }
+      // Trade still open; skip new setup detection this candle.
+      continue;
+    }
+
+    // No open trade: run engine on candles[0..i] to check for a setup.
+    const window = candles.slice(0, i + 1);
+    const output = analyzeIctSmc(symbol, timeframe, window);
+    const setup = output.setups[0];
+    if (!setup) continue;
+
+    // Enter trade at this candle's close (next candle open in real trading,
+    // but we use current close for simplicity — the setup's entry price is
+    // already based on the last candle of the window).
+    currentTrade = simulateTrade(candles, i, {
+      entry: setup.entry,
+      stop: setup.stop,
+      takeProfit: setup.targets[0],
+      direction: setup.direction,
+    });
+    inTrade = true;
+
+    // If simulateTrade returned an immediately closed trade (shouldn't happen
+    // since we start scanning at i+1), handle it.
+    if (currentTrade.outcome !== 'open') {
+      equityR += currentTrade.rMultiple ?? 0;
+      peakEquityR = Math.max(peakEquityR, equityR);
+      maxDrawdownR = Math.max(maxDrawdownR, peakEquityR - equityR);
+      trades.push(currentTrade);
+      currentTrade = null;
+      inTrade = false;
+    }
+  }
+
+  // Close any still-open trade at the last candle price (unrealized).
+  if (inTrade && currentTrade) {
+    const last = candles[candles.length - 1];
+    currentTrade.exitIndex = candles.length - 1;
+    currentTrade.exitTime = last.ts.toISOString();
+    currentTrade.exitPrice = last.close;
+    // Unrealized R: distance from entry to last close, in units of risk.
+    const risk = Math.abs(currentTrade.entryPrice - currentTrade.stopPrice);
+    if (risk > 0) {
+      const priceDiff =
+        currentTrade.direction === 'long'
+          ? last.close - currentTrade.entryPrice
+          : currentTrade.entryPrice - last.close;
+      currentTrade.rMultiple = priceDiff / risk;
+    } else {
+      currentTrade.rMultiple = 0;
+    }
+    currentTrade.barsHeld = currentTrade.exitIndex - currentTrade.entryIndex;
+    trades.push(currentTrade);
+  }
+
+  // ---- Aggregate metrics ----
+  const totalTrades = trades.length;
+  const wins = trades.filter((t) => t.outcome === 'win').length;
+  const losses = trades.filter((t) => t.outcome === 'loss').length;
+  const winRate = totalTrades > 0 ? (wins / totalTrades) * 100 : 0;
+
+  const grossProfit = trades
+    .filter((t) => t.outcome === 'win')
+    .reduce((sum, t) => sum + (t.rMultiple ?? 0), 0);
+  const grossLoss = trades
+    .filter((t) => t.outcome === 'loss')
+    .reduce((sum, t) => sum + Math.abs(t.rMultiple ?? 0), 0);
+  const totalR = grossProfit - grossLoss;
+  const avgRR =
+    wins > 0
+      ? trades
+          .filter((t) => t.outcome === 'win')
+          .reduce((sum, t) => sum + t.rr, 0) / wins
+      : 0;
+  const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0;
+
+  const closedTrades = trades.filter((t) => t.outcome !== 'open');
+  const avgBarsHeld =
+    closedTrades.length > 0
+      ? closedTrades.reduce((sum, t) => sum + (t.barsHeld ?? 0), 0) / closedTrades.length
+      : 0;
+
+  // Equity curve in capital terms (riskPerTradePct of current capital per trade).
+  let capital = initialCapital;
+  let peakCapital = initialCapital;
+  let maxDrawdownCapital = 0;
+  for (const t of trades) {
+    const riskAmount = capital * riskPerTradePct;
+    const pnl = (t.rMultiple ?? 0) * riskAmount;
+    capital += pnl;
+    peakCapital = Math.max(peakCapital, capital);
+    const dd = peakCapital - capital;
+    if (dd > maxDrawdownCapital) maxDrawdownCapital = dd;
+  }
+
+  const maxDrawdownPct = initialCapital > 0 ? (maxDrawdownCapital / initialCapital) * 100 : 0;
+  const finalCapital = capital;
+  const totalReturnPct = initialCapital > 0 ? ((finalCapital - initialCapital) / initialCapital) * 100 : 0;
+
+  return {
+    symbol,
+    timeframe,
+    totalCandles: candles.length,
+    totalTrades,
+    wins,
+    losses,
+    winRate: Number(winRate.toFixed(2)),
+    avgRR: Number(avgRR.toFixed(2)),
+    totalR: Number(totalR.toFixed(2)),
+    profitFactor: Number.isFinite(profitFactor) ? profitFactor : 0,
+    maxDrawdown: Number(maxDrawdownR.toFixed(2)),
+    maxDrawdownPct: Number(maxDrawdownPct.toFixed(2)),
+    initialCapital,
+    finalCapital: Number(finalCapital.toFixed(2)),
+    totalReturnPct: Number(totalReturnPct.toFixed(2)),
+    avgBarsHeld: Number(avgBarsHeld.toFixed(1)),
+    trades,
+  };
+}
