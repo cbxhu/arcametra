@@ -28,7 +28,7 @@ export function LocalExplanation({
         Explanation
       </button>
       <span className="muted-sm">
-        Opens an on-device AI chat about this chart (~500 MB model, downloaded once, shared with AI Chat).
+        Opens an AI chat about this chart (on-device WebLLM with cloud fallback).
       </span>
       {serverExplanation && (
         <div className="p-3 rounded-xl border border-border/50 bg-surface/30">

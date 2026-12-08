@@ -1,9 +1,10 @@
 import { useCallback, useState } from 'react';
-import { useWebLLM } from '../lib/useWebLLM';
+import { useWebLLMChat, type ChatEngine } from '../lib/useWebLLMChat';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  engine?: ChatEngine;
 }
 
 interface AIChatProps {
@@ -17,15 +18,19 @@ interface AIChatProps {
 
 export function AIChat({ context }: AIChatProps = {}) {
   const {
+    engine,
+    engineReason,
+    cloudNoteShown,
     status,
     downloadProgress,
     error,
-    engine,
     isWebGPUAvailable,
     startDownload,
     sendMessage,
     retry,
-  } = useWebLLM();
+    reset,
+    debugInfo,
+  } = useWebLLMChat();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -45,8 +50,11 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
     setSending(true);
 
     try {
-      const output = await sendMessage(SYSTEM_PROMPT, [...messages, userMsg]);
-      setMessages((prev) => [...prev, { role: 'assistant', content: output }]);
+      const { text, engine: usedEngine } = await sendMessage(SYSTEM_PROMPT, [...messages, userMsg]);
+      setMessages((prev) => [
+        ...prev,
+        { role: 'assistant', content: text, engine: usedEngine },
+      ]);
     } catch (err) {
       // Error is handled by the hook internally; just reset sending state
     } finally {
@@ -56,7 +64,10 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
 
   const resetChat = useCallback(() => {
     setMessages([]);
-  }, []);
+    reset();
+  }, [reset]);
+
+  const showCloudNote = cloudNoteShown && engine === 'cloud';
 
   const statusVariant = (status: string) => {
     if (status === 'ready') return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20 badge-pulse';
@@ -64,6 +75,8 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
     if (status === 'error') return 'text-red-400 bg-red-500/10 border-red-500/20 badge-pulse';
     return 'text-slate-400 bg-slate-500/10 border-slate-500/20';
   };
+
+  const isDebug = typeof window !== 'undefined' && window.location.search.includes('debug=1');
 
   return (
     <section className="alive-card p-0">
@@ -74,7 +87,7 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
               <svg className="w-4 h-4 text-slate-900" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
             </div>
-            <h2 className="text-lg font-semibold text-gradient">AI Chat (WebLLM)</h2>
+            <h2 className="text-lg font-semibold text-gradient">AI Chat</h2>
           </div>
           <span className={`px-3 py-1 rounded-full text-xs font-semibold border ${statusVariant(status)}`}>
             {status === 'ready' ? 'Ready' : status === 'downloading' ? 'Downloading...' : status === 'error' ? 'Unavailable' : 'Not downloaded'}
@@ -97,11 +110,11 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
               disabled={status !== 'idle' || !isWebGPUAvailable}
               className="w-full py-3.5 btn-primary text-sm font-semibold"
             >
-              Download AI Model
+              Enable on-device AI
             </button>
             {!isWebGPUAvailable && (
               <p className="text-xs text-red-400 mt-3">
-                WebGPU is not available on this browser. AI chat requires Chrome/Edge with WebGPU support.
+                WebGPU is not available on this browser. AI chat uses the cloud instead.
               </p>
             )}
           </div>
@@ -137,74 +150,93 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
             >
               Retry download
             </button>
+            <p className="text-xs text-muted mt-3">
+              Cloud chat is still available — send a message to use it.
+            </p>
           </div>
         )}
 
-        {/* Ready state */}
-        {status === 'ready' && (
-          <>
-            {/* Messages area */}
-            <div className="h-72 overflow-y-auto border border-border rounded-2xl bg-surface/50 p-4 mb-5 space-y-4">
-              {messages.length === 0 && (
-                <p className="text-muted text-sm text-center py-8">
-                  No messages yet. Ask about ICT/SMC, market structure, news, or trading concepts.
-                </p>
-              )}
-              {messages.map((msg, i) => (
-                <div key={i} className={`flex flex-col gap-1 ${
-                  msg.role === 'user' ? 'items-end' : 'items-start'
-                }`}>
-                  <span className="text-xs text-muted">
-                    {msg.role === 'user' ? 'You' : 'Arcametra AI'}
-                  </span>
-                  <div
-                    className={`max-w-[85%] px-4 py-2.5 rounded-2xl ${
-                      msg.role === 'user'
-                        ? 'bg-gradient-to-br from-accent to-blue-600 text-slate-900 rounded-tl-none shadow-lg shadow-accent/25'
-                        : 'bg-surface border border-border rounded-tr-none'
-                    }`}
-                  >
-                    <p className="text-sm leading-relaxed">{msg.content}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Input area */}
-            <div className="flex gap-2 border-t border-border pt-4">
-              <input
-                className="flex-1 px-4 py-3 rounded-xl bg-surface border border-border text-sm focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-200"
-                type="text"
-                placeholder="Ask about trading, ICT/SMC, markets, or news..."
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.preventDefault();
-                  if (e.key === 'Enter' && !sending) void handleSendMessage();
-                }}
-                disabled={sending || !engine}
-              />
-              <button
-                type="button"
-                disabled={sending || !input.trim() || !engine}
-                onClick={() => void handleSendMessage()}
-                className="px-5 py-3 btn-primary text-sm font-semibold"
-              >
-                {sending ? 'Sending...' : 'Send'}
-              </button>
-              <button
-                type="button"
-                onClick={() => resetChat()}
-                className="px-5 py-3 rounded-xl bg-surface border border-border text-sm text-muted hover:bg-surface/80 transition-colors"
-              >
-                Clear
-              </button>
-            </div>
-
-            <p className="text-xs text-muted text-center mt-4">
-              Disclaimer: Arcametra AI provides general trading information only. Not financial advice.
+        {/* Messages area */}
+        <div className="h-72 overflow-y-auto border border-border rounded-2xl bg-surface/50 p-4 mb-5 space-y-4">
+          {messages.length === 0 && (
+            <p className="text-muted text-sm text-center py-8">
+              No messages yet. Ask about ICT/SMC, market structure, news, or trading concepts.
             </p>
-          </>
+          )}
+          {messages.map((msg, i) => (
+            <div key={i} className={`flex flex-col gap-1 ${
+              msg.role === 'user' ? 'items-end' : 'items-start'
+            }`}>
+              <span className="text-xs text-muted">
+                {msg.role === 'user' ? 'You' : 'Arcametra AI'}
+              </span>
+              <div
+                className={`max-w-[85%] px-4 py-2.5 rounded-2xl ${
+                  msg.role === 'user'
+                    ? 'bg-gradient-to-br from-accent to-blue-600 text-slate-900 rounded-tl-none shadow-lg shadow-accent/25'
+                    : 'bg-surface border border-border rounded-tr-none'
+                }`}
+              >
+                <p className="text-sm leading-relaxed">{msg.content}</p>
+                {msg.role === 'assistant' && msg.engine && (
+                  <p className={`text-[10px] uppercase tracking-wider mt-1 ${
+                    msg.engine === 'on-device'
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-blue-400 font-semibold'
+                  }`}>
+                    {msg.engine === 'on-device' ? 'On-device' : 'Cloud'}
+                  </p>
+                )}
+                {msg.role === 'assistant' && msg.engine === 'cloud' && showCloudNote && i === messages.length - 1 && (
+                  <p className="text-[10px] text-blue-300 mt-1">
+                    Cloud mode sends your messages to our server and NVIDIA's API.
+                  </p>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Input area */}
+        <div className="flex gap-2 border-t border-border pt-4">
+          <input
+            className="flex-1 px-4 py-3 rounded-xl bg-surface border border-border text-sm focus:outline-none focus:ring-2 focus:ring-accent transition-all duration-200"
+            type="text"
+            placeholder="Ask about trading, ICT/SMC, markets, or news..."
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.preventDefault();
+              if (e.key === 'Enter' && !sending) void handleSendMessage();
+            }}
+            disabled={sending}
+          />
+          <button
+            type="button"
+            disabled={sending || !input.trim()}
+            onClick={() => void handleSendMessage()}
+            className="px-5 py-3 btn-primary text-sm font-semibold"
+          >
+            {sending ? 'Sending...' : 'Send'}
+          </button>
+          <button
+            type="button"
+            onClick={resetChat}
+            className="px-5 py-3 rounded-xl bg-surface border border-border text-sm text-muted hover:bg-surface/80 transition-colors"
+          >
+            Clear
+          </button>
+        </div>
+
+        <p className="text-xs text-muted text-center mt-4">
+          Disclaimer: Arcametra AI provides general trading information only. Not financial advice.
+        </p>
+
+        {isDebug && (
+          <div className="mt-4 p-3 rounded-xl bg-surface border border-border/30 text-xs text-muted">
+            <div className="font-semibold mb-1">Debug (chat):</div>
+            <div className="break-all">{debugInfo}</div>
+          </div>
         )}
       </div>
     </section>

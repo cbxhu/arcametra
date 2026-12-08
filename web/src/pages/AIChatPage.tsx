@@ -28,7 +28,7 @@ export function AIChatPage() {
             </div>
             <div>
               <CardTitle className="text-xl text-gradient">AI Chat</CardTitle>
-              <p className="text-muted text-sm">Trading assistant powered by WebLLM (on-device)</p>
+              <p className="text-muted text-sm">Trading assistant — on-device WebLLM with cloud fallback</p>
             </div>
           </div>
           <Link to="/analysis" className="text-accent hover:underline text-sm flex items-center gap-1">
