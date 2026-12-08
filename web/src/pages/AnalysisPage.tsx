@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CreditCard, BarChart3, RefreshCw, Play, LogOut } from 'lucide-react';
 import {
   ApiError,
@@ -62,12 +62,33 @@ export function AnalysisPage() {
   const [running, setRunning] = useState(false);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [viewResetKey, setViewResetKey] = useState(0);
+
+  // AbortController for the in-flight candles request so stale responses
+  // (e.g. old symbol resolving after a switch) never overwrite the chart.
+  const abortCtrlRef = useRef<AbortController | null>(null);
+
+  const abortCurrentRequest = useCallback(() => {
+    if (abortCtrlRef.current) {
+      abortCtrlRef.current.abort();
+      abortCtrlRef.current = null;
+    }
+  }, []);
 
   const loadCandles = useCallback(
     async (targetSymbol: string, targetTimeframe: string, options?: { forceFresh?: boolean }) => {
+      // Cancel any previous request so only the latest can update the chart.
+      abortCurrentRequest();
+      const ctrl = new AbortController();
+      abortCtrlRef.current = ctrl;
+
       setChartLoading(true);
       setChartError(null);
       setCandles([]); // clear old candles when switching timeframe/symbol
+      setEngineOutput(null);
+      setServerExplanation(null);
+      setAnalysisReady(false);
+      setViewResetKey((k) => k + 1); // tell the chart to reset autoscale + range
       try {
         const isCrypto = targetSymbol === 'BTCUSDT' || targetSymbol === 'ETHUSDT';
 
@@ -78,6 +99,7 @@ export function AnalysisPage() {
             targetTimeframe,
             options?.forceFresh ? 500 : 300,
           );
+          if (ctrl.signal.aborted) return;
           const mapped: CandleItem[] = candles.map((c) => ({
             symbol: targetSymbol,
             timeframe: targetTimeframe,
@@ -94,24 +116,26 @@ export function AnalysisPage() {
         } else {
           // Gold: server-backed /api/candles (Twelve Data, stored in Supabase).
           const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
+          if (ctrl.signal.aborted) return;
           setCandles(data.candles);
           setChartCached(data.cached);
           setChartDelayed(Boolean(data.delayed));
         }
-        setEngineOutput(null);
-        setServerExplanation(null);
-        setAnalysisReady(false);
       } catch (err) {
+        if (ctrl.signal.aborted) return;
         if (err instanceof ApiError) {
           setChartError(err.payload.message || err.message);
         } else {
           setChartError(err instanceof Error ? err.message : 'Unable to load chart candles');
         }
       } finally {
-        setChartLoading(false);
+        if (!ctrl.signal.aborted) {
+          abortCtrlRef.current = null;
+          setChartLoading(false);
+        }
       }
     },
-    [accessToken],
+    [accessToken, abortCurrentRequest],
   );
 
   useEffect(() => {
@@ -301,6 +325,7 @@ export function AnalysisPage() {
               delayed={chartDelayed}
               feedStatus={feedStatus}
               error={chartError}
+              forceResetView={viewResetKey}
               onRefresh={() => {
                 clearClientCandlesCache();
                 void loadCandles(symbol, timeframe, { forceFresh: true });

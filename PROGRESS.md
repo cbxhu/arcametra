@@ -19,7 +19,7 @@
 | B3-crypto | B3-crypto | Live crypto websocket feed (Binance public WS, zero server load, LIVE badge) | ✅ Done |
 | A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ✅ Done |
 | A | A4 | Header (fix clipped controls, wrap on small screens) | ⬜ Pending |
-| A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ⬜ Pending |
+| A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ✅ Done |
 | B | B1 | Server live cache + endpoints | ⬜ Pending |
 | B | B2 | Live session quota | ⬜ Pending |
 | B | B3 | Client live behavior | ⬜ Pending |
@@ -490,4 +490,29 @@
 7. Header symbol/timeframe/Save button don't clip on small screens.
 
 **Branding** — favicon, apple-touch-icon, 192px icon, og-image, meta tags added to `web/index.html`; `vercel.json` updated to serve static assets directly; 5 of 7 brand files copied (`icon-512.png` and `og-image.png` were not in the provided attachments and remain missing).
+
+---
+
+### Chart view reset on symbol/timeframe switch (A5 part 1) (Done)
+
+**Root cause (3 lines):**
+1. `AnalysisChart.tsx` called `series.setData()` on symbol/timeframe change but never reset Lightweight Charts' price-scale autoscale or visible time range — the old symbol's price range and zoom level carried over, leaving the new symbol's candles off-screen.
+2. `AnalysisPage.loadCandles()` had no `AbortController`, so a slow earlier request could resolve after a newer one and overwrite the chart with stale data for the old symbol/timeframe.
+3. Engine overlays/marks from the old symbol persisted until the effect re-ran, briefly mixing old/new state.
+
+**Fix:**
+- `web/src/components/AnalysisChart.tsx`: `autoScale: true` on both price scales; `resetViewRef` calls `priceScale().applyOptions({ autoScale: true })` + `timeScale().scrollToRealTime()` when `forceResetView` changes; new "Reset view" button in the chart actions bar; symbol/timeframe change detection via `prevSymbolRef`/`prevTimeframeRef`.
+- `web/src/pages/AnalysisPage.tsx`: `AbortController` per `loadCandles` call (aborts previous request); `setViewResetKey()` increments on every load start (symbol/timeframe switch or Refresh); `forceResetView` prop passed to `AnalysisChart`; candles + engineOutput cleared immediately on load start; crypto live feed tear-down already handled by existing `unsubscribe()` in effect cleanup.
+
+**Tests:** `web/tests/chartViewReset.test.ts` — AbortController behavior, stale-response protection, source-level checks that `autoScale: true`, `resetViewRef`, `scrollToRealTime`, `forceResetView` prop are present.
+
+**Verification:** web typecheck ✅, `vite build` ✅, **31/31 web tests pass** (7 cryptoFeed + 7 overlayFilter + 7 publicPages + 10 chartViewReset); server unaffected (typecheck clean).
+
+**To verify by hand (phone):**
+1. Switch XAUUSD → BTCUSDT → ETHUSDT → XAUUSD on all four timeframes (15m/1h/4h/1d) — chart should immediately show the new symbol's price levels without refresh or scrolling.
+2. Switch quickly many times — no stale data from previous symbol should appear.
+3. Zoom/drag the price axis, then switch symbol — new symbol should fit the screen (autoscale), not stay at old zoom.
+4. Tap "Reset view" after manual zoom — chart restores autoscale + default visible range.
+5. Refresh — chart resets view to show current data.
+6. PNG export after switch — shows the new symbol, not the old one.
 

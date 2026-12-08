@@ -28,6 +28,7 @@ interface AnalysisChartProps {
   error: string | null;
   onRefresh: () => void;
   onTimeframeChange?: (timeframe: string) => void;
+  forceResetView?: number;
 }
 
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
@@ -93,6 +94,7 @@ export function AnalysisChart({
   error,
   onRefresh,
   onTimeframeChange,
+  forceResetView,
 }: AnalysisChartProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartWrapRef = useRef<HTMLDivElement | null>(null);
@@ -104,6 +106,9 @@ export function AnalysisChart({
   const seriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const overlayResultRef = useRef<OverlayFilterOutput | null>(null);
+  const resetViewRef = useRef<(() => void) | null>(null);
+  const prevSymbolRef = useRef(symbol);
+  const prevTimeframeRef = useRef(timeframe);
 
   const hasCandles = candles.length > 0;
   const trend = engineOutput?.trend ?? 'range';
@@ -159,10 +164,12 @@ export function AnalysisChart({
         rightPriceScale: {
           borderColor: '#2d3748',
           scaleMargins: { top: 0.15, bottom: 0.15 },
+          autoScale: true,
         },
         leftPriceScale: {
           borderColor: '#2d3748',
           scaleMargins: { top: 0.15, bottom: 0.15 },
+          autoScale: true,
         },
         handleScroll: true,
         handleScale: true,
@@ -179,12 +186,29 @@ export function AnalysisChart({
       });
       chartRef.current = chart;
       seriesRef.current = series;
+
+      // Reset view helper: restores autoscale + default visible range for current data.
+      // Used when symbol/timeframe changes or user taps "Reset view".
+      resetViewRef.current = () => {
+        const c = chartRef.current;
+        const s = seriesRef.current;
+        if (!c || !s) return;
+        c.priceScale('right').applyOptions({ autoScale: true });
+        c.priceScale('left').applyOptions({ autoScale: true });
+        c.timeScale().scrollToRealTime();
+      };
     }
 
     const series = seriesRef.current!;
 
     // Auto-resize to container (no black side bars)
     chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
+
+    // Detect symbol/timeframe change so we can reset price scale + visible range.
+    const symbolChanged = symbol !== prevSymbolRef.current;
+    const timeframeChanged = timeframe !== prevTimeframeRef.current;
+    prevSymbolRef.current = symbol;
+    prevTimeframeRef.current = timeframe;
 
     // Set candlestick data (empty array clears the chart on timeframe switch)
     series.setData(
@@ -196,6 +220,14 @@ export function AnalysisChart({
         close: c.close,
       })),
     );
+
+    // After data lands on a symbol/timeframe change, reset price scale autoscale
+    // and visible range so the new symbol's price levels fit the screen.
+    if ((symbolChanged || timeframeChanged) && candles.length > 0) {
+      chart.priceScale('right').applyOptions({ autoScale: true });
+      chart.priceScale('left').applyOptions({ autoScale: true });
+      chart.timeScale().scrollToRealTime();
+    }
 
     // Rebuild engine overlays as price lines (decluttered via overlayFilter)
     priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
@@ -302,6 +334,12 @@ export function AnalysisChart({
     }
   }, [candles, engineOutput, symbol, timeframe, isFullscreen]);
 
+  // Reset chart view (autoscale + visible range) when forceResetView changes
+  // (symbol/timeframe switch or manual Refresh from the parent).
+  useEffect(() => {
+    resetViewRef.current?.();
+  }, [forceResetView]);
+
   // Resize observer (auto-resize)
   useEffect(() => {
     const el = chartWrapRef.current;
@@ -378,6 +416,14 @@ export function AnalysisChart({
             disabled={loading}
           >
             {loading ? 'Loading...' : 'Refresh'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => resetViewRef.current?.()}
+            title="Reset zoom and price scale to fit current data"
+          >
+            Reset view
           </button>
           <button
             type="button"
