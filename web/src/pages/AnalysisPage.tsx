@@ -3,10 +3,13 @@ import { CreditCard, BarChart3, RefreshCw, Play, LogOut } from 'lucide-react';
 import {
   ApiError,
   clearClientCandlesCache,
+  clearClientLivePriceCache,
   fetchCandles,
+  fetchLivePrice,
   runAnalysis,
   type CandleItem,
   type EngineOutput,
+  type LivePriceEntry,
 } from '../lib/api';
 import { getCandles, getLiveFeed, isValidCandle, type Candle as CryptoCandle, type LiveCandle, type FeedStatus } from '../lib/cryptoFeed';
 import { useAuthContext } from '../App';
@@ -57,6 +60,8 @@ export function AnalysisPage() {
   const [chartSource, setChartSource] = useState<string | null>(null);
   const [analysisReady, setAnalysisReady] = useState(false);
   const [feedStatus, setFeedStatus] = useState<FeedStatus>('connecting');
+  const [livePrice, setLivePrice] = useState<LivePriceEntry | null>(null);
+  const [livePriceError, setLivePriceError] = useState<string | null>(null);
 
   const liveFeed = getLiveFeed();
 
@@ -200,6 +205,44 @@ export function AnalysisPage() {
     };
   }, [symbol, timeframe, liveFeed]);
 
+  // ---- Gold live price polling (~30s, zero extra server load due to client cache) ----
+  const LIVE_POLL_MS = 30 * 1000;
+  useEffect(() => {
+    const isGold = symbol === 'XAUUSD';
+    if (!isGold || !accessToken) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+    let mounted = true;
+
+    const poll = async () => {
+      if (!mounted) return;
+      try {
+        const price = await fetchLivePrice(accessToken, symbol);
+        setLivePrice(price);
+        setLivePriceError(null);
+      } catch (err) {
+        setLivePriceError(err instanceof Error ? err.message : 'Live price unavailable');
+      } finally {
+        if (mounted) {
+          timer = setTimeout(poll, LIVE_POLL_MS);
+        }
+      }
+    };
+
+    void poll();
+    return () => {
+      mounted = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [symbol, accessToken]);
+
+  // Clear live price cache when symbol changes (avoid stale cross-symbol prices).
+  useEffect(() => {
+    return () => {
+      clearClientLivePriceCache();
+    };
+  }, [symbol]);
+
   const handleRunAnalysis = async () => {
     setRunning(true);
     setResultMsg(null);
@@ -336,6 +379,8 @@ export function AnalysisPage() {
               error={chartError}
               source={chartSource}
               lastError={chartError}
+              livePrice={livePrice}
+              livePriceError={livePriceError}
               forceResetView={viewResetKey}
               onRefresh={() => {
                 clearClientCandlesCache();
