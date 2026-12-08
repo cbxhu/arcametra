@@ -12,6 +12,7 @@ import {
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 import { clearUserCooldowns, clearDailyCapForTests, setDailyCapOverride } from './lib/llm.js';
 import { clearUserChatCountsForTests } from './routes/chat.js';
+import { livePriceCache } from './routes/livePrice.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
 
 // Clear per-user cooldowns and daily LLM cap between tests so state does not
@@ -20,6 +21,7 @@ test.beforeEach(() => {
   clearUserCooldowns();
   clearDailyCapForTests();
   clearUserChatCountsForTests();
+  livePriceCache.clear();
 });
 
 async function startTestServer(options: AppOptions = {}) {
@@ -1639,4 +1641,104 @@ test('POST /api/chat returns friendly error when provider fails (no raw JSON lea
   }
 });
 
+/// --- Live price route tests ---
+
+function mockBinanceFetch(klines: unknown[][], status = 200): typeof globalThis.fetch {
+  const origFetch = globalThis.fetch.bind(globalThis);
+  const mock = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const u = String(input);
+    if (u.includes('api.binance.com') || u.includes('data-api.binance.vision')) {
+      return new Response(JSON.stringify(klines), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return origFetch(input, init);
+  };
+  globalThis.fetch = mock as typeof globalThis.fetch;
+  return origFetch;
+}
+
+function makeLivePriceServer(options: AppOptions = {}) {
+  return startTestServer({
+    verifyToken: async (token) =>
+      token === 'valid-token' ? { id: 'user-1', email: 'a@b.com' } : null,
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+    ...options,
+  });
+}
+
+test('GET /api/live-price rejects missing Bearer token with 401', async () => {
+  const server = await makeLivePriceServer();
+  try {
+    const res = await requestJson(server, '/api/live-price/BTCUSDT');
+    assert.equal(res.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/live-price rejects invalid symbol with 400', async () => {
+  const server = await makeLivePriceServer();
+  try {
+    const res = await requestJson(server, '/api/live-price/INVALID', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'invalid_symbol');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/live-price/BTCUSDT returns price from mocked Binance', async () => {
+  const origFetch = mockBinanceFetch([
+    [1733620800000, '105000', '105500', '104800', '105200', '100'],
+  ]);
+  const server = await makeLivePriceServer();
+  try {
+    const res = await requestJson(server, '/api/live-price/BTCUSDT', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.symbol, 'BTCUSDT');
+    assert.equal(res.body.price, 105200);
+    assert.equal(res.body.source, 'binance');
+    assert.ok(res.body.ts);
+  } finally {
+    globalThis.fetch = origFetch;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/live-price/BTCUSDT returns 404 when provider returns no candles', async () => {
+  const origFetch = mockBinanceFetch([]);
+  const server = await makeLivePriceServer();
+  try {
+    const res = await requestJson(server, '/api/live-price/BTCUSDT', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 404);
+    assert.equal(res.body.error, 'price_not_found');
+  } finally {
+    globalThis.fetch = origFetch;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/live-prices returns empty initially', async () => {
+  const server = await makeLivePriceServer();
+  try {
+    const res = await requestJson(server, '/api/live-prices', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.count, 0);
+    assert.deepEqual(res.body.prices, []);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 

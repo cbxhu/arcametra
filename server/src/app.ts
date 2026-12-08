@@ -24,6 +24,7 @@ import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
 import { createContactRouter, type ContactRouteDeps } from './routes/contact.js';
 import { createChatRouter, type ChatRouteDeps } from './routes/chat.js';
 import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
+import { createLivePriceRouter } from './routes/livePrice.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 
@@ -149,6 +150,8 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
 
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
+
+  app.use('/api', authMiddleware, createLivePriceRouter());
 
   app.use('/api', authMiddleware, createChatRouter(options.chatDeps));
 

@@ -2,6 +2,7 @@ import { env } from '../config/env.js';
 import type { SupportedSymbol, SupportedTimeframe } from '../config/markets.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import { acquireTwelveDataSlot } from '../lib/twelveDataRateLimiter.js';
+import { livePriceCache } from '../lib/livePriceCache.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface RawCandle {
@@ -537,6 +538,18 @@ export async function tickFetchAndStore(
     }
 
     let candles = result.candles;
+
+    // Update the live price cache with the latest close price (zero-Supabase reads for /api/live-price).
+    if (candles.length > 0) {
+      const latest = candles[candles.length - 1];
+      livePriceCache.set(symbol, {
+        symbol,
+        price: latest.close,
+        ts: latest.ts.toISOString(),
+        timeframe: '15m',
+        source: result.delayed ? 'stale' : symbol === 'XAUUSD' ? 'twelve-data' : 'binance',
+      });
+    }
 
     // Crypto candles are never stored in Supabase and never read back from it.
     // Gold falls back to stored candles when the provider is unavailable.
