@@ -1,0 +1,148 @@
+import type {
+  EngineCandle,
+  EngineLevel,
+  EngineOutput,
+  EngineSetup,
+  EngineZone,
+} from './ictSmc.js';
+import { analyzeIctSmc, averageTrueRange } from './ictSmc.js';
+
+/**
+ * Timeframe hierarchy for multi-timeframe bias.
+ * Lower timeframe setups are filtered by the next higher timeframe's trend.
+ */
+const HTF_MAP: Record<string, string> = {
+  '15m': '1h',
+  '1h': '4h',
+  '4h': '1d',
+  '1d': '1d',
+};
+
+const RECENT_WINDOW = 10; // candles considered "recent" for sweep/CHoCH recency
+
+/**
+ * Computes a confidence score (0-100) for a single setup based on confluence:
+ *
+ * - Base: 40 (any valid setup that passes the engine's RR >= 2 filter)
+ * - Zone unmitigated: +20 (the entry zone hasn't been mitigated yet)
+ * - Liquidity swept on entry side: +15 (sweep happened on the required side)
+ * - CHoCH present in structure: +10 (market structure changed in setup direction)
+ * - Price near equilibrium (within 1x ATR): +10 (good entry location)
+ * - RR >= 3: +5 (strong risk/reward)
+ *
+ * Capped at 100.
+ */
+export function computeSetupConfidence(
+  setup: EngineSetup,
+  candles: EngineCandle[],
+  output: EngineOutput,
+): number {
+  let score = 40; // base: passed RR >= 2 filter
+  const atr = averageTrueRange(candles, 14);
+  const lastClose = Math.abs(candles.at(-1)?.close ?? 1);
+  const tolerance = Math.max(atr * 0.5, lastClose * 0.001);
+
+  // 1) Zone unmitigated (+20): find an unmitigated zone in setup direction near entry
+  const zoneInDirection = output.zones.find(
+    (z) =>
+      z.direction === setup.direction &&
+      !z.mitigated &&
+      Math.abs((z.top + z.bottom) / 2 - setup.entry) <= tolerance * 5,
+  );
+  if (zoneInDirection) score += 20;
+
+  // 2) Liquidity swept on entry side (+15): swept level on required side near price
+  const requiredSide: 'high' | 'low' =
+    setup.direction === 'long' ? 'low' : 'high';
+  const sweptOnSide = output.liquidity.some(
+    (l) =>
+      l.swept &&
+      Math.abs(l.price - setup.entry) <= tolerance * 5,
+  );
+  // We can't tell side from public EngineLiquidity (no side field), so use
+  // price proximity as a heuristic: any swept level near entry counts.
+  if (sweptOnSide) score += 15;
+
+  // 3) CHoCH present in structure (+10): structure has at least one CHoCH
+  const hasChoch = output.structure.some((s) => s.type === 'CHoCH');
+  if (hasChoch) score += 10;
+
+  // 4) Price near equilibrium (+10): entry within 1x ATR of equilibrium level
+  const eqLevel = output.levels.find((l) => l.type === 'equilibrium');
+  if (eqLevel && Math.abs(eqLevel.price - setup.entry) <= atr) score += 10;
+
+  // 5) RR >= 3 (+5): strong risk/reward
+  if (setup.rr >= 3) score += 5;
+
+  return Math.min(100, Math.max(0, score));
+}
+
+/**
+ * Multi-timeframe trend bias filter.
+ *
+ * Runs the engine on the higher timeframe (HTF) and uses its trend to filter
+ * lower-timeframe (LTF) setups:
+ * - HTF bullish → only allow long setups on LTF
+ * - HTF bearish → only allow short setups on LTF
+ * - HTF range → allow both directions (no filter)
+ * - No HTF data available → allow both directions (no filter)
+ *
+ * Returns the LTF output with setups filtered by HTF trend, plus an
+ * `htfTrend` field on the result for client display.
+ */
+export function analyzeIctSmcWithHtfBias(
+  symbol: string,
+  timeframe: string,
+  candles: EngineCandle[],
+  htfCandles?: EngineCandle[],
+  swingSize = 3,
+): EngineOutput {
+  const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize);
+
+  // No HTF candles → no bias filter, but still attach confidence scores
+  if (!htfCandles || htfCandles.length < 50) {
+    const setupsWithConfidence = ltfOutput.setups.map((setup) => ({
+      ...setup,
+      confidence: computeSetupConfidence(setup, candles, ltfOutput),
+    }));
+    return { ...ltfOutput, setups: setupsWithConfidence, htfTrend: 'range' };
+  }
+
+  const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
+  const htfOutput = analyzeIctSmc(symbol, htfTimeframe, htfCandles, swingSize);
+  const htfTrend = htfOutput.trend;
+
+  let filteredSetups = ltfOutput.setups;
+  if (htfTrend === 'bullish') {
+    filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'long');
+  } else if (htfTrend === 'bearish') {
+    filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'short');
+  }
+  // 'range' → no filter
+
+  // Attach confidence scores to each setup
+  const setupsWithConfidence = filteredSetups.map((setup) => ({
+    ...setup,
+    confidence: computeSetupConfidence(setup, candles, ltfOutput),
+  }));
+
+  return {
+    ...ltfOutput,
+    setups: setupsWithConfidence,
+    htfTrend,
+  };
+}
+
+/**
+ * Extended interfaces via declaration merging on the existing engine module.
+ */
+declare module './ictSmc.js' {
+  interface EngineSetup {
+    /** Confidence score 0-100 based on confluence factors (zone, sweep, CHoCH, equilibrium, RR). */
+    confidence?: number;
+  }
+  interface EngineOutput {
+    /** Higher-timeframe trend used as a bias filter (range = no bias). */
+    htfTrend?: 'bullish' | 'bearish' | 'range';
+  }
+}
