@@ -25,7 +25,7 @@
 | B | B2 | Live session quota | ✅ Done |
 | B | B3 | Client live behavior | ✅ Done |
 | C | C1 | Backtester | ✅ Done |
-| C | C2 | Engine upgrades | ⬜ Pending |
+| C | C2 | Engine upgrades | ✅ Done |
 | C | C3 | Signal outcome log | ⬜ Pending |
 | D | D | Wrap-up | ⬜ Pending |
 
@@ -516,6 +516,36 @@
 3. Call with insufficient data → returns `400 insufficient_data`.
 4. Call without auth token → returns `401`.
 5. Different `riskPerTradePct` values change `maxDrawdownPct` and `totalReturnPct` accordingly.
+
+---
+
+### C2: Engine upgrades (Done)
+
+**Files:** `server/src/lib/engineCache.ts` (new), `server/src/engine/ictSmcEnhancements.ts` (new), `server/src/engine/ictSmc.ts` (export `averageTrueRange`), `server/src/routes/analyze.ts`, `server/src/routes/analyzeScreenshot.ts`, `server/src/lib/engineCache.test.ts` (new), `server/src/engine/ictSmcEnhancements.test.ts` (new)
+
+**What was built:**
+- **`engineCache.ts`** — TTL in-memory cache (default 5 min) for ICT/SMC engine outputs. Keyed by `symbol:timeframe:lastTs:lastClose:count` so cache naturally invalidates when new candles arrive. Zero extra compute on cache hit; `clearEngineCache()` and `invalidateEngineCache(symbol, timeframe)` for admin invalidation; `engineCacheSize()` for debugging.
+- **`averageTrueRange` export** from `engine/ictSmc.ts` for use by confidence scoring.
+- **`analyzeIctSmcWithHtfBias()`** in `ictSmcEnhancements.ts` — runs engine on LTF, optionally runs on HTF (15m→1h, 1h→4h, 4h→1d) and filters LTF setups by HTF trend (bullish=longs only, bearish=shorts only, range=no filter). Attaches `htfTrend` and per-setup `confidence` (0-100) to output.
+- **`computeSetupConfidence()`** — 0-100 score: base 40, unmitigated zone +20, swept liquidity +15, CHoCH present +10, near equilibrium +10, RR >= 3 +5, capped at 100.
+- **Route wiring** — `POST /api/analyze` and `POST /api/analyze-screenshot` check engine cache before running the ICT/SMC engine, store after computing. Repeated analysis of unchanged candle data is served from memory (zero extra compute).
+
+**Tests:** `engineCache.test.ts` (7 tests) + `ictSmcEnhancements.test.ts` (7 tests: confidence range, unmitigated zone bonus, HTF range/no filter, HTF bullish→longs only, HTF bearish→shorts only, confidence scores attached).
+
+**Verification:**
+| Check | Result |
+|-------|--------|
+| Server typecheck | ✅ exit 0 |
+| Server `tsc` build | ✅ dist emitted |
+| Server tests | ✅ **162/162 pass** (14 new engine cache + enhancements tests) |
+| Web typecheck | ✅ exit 0 (unaffected) |
+| Push | ✅ on `main` |
+
+**Hand-check list (signed in, phone):**
+1. Call `POST /api/analyze` twice with same symbol/timeframe → second response served from engine cache (faster, `[supabase-calls]` unchanged).
+2. `POST /api/analyze` response includes `setups[].confidence` (0-100) when using the enhanced engine path.
+3. HTF bias: BTCUSDT 15m with bullish 1h trend → only long setups returned; bearish 1h → only short setups.
+4. Engine cache invalidates automatically when new candles arrive (lastTs/lastClose/count change).
 
 ---
 
