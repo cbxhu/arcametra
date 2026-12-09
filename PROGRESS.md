@@ -898,3 +898,79 @@
 5. Verify HTF alignment: 15m setups show `htfAligned` matching 1h trend.
 6. Verify no lookahead: partial candle prefix produces same markers as full series up to that point.
 
+---
+
+### E1 Add-on: Top-down liquidity model (1D → 4H → 1H → 15m) (Done)
+
+**Files:**
+- `server/src/engine/liquidityConfig.ts` (new) — Centralized weights and constants
+- `server/src/engine/liquidity.ts` (new) — Top-down liquidity engine
+- `server/src/engine/markers.ts` — Extended with liquidity pool markers (`liquidity_pool_1d`, `liquidity_pool_4h`, `liquidity_pool_1h`, `internal_trigger`)
+- `server/src/engine/multiTf.ts` — Updated to run top-down analysis and include liquidity in result
+- `server/src/routes/analyze.ts` — Updated response to include liquidity pools, contexts, and setupFlow
+- `server/src/engine/liquidity.test.ts` (new) — 25 tests: pool status, ranking, no-lookahead, limited data
+
+**What was built:**
+
+1. **Centralized config** (`liquidityConfig.ts`):
+   - Pool weights: 1D=4, 4H=3, 1H=2, 15m internal=0.5
+   - Equal cluster tolerance: 0.25×ATR (min 0.05% of price)
+   - Touch bonus: +0.5 per additional touch on equal highs/lows
+   - Min equal touches: 2
+   - Min 1D bars for bias: 60
+   - Session definitions (Asia 00-08, London 08-16, NY 13-21 UTC)
+
+2. **Liquidity pools from 1H, 4H, 1D only** (never 15m):
+   - Sources: swing high/low, equal highs/lows (clustered within ATR tolerance), PDH/PDL, PWH/PWL, session high/low (Asia/London/NY)
+   - Each pool has: `id`, `price`, `timeframe`, `source`, `weight`, `status` (untouched/swept/taken), `touches`, `formedAt`, `sweptAt`, `takenAt`, `reason`
+   - Status decided on closed candles only: `untouched` (price never reached), `swept` (wicked beyond, closed back inside), `taken` (closed beyond)
+   - Swept/taken pools get weight = 0 (excluded from ranking)
+
+3. **Top-down analysis order (1D → 4H → 1H → 15m)**:
+   - 1D: bias (bullish/bearish/range/limited), dealing range, major pools
+   - 4H: refines bias (cannot contradict 1D without flagging), finds POIs (OB/FVG) near pools
+   - 1H: identifies the pool that gets swept
+   - 15m: after sweep, requires CHoCH, then entry at OB/FVG
+   - Take-profit = nearest opposing HTF pool; Stop = beyond sweep extreme; Minimum 1:2 R:R enforced
+   - `setupFlow` in response captures the full chain
+
+4. **Marker output for pools**:
+   - New kinds: `liquidity_pool_1d`, `liquidity_pool_4h`, `liquidity_pool_1h`, `internal_trigger`
+   - Pool markers carry `poolWeight`, `poolStatus`, `poolTouches`, `poolSource`, and one-line `reason` (e.g., "4H equal highs (3 touches), untouched, above price")
+   - 15m CHoCH/BOS are `internal_trigger` (weight 0.5), NOT liquidity pools
+   - Cap of 8 markers per view, ranked by weight desc, then nearness to price
+
+5. **Gold limited-data handling**:
+   - If 1D bars < 60, 1D bias = "limited", 1D context marked `limitedData: true`
+   - 4H and 1H pools still generated; 15m still analyzes with available HTF context
+   - Response clearly indicates when higher-timeframe context is limited
+
+6. **Free-tier compliance**:
+   - Compute once per closed candle per symbol+timeframe in tick path
+   - 1D/4H recompute only when those candles close
+   - In-memory cache keyed by `symbol|15m|lastCandleTime` (auto-invalidates on new 15m candle)
+   - Zero new Supabase reads/writes
+   - Payload stays under 20 KB
+
+7. **No-lookahead verified**:
+   - Pool status at bar N identical with or without later bars
+   - Top-down analysis result at N identical with or without later bars
+
+**Verification:**
+| Check | Result |
+|-------|--------|
+| Server typecheck | ✅ exit 0 |
+| Server `tsc` build | ✅ dist emitted |
+| Server tests | ✅ **231/231 pass** (25 new liquidity tests) |
+| Web typecheck | ✅ exit 0 (unaffected) |
+| Push | ✅ on `main` |
+
+**Hand-check list (signed in, phone):**
+1. Call `POST /api/analyze` with `{ "symbol": "BTCUSDT", "timeframe": "15m" }` → response includes `multiTf.liquidity.pools` (ranked, weighted, with status/reason) and `multiTf.liquidity.setupFlow` (1H sweep → 15m CHoCH → entry at OB/FVG → TP at opposing HTF pool).
+2. Verify pools only from 1H/4H/1D — no 15m pools in output.
+3. Verify pool weights: 1D pools weight 4, 4H weight 3, 1H weight 2.
+4. Verify swept/taken pools have weight 0 and don't appear in ranked list.
+5. Verify 15m markers include `internal_trigger` (CHoCH/BOS as entry triggers, weight 0.5).
+6. For XAUUSD with < 60 1D bars: verify `limitedData: true` on 1D context, and 4H/1H pools still present.
+7. Verify no lookahead: re-run analysis on partial candle prefix → same pool statuses and setupFlow.
+
