@@ -135,7 +135,7 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         }
       }
 
-      // Step 1: Analyze the screenshot with NVIDIA NIM vision to extract price levels.
+      // Step 1: Analyze the screenshot with the configured vision model to extract price levels.
       // If this fails, no quota is consumed (see consume step below).
       const screenshotResult = deps.analyzeScreenshot
         ? await deps.analyzeScreenshot(imageBase64, mimeType)

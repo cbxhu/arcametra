@@ -1,6 +1,5 @@
-import { env } from '../config/env.js';
 import type { EngineCandle } from '../engine/ictSmc.js';
-import { generateStrictJson, llmFriendlyError } from '../lib/llm.js';
+import { generateStrictJson, isVisionAvailable, llmFriendlyError } from '../lib/llm.js';
 
 const MAX_CANDLES_FROM_SCREENSHOT = 200;
 const MAX_IMAGE_BYTES = 1_000_000; // ~1 MB server-side rejection threshold
@@ -130,10 +129,11 @@ export async function analyzeScreenshot(
   imageBase64: string,
   mimeType: string,
 ): Promise<ScreenshotAnalysisResult> {
-  // If NVIDIA NIM is not configured, return a neutral fallback instead of
-  // throwing. The frontend still works — it shows the uploaded image, reports
-  // that extraction is unavailable, and renders a neutral chart.
-  if (!env.nvidiaApiKey) {
+  // If vision is not configured on the active LLM provider, return a neutral
+  // fallback instead of throwing. The frontend still works — it shows the
+  // uploaded image, reports that extraction is unavailable, and renders a
+  // neutral chart.
+  if (!isVisionAvailable()) {
     const neutralCandles = generateSyntheticCandles(
       { high: null, low: null, current: null },
       MAX_CANDLES_FROM_SCREENSHOT,
@@ -148,7 +148,7 @@ export async function analyzeScreenshot(
         currentPrice: null,
         trend: 'range',
       },
-      rawLlmResponse: 'NVIDIA NIM not configured on server',
+      rawLlmResponse: 'Vision model not configured on server (set GROQ_VISION_MODEL or NVIDIA_VISION_MODEL)',
     };
   }
 

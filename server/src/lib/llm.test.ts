@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   generateContent,
   generateStrictJson,
+  isVisionAvailable,
   checkUserCooldown,
   llmFriendlyError,
   LLMProviderError,
@@ -220,4 +221,16 @@ test('daily cap blocks requests after limit', async () => {
   } finally {
     restoreFetch();
   }
+});
+
+test('isVisionAvailable returns false when no vision credentials configured', () => {
+  assert.strictEqual(isVisionAvailable(), false);
+});
+
+test('isVisionAvailable returns true when Groq vision configured', () => {
+  process.env.GROQ_API_KEY = 'test-groq-key';
+  process.env.GROQ_VISION_MODEL = 'qwen-2.5-vl';
+  assert.strictEqual(isVisionAvailable(), true);
+  delete process.env.GROQ_API_KEY;
+  delete process.env.GROQ_VISION_MODEL;
 });

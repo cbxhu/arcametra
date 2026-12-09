@@ -30,6 +30,7 @@
 | D | D | Wrap-up | ✅ Done |
 | E | E1 | Multi-timeframe engine with contextual markers | ✅ Done |
 | E | E1-a2 | Live Engine for CRYPTO (BTCUSDT, ETHUSDT) — worker-based, no server load | ✅ Done |
+| E | E1-b | Vision model for screenshot chart analysis (Groq vision, provider-agnostic) | ✅ Done |
 
 ---
 

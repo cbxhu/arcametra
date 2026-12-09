@@ -86,6 +86,7 @@ export const env = {
   groqApiKey: normalizeSecret(process.env.GROQ_API_KEY, 'GROQ_API_KEY'),
   groqBaseUrl: process.env.GROQ_BASE_URL?.trim() || 'https://api.groq.com/openai/v1',
   groqTextModel: process.env.GROQ_TEXT_MODEL?.trim() || '',
+  groqVisionModel: process.env.GROQ_VISION_MODEL?.trim() || '',
 
   // LLM provider (NVIDIA NIM, OpenAI-compatible). Keep these values on Render only.
   nvidiaApiKey: normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),

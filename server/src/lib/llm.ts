@@ -84,7 +84,7 @@ export function resolveProvider(): ResolvedProvider {
       baseUrl: env.groqBaseUrl || 'https://api.groq.com/openai/v1',
       apiKey: env.groqApiKey,
       textModel: env.groqTextModel || DEFAULT_TEXT_MODEL,
-      visionModel: env.groqTextModel || DEFAULT_VISION_MODEL,
+      visionModel: env.groqVisionModel || env.groqTextModel || DEFAULT_VISION_MODEL,
     };
   }
 
@@ -96,6 +96,23 @@ export function resolveProvider(): ResolvedProvider {
     textModel: env.nvidiaTextModel || '',
     visionModel: env.nvidiaVisionModel || '',
   };
+}
+
+/**
+ * Returns true when the active LLM provider has a vision model configured
+ * (i.e. image/screenshot analysis is supported). Groq: visionModel must be
+ * non-empty. NVIDIA: nvidiaVisionModel (or NVIDIA_VISION_MODEL env) must be set.
+ */
+export function isVisionAvailable(): boolean {
+  const groqApiKey = process.env.GROQ_API_KEY?.trim();
+  const nvidiaApiKey = process.env.NVIDIA_API_KEY?.trim();
+  const provider = process.env.LLM_PROVIDER?.trim() || (groqApiKey ? 'groq' : 'nvidia');
+
+  if (provider === 'groq' && groqApiKey) {
+    return Boolean(process.env.GROQ_VISION_MODEL?.trim());
+  }
+  // NVIDIA
+  return Boolean(nvidiaApiKey && process.env.NVIDIA_VISION_MODEL?.trim());
 }
 
 /** Chat completions URL for the resolved provider. */
