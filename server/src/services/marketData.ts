@@ -3,6 +3,7 @@ import type { SupportedSymbol, SupportedTimeframe } from '../config/markets.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import { acquireTwelveDataSlot } from '../lib/twelveDataRateLimiter.js';
 import { livePriceCache } from '../lib/livePriceCache.js';
+import { getTwelveDataRateLimitStatus } from '../lib/twelveDataRateLimiter.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface RawCandle {
@@ -30,6 +31,38 @@ export interface FetchResult {
   candles: RawCandle[];
   delayed: boolean;
   error?: string;
+}
+
+/**
+ * Per-symbol health snapshots updated by every tick. No Supabase queries —
+ * populated purely from the tick's own results. Used by the admin data-health
+ * panel. Reset on process restart.
+ */
+export interface SymbolHealth {
+  symbol: string;
+  lastTickAt: string | null;
+  lastUpstreamStatus: 'ok' | 'delayed' | 'error' | 'closed';
+  lastError: string | null;
+  rowsFetched: number;
+  rowsUpserted: number;
+  newestCandleTime: string | null;
+  newestCandleAgeMinutes: number | null;
+  twelveDataCreditsUsedToday: number | null;
+}
+
+/** In-memory health snapshots, one per symbol. */
+const tickHealth = new Map<string, SymbolHealth>();
+
+export function getSymbolHealth(symbol: string): SymbolHealth | null {
+  return tickHealth.get(symbol) ?? null;
+}
+
+export function getAllSymbolHealth(): SymbolHealth[] {
+  return [...tickHealth.values()];
+}
+
+export function clearSymbolHealth(): void {
+  tickHealth.clear();
 }
 
 /**
@@ -306,13 +339,55 @@ export async function fetchTwelveData15m(
 }
 
 /**
- * Checks if the gold market (XAUUSD) is closed (weekends).
- * Forex markets are typically closed Saturday 00:00 UTC to Sunday 22:00 UTC (varies by broker).
- * We'll approximate: closed if UTC day is Saturday or Sunday.
+ * Checks if the gold market (XAUUSD) is closed.
+ * Gold (forex) trades approximately Sunday 22:00 UTC → Friday 22:00 UTC.
+ * Closed: Friday 22:00 UTC → Sunday 22:00 UTC.
  */
 export function isGoldMarketClosed(now: Date = new Date()): boolean {
   const day = now.getUTCDay();
-  return day === 0 || day === 6; // 0 = Sunday, 6 = Saturday
+  const hours = now.getUTCHours();
+  // Saturday all day: closed
+  if (day === 6) return true;
+  // Sunday before 22:00 UTC: closed (market opens at 22:00 UTC)
+  if (day === 0 && hours < 22) return true;
+  // Friday from 22:00 UTC: closed (market closes at 22:00 UTC)
+  if (day === 5 && hours >= 22) return true;
+  return false;
+}
+
+/**
+ * Returns true when the gold market is open.
+ */
+export function isGoldMarketOpen(now: Date = new Date()): boolean {
+  return !isGoldMarketClosed(now);
+}
+
+/**
+ * Minutes until the next gold market open (from now).
+ * Returns 0 if the market is currently open.
+ */
+export function minutesToGoldMarketOpen(now: Date = new Date()): number {
+  if (isGoldMarketOpen(now)) return 0;
+
+  const day = now.getUTCDay();
+  const hours = now.getUTCHours();
+  const minutes = now.getUTCMinutes();
+
+  // Saturday: open Sunday 22:00 UTC
+  if (day === 6) {
+    const hoursToSunday22 = 24 - hours + 22;
+    return hoursToSunday22 * 60 - minutes;
+  }
+  // Sunday before 22:00 UTC: open today at 22:00 UTC
+  if (day === 0) {
+    return (22 - hours) * 60 - minutes;
+  }
+  // Friday from 22:00 UTC: open Sunday 22:00 UTC
+  if (day === 5) {
+    // Saturday 24h + Sunday to 22:00
+    return (24 - hours) * 60 - minutes + 22 * 60;
+  }
+  return 0;
 }
 
 /**
@@ -376,8 +451,18 @@ export function aggregateCandles(
 }
 
 /**
+ * How many 15m candles to fetch on a live tick (recent window only).
+ * We only need the latest ~200 candles to detect new closes — fetching 5000
+ * every tick wastes Twelve Data credits (800/day free tier) and accelerates
+ * rate-limit exhaustion, which is the root cause of stale XAUUSD data.
+ * Bootstrap/backfill still uses backfillLimitForTimeframe('1d') = 5000.
+ */
+const LIVE_TICK_LIMIT = 200;
+
+/**
  * How many 15m candles to fetch so higher timeframes have enough history.
  * Capped by each provider (Binance 1000, Twelve Data 5000) inside the fetchers.
+ * Used only by bootstrap/backfill, not by live ticks.
  */
 function backfillLimitForTimeframe(tf: SupportedTimeframe): number {
   return { '15m': 500, '1h': 1000, '4h': 2500, '1d': 5000 }[tf];
@@ -518,6 +603,14 @@ export async function bootstrapCandles(
   return rows;
 }
 
+/**
+ * Fetches and stores candles for all symbols/timeframes, then runs the ICT/SMC engine.
+ * Called by the /tick cron job.
+ *
+ * Per-symbol logging: upstream status, rows fetched, newest candle time,
+ * rows upserted, and any error text. Health snapshots are recorded for the
+ * admin data-health panel (no extra Supabase queries).
+ */
 export async function tickFetchAndStore(
   supabase: SupabaseClient
 ): Promise<{ stored: number; signalsCreated: number; delayed: string[]; errors: string[] }> {
@@ -529,96 +622,145 @@ export async function tickFetchAndStore(
   const errors: string[] = [];
 
   for (const symbol of symbols) {
-    // Fetch enough 15m candles to build the highest timeframe (1d). Provider
-    // caps apply inside the fetchers (Binance 1000, Twelve Data 5000).
-    const result = await fetch15mCandles(symbol, backfillLimitForTimeframe('1d'));
+    const tickStart = Date.now();
+    const health: SymbolHealth = {
+      symbol,
+      lastTickAt: new Date().toISOString(),
+      lastUpstreamStatus: 'error',
+      lastError: null,
+      rowsFetched: 0,
+      rowsUpserted: 0,
+      newestCandleTime: null,
+      newestCandleAgeMinutes: null,
+      twelveDataCreditsUsedToday: symbol === 'XAUUSD' ? getTwelveDataRateLimitStatus().dailyUsed : null,
+    };
 
-    if (result.error) {
-      errors.push(`${symbol}: ${result.error}`);
-    }
+    try {
+      // Live tick: fetch only the recent window (~200 candles). Bootstrap
+      // (first load, empty series) still fetches 5000 via bootstrapCandles.
+      const result = await fetch15mCandles(symbol, LIVE_TICK_LIMIT);
 
-    let candles = result.candles;
+      if (result.error) {
+        errors.push(`${symbol}: ${result.error}`);
+        health.lastError = result.error;
+      }
 
-    // Update the live price cache with the latest close price (zero-Supabase reads for /api/live-price).
-    if (candles.length > 0) {
-      const latest = candles[candles.length - 1];
-      livePriceCache.set(symbol, {
-        symbol,
-        price: latest.close,
-        ts: latest.ts.toISOString(),
-        timeframe: '15m',
-        source: result.delayed ? 'stale' : symbol === 'XAUUSD' ? 'twelve-data' : 'binance',
-      });
-    }
+      let candles = result.candles;
+      health.rowsFetched = candles.length;
+      // Detect closed market separately from delayed/error.
+      if (result.error?.includes('Gold market closed')) {
+        health.lastUpstreamStatus = 'closed';
+      } else {
+        health.lastUpstreamStatus = candles.length > 0 ? 'ok' : (result.delayed ? 'delayed' : 'error');
+      }
 
-    // Crypto candles are never stored in Supabase and never read back from it.
-    // Gold falls back to stored candles when the provider is unavailable.
-    if (candles.length === 0 && symbol === 'XAUUSD') {
-      const { data, error } = await supabase
-        .from('candles')
-        .select('ts, open, high, low, close, volume')
-        .eq('symbol', symbol)
-        .eq('timeframe', '15m')
-        .order('ts', { ascending: false })
-        .limit(500);
+      if (candles.length > 0) {
+        const latest = candles[candles.length - 1];
+        health.newestCandleTime = latest.ts.toISOString();
+        health.newestCandleAgeMinutes = Math.max(0, (Date.now() - latest.ts.getTime()) / 60000);
 
-      if (error) {
-        errors.push(`${symbol} fallback: ${error.message}`);
+        // Update the live price cache with the latest close price.
+        livePriceCache.set(symbol, {
+          symbol,
+          price: latest.close,
+          ts: latest.ts.toISOString(),
+          timeframe: '15m',
+          source: result.delayed ? 'stale' : symbol === 'XAUUSD' ? 'twelve-data' : 'binance',
+        });
+      }
+
+      // If no candles and it's gold, fall back to Supabase stored candles.
+      if (candles.length === 0 && symbol === 'XAUUSD') {
+        health.lastUpstreamStatus = 'delayed';
+        const { data, error } = await supabase
+          .from('candles')
+          .select('ts, open, high, low, close, volume')
+          .eq('symbol', symbol)
+          .eq('timeframe', '15m')
+          .order('ts', { ascending: false })
+          .limit(LIVE_TICK_LIMIT);
+
+        if (error) {
+          errors.push(`${symbol} fallback: ${error.message}`);
+          health.lastError = error.message;
+          tickHealth.set(symbol, health);
+          continue;
+        }
+
+        candles = (data ?? []).map((row) => ({
+          ts: new Date(row.ts),
+          open: Number(row.open),
+          high: Number(row.high),
+          low: Number(row.low),
+          close: Number(row.close),
+          volume: Number(row.volume),
+        })).reverse();
+
+        if (candles.length > 0) {
+          delayed.push(symbol);
+          health.newestCandleTime = candles[candles.length - 1].ts.toISOString();
+          health.newestCandleAgeMinutes = Math.max(0, (Date.now() - candles[candles.length - 1].ts.getTime()) / 60000);
+        }
+      }
+
+      if (candles.length === 0) {
+        tickHealth.set(symbol, health);
         continue;
       }
 
-      candles = (data ?? []).map((row) => ({
-        ts: new Date(row.ts),
-        open: Number(row.open),
-        high: Number(row.high),
-        low: Number(row.low),
-        close: Number(row.close),
-        volume: Number(row.volume),
-      })).reverse();
+      const storedDelayed = result.delayed || result.candles.length === 0;
 
-      if (candles.length > 0) {
+      // Store only gold 15m candles in Supabase. Crypto candles live only in
+      // the server memory cache (see /api/candles crypto path).
+      if (symbol === 'XAUUSD') {
+        const candles15m: CandleRow[] = candles.map((c) => ({
+          symbol,
+          timeframe: '15m',
+          ts: c.ts.toISOString(),
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+          delayed: storedDelayed,
+        }));
+
+        try {
+          const upserted = await upsertCandles(supabase, candles15m);
+          health.rowsUpserted = upserted;
+          totalStored += upserted;
+        } catch (err) {
+          errors.push(`${symbol} 15m: ${err instanceof Error ? err.message : 'Unknown error'}`);
+          health.lastError = err instanceof Error ? err.message : 'Unknown error';
+        }
+      }
+
+      // Run ICT/SMC engine on 15m series for all symbols.
+      try {
+        const output = analyzeIctSmc(symbol, '15m', candles);
+        signalsCreated += await saveSignalsFromEngine(supabase, output);
+      } catch (err) {
+        errors.push(`${symbol} 15m engine: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      }
+
+      if (result.delayed && !delayed.includes(symbol)) {
         delayed.push(symbol);
       }
-    }
 
-    if (candles.length === 0) {
-      continue;
-    }
-
-    const storedDelayed = result.delayed || result.candles.length === 0;
-
-    // Store only gold 15m candles in Supabase. Crypto candles live only in
-    // the server memory cache (see /api/candles crypto path).
-    if (symbol === 'XAUUSD') {
-      const candles15m: CandleRow[] = candles.map((c) => ({
-        symbol,
-        timeframe: '15m',
-        ts: c.ts.toISOString(),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-        delayed: storedDelayed,
-      }));
-
-      try {
-        totalStored += await upsertCandles(supabase, candles15m);
-      } catch (err) {
-        errors.push(`${symbol} 15m: ${err instanceof Error ? err.message : 'Unknown error'}`);
-      }
-    }
-
-    // Run ICT/SMC engine on 15m series for all symbols.
-    try {
-      const output = analyzeIctSmc(symbol, '15m', candles);
-      signalsCreated += await saveSignalsFromEngine(supabase, output);
+      const tickMs = Date.now() - tickStart;
+      console.log(
+        `[tick] ${symbol}: status=${health.lastUpstreamStatus} rowsFetched=${health.rowsFetched} `
+        + `rowsUpserted=${health.rowsUpserted} newest=${health.newestCandleTime ?? 'none'} `
+        + `ageMin=${health.newestCandleAgeMinutes?.toFixed(1) ?? 'n/a'} delayMs=${tickMs} `
+        + `${health.lastError ? 'error=' + health.lastError : ''}`
+      );
     } catch (err) {
-      errors.push(`${symbol} 15m engine: ${err instanceof Error ? err.message : 'Unknown error'}`);
-    }
-
-    if (result.delayed && !delayed.includes(symbol)) {
-      delayed.push(symbol);
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      errors.push(`${symbol}: ${message}`);
+      health.lastError = message;
+      console.error(`[tick] ${symbol}: FATAL ${message}`);
+    } finally {
+      tickHealth.set(symbol, health);
     }
   }
 

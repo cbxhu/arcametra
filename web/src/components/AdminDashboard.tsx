@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   fetchAdminUsers,
+  fetchDataHealth,
   setAdminUserBan,
   clearAdminUsersCache,
   updateAdminUserPlan,
   type AdminUser,
+  type DataHealthResponse,
 } from '../lib/api';
 
 const PLAN_LABELS: Record<string, string> = {
@@ -33,6 +35,24 @@ export function AdminDashboard({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<Record<string, boolean>>({});
   const [refreshKey, setRefreshKey] = useState(0);
+  const [health, setHealth] = useState<DataHealthResponse | null>(null);
+  const [healthError, setHealthError] = useState<string | null>(null);
+
+  const loadHealth = useCallback(async () => {
+    try {
+      const data = await fetchDataHealth(accessToken);
+      setHealth(data);
+      setHealthError(null);
+    } catch (err) {
+      setHealthError(err instanceof Error ? err.message : 'Failed to load data health');
+    }
+  }, [accessToken]);
+
+  useEffect(() => {
+    void loadHealth();
+    const interval = setInterval(() => void loadHealth(), 30_000);
+    return () => clearInterval(interval);
+  }, [loadHealth]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -271,6 +291,69 @@ export function AdminDashboard({
             Next
           </button>
         </div>
+      </div>
+
+      {/* Data health panel */}
+      <div className="admin-data-health">
+        <div className="admin-header">
+          <h2>Data Health</h2>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void loadHealth()}
+          >
+            Refresh
+          </button>
+        </div>
+        {healthError && <p className="error-text">{healthError}</p>}
+        {health && (
+          <>
+            <p className="muted-text" style={{ fontSize: '0.8rem', marginBottom: '0.5rem' }}>
+              Server time: {new Date(health.serverTime).toLocaleString()}
+            </p>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Last candle</th>
+                    <th>Last tick</th>
+                    <th>Fetched</th>
+                    <th>Upserted</th>
+                    <th>Status</th>
+                    <th>Age</th>
+                    <th>Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {health.symbols.map((s) => (
+                    <tr key={s.symbol}>
+                      <td><strong>{s.symbol}</strong></td>
+                      <td>{s.newestCandleTime ? new Date(s.newestCandleTime).toLocaleString() : '—'}</td>
+                      <td>{s.lastTickAt ? new Date(s.lastTickAt).toLocaleString() : '—'}</td>
+                      <td>{s.rowsFetched}</td>
+                      <td>{s.rowsUpserted}</td>
+                      <td>
+                        <span className={`badge ${s.upstreamStatus === 'ok' ? 'active' : s.upstreamStatus === 'closed' ? '' : 'banned'}`}>
+                          {s.upstreamStatus}
+                        </span>
+                      </td>
+                      <td>{s.newestCandleAgeMinutes !== null ? `${s.newestCandleAgeMinutes.toFixed(0)} min ago` : '—'}</td>
+                      <td className="error-text" style={{ maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {s.lastError ?? '—'}
+                      </td>
+                    </tr>
+                  ))}
+                  {health.symbols.length === 0 && (
+                    <tr>
+                      <td colSpan={7} className="empty">No tick data yet.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

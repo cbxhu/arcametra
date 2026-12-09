@@ -30,6 +30,12 @@ interface AnalysisChartProps {
   lastError?: string | null;
   livePrice?: { price: number; ts: string; source: string } | null;
   livePriceError?: string | null;
+  /** ISO timestamp of the newest candle (from /api/candles lastCandleTime). */
+  lastCandleTime?: string | null;
+  /** ISO timestamp when data was fetched from provider (from /api/candles fetchedAt). */
+  fetchedAt?: string | null;
+  /** Whether the market for this symbol is currently open (used for staleness badge). */
+  marketOpen?: boolean;
   onRefresh: () => void;
   onTimeframeChange?: (timeframe: string) => void;
   forceResetView?: number;
@@ -54,6 +60,43 @@ function formatPrice(price: number): string {
 
 function candleTime(ts: string): number {
   return Math.floor(Date.parse(ts) / 1000);
+}
+
+/** Minutes per timeframe, used for staleness threshold (2 candle periods). */
+const TIMEFRAME_MINUTES: Record<string, number> = {
+  '15m': 15,
+  '1h': 60,
+  '4h': 240,
+  '1d': 1440,
+};
+
+/** Format a timestamp as HH:MM in the user's local time. */
+function formatLocalTime(isoTs: string | null): string {
+  if (!isoTs) return '—';
+  const d = new Date(isoTs);
+  if (!Number.isFinite(d.getTime())) return '—';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/** Compute how many minutes ago the last candle closed. Returns null if unknown. */
+function lastCandleAgeMinutes(lastCandleTime: string | null): number | null {
+  if (!lastCandleTime) return null;
+  const d = new Date(lastCandleTime);
+  if (!Number.isFinite(d.getTime())) return null;
+  return Math.max(0, (Date.now() - d.getTime()) / 60000);
+}
+
+/** True when the newest candle is older than 2 candle periods while market is open. */
+function isDataStale(
+  lastCandleTime: string | null,
+  timeframe: string,
+  marketOpen: boolean,
+): boolean {
+  if (!lastCandleTime || !marketOpen) return false;
+  const age = lastCandleAgeMinutes(lastCandleTime);
+  if (age === null) return false;
+  const minutesPerCandle = TIMEFRAME_MINUTES[timeframe] ?? 15;
+  return age > minutesPerCandle * 2;
 }
 
 /** Format risk-reward to one decimal. */
@@ -121,6 +164,9 @@ export function AnalysisChart({
   lastError = null,
   livePrice = null,
   livePriceError = null,
+  lastCandleTime = null,
+  fetchedAt = null,
+  marketOpen = false,
   onRefresh,
   onTimeframeChange,
   forceResetView,
@@ -191,6 +237,12 @@ export function AnalysisChart({
           secondsVisible: false,
           borderColor: '#2d3748',
           rightOffset: 20,
+          /** Show time axis labels in the user's LOCAL time (not UTC). */
+          tickMarkFormatter: (time: Time) => {
+            const d = new Date((time as unknown as number) * 1000);
+            if (!Number.isFinite(d.getTime())) return '';
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          },
         },
         rightPriceScale: {
           borderColor: '#2d3748',
@@ -431,6 +483,16 @@ export function AnalysisChart({
             {hasAnalysis ? (
               <>
                 <span className={trendClass}>Trend: {trend.toUpperCase()}</span>
+                {lastCandleTime && (
+                  <>
+                    <span className="pill">
+                      Last candle {formatLocalTime(lastCandleTime)} ({lastCandleAgeMinutes(lastCandleTime)?.toFixed(0) ?? '—'} min ago)
+                    </span>
+                    {isDataStale(lastCandleTime, timeframe, marketOpen) && (
+                      <span className="pill pill-warn">Data delayed</span>
+                    )}
+                  </>
+                )}
                 <span className="pill">{cached ? 'Cached' : 'Live'}</span>
                 {livePrice && <span className="pill">● ${formatPrice(livePrice.price)}</span>}
                 {delayed && <span className="pill pill-warn">Delayed data</span>}

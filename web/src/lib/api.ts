@@ -139,6 +139,10 @@ export interface CandlesResponse {
   candles: CandleItem[];
   cached: boolean;
   delayed?: boolean;
+  /** ISO timestamp of the newest candle (for freshness indicator). */
+  lastCandleTime?: string | null;
+  /** ISO timestamp when data was fetched from provider. */
+  fetchedAt?: string | null;
 }
 
 export interface LivePriceEntry {
@@ -472,6 +476,37 @@ export async function setAdminUserBan(
     body: JSON.stringify(body),
   });
   const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export interface SymbolHealthEntry {
+  symbol: string;
+  lastTickAt: string | null;
+  newestCandleTime: string | null;
+  newestCandleAgeMinutes: number | null;
+  rowsFetched: number;
+  rowsUpserted: number;
+  upstreamStatus: string;
+  lastError: string | null;
+  twelveDataCreditsUsedToday: number | null;
+}
+
+export interface DataHealthResponse {
+  ok: boolean;
+  symbols: SymbolHealthEntry[];
+  serverTime: string;
+}
+
+export async function fetchDataHealth(accessToken: string): Promise<DataHealthResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/data-health`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as DataHealthResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }

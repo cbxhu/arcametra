@@ -42,6 +42,24 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
 }
 
+/**
+ * Gold (XAU/USD) market hours: open Sunday 22:00 UTC → closed Friday 22:00 UTC.
+ * Crypto is always open.
+ */
+function isGoldMarketOpenNow(now: Date = new Date()): boolean {
+  const day = now.getUTCDay(); // 0=Sun … 6=Sat
+  const hour = now.getUTCHours();
+  const mins = now.getUTCMinutes();
+  const t = hour * 60 + mins;
+  // Friday after 22:00 UTC → closed
+  if (day === 5 && t >= 22 * 60) return false;
+  // Saturday → closed
+  if (day === 6) return false;
+  // Sunday before 22:00 UTC → closed
+  if (day === 0 && t < 22 * 60) return false;
+  return true;
+}
+
 export function AnalysisPage() {
   const { session, me, handleSignOut } = useAuthContext();
   const accessToken = session?.access_token ?? '';
@@ -58,6 +76,8 @@ export function AnalysisPage() {
   const [chartLoading, setChartLoading] = useState(false);
   const [chartError, setChartError] = useState<string | null>(null);
   const [chartSource, setChartSource] = useState<string | null>(null);
+  const [lastCandleTime, setLastCandleTime] = useState<string | null>(null);
+  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [analysisReady, setAnalysisReady] = useState(false);
   const [feedStatus, setFeedStatus] = useState<FeedStatus>('connecting');
   const [livePrice, setLivePrice] = useState<LivePriceEntry | null>(null);
@@ -123,6 +143,10 @@ export function AnalysisPage() {
           setChartCached(false);
           setChartDelayed(false);
           setChartSource('exchange');
+          // Crypto: last candle time from the newest valid candle
+          const lastC = mapped.length > 0 ? mapped[mapped.length - 1] : null;
+          setLastCandleTime(lastC ? lastC.ts : null);
+          setFetchedAt(new Date().toISOString());
         } else {
           // Gold: server-backed /api/candles (Twelve Data, stored in Supabase).
           const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
@@ -132,6 +156,8 @@ export function AnalysisPage() {
           setChartCached(data.cached);
           setChartDelayed(Boolean(data.delayed));
           setChartSource(data.cached ? 'server-cache' : 'twelve-data');
+          setLastCandleTime(data.lastCandleTime ?? (valid.length > 0 ? valid[valid.length - 1].ts : null));
+          setFetchedAt(data.fetchedAt ?? new Date().toISOString());
         }
       } catch (err) {
         if (ctrl.signal.aborted) return;
@@ -382,6 +408,9 @@ export function AnalysisPage() {
               livePrice={livePrice}
               livePriceError={livePriceError}
               forceResetView={viewResetKey}
+              lastCandleTime={lastCandleTime}
+              fetchedAt={fetchedAt}
+              marketOpen={symbol === 'XAUUSD' ? isGoldMarketOpenNow() : true}
               onRefresh={() => {
                 clearClientCandlesCache();
                 void loadCandles(symbol, timeframe, { forceFresh: true });

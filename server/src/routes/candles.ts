@@ -30,6 +30,10 @@ interface CandleResponse {
   candles: CandleRow[];
   cached: boolean;
   delayed?: boolean;
+  /** ISO timestamp of the newest candle in the full series. */
+  lastCandleTime: string | null;
+  /** ISO timestamp when the data was fetched from the provider. */
+  fetchedAt: string | null;
 }
 
 export interface CandlesRouteDeps {
@@ -263,6 +267,8 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
           candles: fetched.candles.slice(-limit),
           cached: false,
           delayed: fetched.delayed,
+          lastCandleTime: fetched.candles.length > 0 ? fetched.candles[fetched.candles.length - 1].ts : null,
+          fetchedAt: new Date().toISOString(),
         });
       } catch (err) {
         return res.status(500).json({
@@ -283,8 +289,7 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
         };
         res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=60');
         res.json({ ...sliced, cached: true });
-        return;
-      }
+        return;      }
     }
 
     try {
@@ -411,6 +416,8 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
         candles, // Store full series in cache
         cached: false,
         delayed,
+        lastCandleTime: candles.length > 0 ? candles[candles.length - 1].ts : null,
+        fetchedAt: new Date().toISOString(),
       };
 
       // Update cache (full series, no TTL — invalidated by cron tick)

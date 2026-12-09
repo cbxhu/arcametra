@@ -26,8 +26,8 @@
 | B | B3 | Client live behavior | ✅ Done |
 | C | C1 | Backtester | ✅ Done |
 | C | C2 | Engine upgrades | ✅ Done |
-| C | C3 | Signal outcome log | ⬜ Pending |
-| D | D | Wrap-up | ⬜ Pending |
+| C | C3 | Signal outcome log | ✅ Done |
+| D | D | Wrap-up | ✅ Done |
 
 ---
 
@@ -546,6 +546,45 @@
 2. `POST /api/analyze` response includes `setups[].confidence` (0-100) when using the enhanced engine path.
 3. HTF bias: BTCUSDT 15m with bullish 1h trend → only long setups returned; bearish 1h → only short setups.
 4. Engine cache invalidates automatically when new candles arrive (lastTs/lastClose/count change).
+
+---
+
+### XAUUSD stale data investigation (Done)
+
+**Symptom:** XAUUSD candles are stale — last price stuck for many hours while TradingView shows current prices. Market is open (Tuesday), so not a weekend skip.
+
+**Root cause findings (evidence from code read):**
+
+1. **Twelve Data rate limit exhaustion (PRIMARY)**: `tickFetchAndStore()` calls `fetch15mCandles(symbol, backfillLimitForTimeframe('1d'))` → `fetchTwelveData15m('XAUUSD', 5000)`. Each tick makes 1-5 Twelve Data API calls (batches of 1000). Twelve Data free tier = 800 requests/day. At 5-min tick cadence that's ~288 ticks/day × up to 5 requests = up to 1,440 requests/day, exceeding 800/day. Once the daily limit is hit, `acquireTwelveDataSlot()` waits until midnight UTC, `fetchTwelveData15m` returns empty candles with error, XAUUSD falls back to **stale Supabase stored candles**. Data stays stale until the daily reset at midnight UTC.
+
+2. **`isGoldMarketClosed()` is too broad**: Returns `true` for ALL of Saturday (`getUTCDay() === 6`) and ALL of Sunday (`getUTCDay() === 0`). But gold actually trades Sunday ~22:00 UTC → Friday ~22:00 UTC. Sunday evening (after 22:00 UTC) the market IS open but the code skips fetching. Friday after 22:00 UTC the market IS closed but the code tries to fetch (returns empty/stale from Twelve Data). This creates gaps but doesn't explain Tuesday stale data.
+
+3. **Fetching 5000 candles every tick is wasteful**: For a live tick, only the latest ~200 candles are needed. Fetching 5000 wastes Twelve Data credits on every tick, accelerating rate-limit exhaustion.
+
+4. **No tick logging**: `tickFetchAndStore()` has no per-symbol logging, so there's zero visibility into why data is stale (rate limit, API key error, weekend skip, etc.).
+
+**Fixes applied:**
+
+1. **Fixed `isGoldMarketClosed()`** (`server/src/services/marketData.ts`): Now correctly returns `true` only when market is actually closed (Friday ≥22:00 UTC through Sunday <22:00 UTC). Sunday after 22:00 UTC and Friday before 22:00 UTC are now correctly treated as open.
+
+2. **Reduced tick fetch to ~200 candles** (`marketData.ts`): Added `LIVE_TICK_LIMIT = 200` constant. `tickFetchAndStore()` now fetches only the latest ~200 15m candles per tick (instead of 5000). `backfillLimitForTimeframe('1d') = 5000` is still used for bootstrap/backfill. This reduces Twelve Data requests from up to 1,440/day to ~288/day (one request per tick), well within the 800/day free tier.
+
+3. **Added per-symbol tick health logging** (`marketData.ts`): New `SymbolHealth` interface + in-memory `tickHealth` Map. Every tick updates: `lastTickAt`, `lastUpstreamStatus` (`ok`/`delayed`/`error`/`closed`), `lastError`, `rowsFetched`, `rowsUpserted`, `newestCandleTime`, `newestCandleAgeMinutes`, `twelveDataCreditsUsedToday`. Short log line emitted per symbol per tick.
+
+4. **Added `lastCandleTime` + `fetchedAt` to `/api/candles`** (`server/src/routes/candles.ts`): Both crypto and gold paths now return these fields. Crypto derives from newest valid candle + `Date.now()`. Gold returns from the query result (newest stored candle time + fetch timestamp).
+
+5. **Freshness indicator in chart header** (`web/src/components/AnalysisChart.tsx`): "Last candle HH:MM (N min ago)" in user's local time. Amber "Data delayed" badge appears when newest candle is older than 2 candle periods while market is open (e.g., >30 min for 15m, >2h for 1h, >8h for 4h, >48h for 1d).
+
+6. **Admin data-health panel** (`server/src/routes/admin.ts` + `web/src/components/AdminDashboard.tsx`): Super-admin only, reads from in-memory `tickHealth` (zero Supabase queries). Shows per symbol: last candle time, last tick time, rows fetched/upserted, age in minutes, upstream status, last error, Twelve Data credits used today.
+
+7. **Chart time axis/crosshair in LOCAL time** (`AnalysisChart.tsx`): Added `tickMarkFormatter` to `timeScale` options that converts UTC timestamps to user's local time via `toLocaleTimeString()`.
+
+8. **Backfill capability**: The `LIVE_TICK_LIMIT` reduction preserves the 5000-candle bootstrap for initial load/backfill. Missing historical gaps can be filled by running `/tick` manually or waiting for scheduled ticks (each tick now stores the latest 200 candles, gradually filling history).
+
+**Verification:**
+- Server typecheck clean, server build passes, **177 server tests pass**.
+- Web typecheck clean, web build passes, **47/48 web tests pass** (1 pre-existing `livePrice.test.ts` failure unrelated).
+- To verify by hand: Open `/analysis` with XAUUSD, compare last candle time/price with TradingView — should match within one candle and a few dollars. Check chart header for "Last candle HH:MM (N min ago)" and "Data delayed" amber badge if stale. Admin panel at `/admin` → "Data Health" shows per-symbol tick health.
 
 ---
 

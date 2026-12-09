@@ -13,6 +13,7 @@ import {
   type AdminListOptions,
   type AdminServiceDeps,
 } from '../services/admin.js';
+import { getAllSymbolHealth } from '../services/marketData.js';
 
 /**
  * /api/admin/users cache: 60 seconds TTL, keyed by normalized query string.
@@ -258,6 +259,31 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
       }
     },
   );
+
+  /**
+   * GET /api/admin/data-health
+   * Per-symbol data health from in-memory tick counters (no extra Supabase queries).
+   * Returns: last candle time, last tick time, upstream status/error per symbol.
+   */
+  router.get('/data-health', requireSuperAdmin, (_req: AdminAuthenticatedRequest, res: Response) => {
+    const health = getAllSymbolHealth();
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      symbols: health.map((h) => ({
+        symbol: h.symbol,
+        lastTickAt: h.lastTickAt,
+        newestCandleTime: h.newestCandleTime,
+        newestCandleAgeMinutes: h.newestCandleAgeMinutes,
+        rowsFetched: h.rowsFetched,
+        rowsUpserted: h.rowsUpserted,
+        upstreamStatus: h.lastUpstreamStatus,
+        lastError: h.lastError,
+        twelveDataCreditsUsedToday: h.twelveDataCreditsUsedToday,
+      })),
+      serverTime: new Date().toISOString(),
+    });
+  });
 
   return router;
 }
