@@ -233,16 +233,26 @@ export class LLMProviderError extends Error {
   }
 }
 
+/** Short, safe error codes for client display (no secrets). */
+export type LLMErrorCode =
+  | 'model_not_found'
+  | 'rate_limited'
+  | 'daily_cap'
+  | 'upstream_error'
+  | 'unknown';
+
 /**
- * Convert any error into a client-safe response. Full details are logged
- * server-side; the client only ever sees a short friendly message.
+ * Convert any error into a client-safe response with a short error code.
+ * Full details are logged server-side; the client only sees code + friendly message.
  */
-export function llmFriendlyError(err: unknown): { statusCode: number; message: string } {
+export function llmFriendlyError(err: unknown): { statusCode: number; message: string; code: LLMErrorCode } {
   console.error('[llm] provider error details:', err);
   if (err instanceof LLMProviderError) {
+    const code = mapProviderErrorToCode(err);
     return {
       statusCode: err.statusCode ?? 500,
       message: err.friendly ? err.message : 'Analysis could not be completed.',
+      code,
     };
   }
   const msg = err instanceof Error ? err.message : String(err);
@@ -250,7 +260,16 @@ export function llmFriendlyError(err: unknown): { statusCode: number; message: s
   return {
     statusCode: 500,
     message: 'Analysis is temporarily unavailable, try again later.',
+    code: 'upstream_error',
   };
+}
+
+function mapProviderErrorToCode(err: LLMProviderError): LLMErrorCode {
+  if (err.statusCode === 404) return 'model_not_found';
+  if (err.statusCode === 429) return 'rate_limited';
+  if (err.statusCode === 403 && /daily.*cap|cap.*reached/i.test(err.message)) return 'daily_cap';
+  if (err.statusCode && err.statusCode >= 500) return 'upstream_error';
+  return 'unknown';
 }
 
 function log(level: 'info' | 'warn' | 'error', msg: string): void {
@@ -598,8 +617,8 @@ export async function generateContent(
         const ge = err as LLMProviderError;
         lastErr = err as Error;
 
-        // 404 / model not found: auto-recovery
-        if (!recovered && (ge.statusCode === 404 || /not found|not found|invalid model/i.test(ge.message || ''))) {
+        // 404 / model not found: auto-recovery for NVIDIA only
+        if (!recovered && (ge.statusCode === 404 || /not found|invalid model/i.test(ge.message || ''))) {
           recovered = true;
           if (provider.type === 'nvidia') {
             modelsCache = null; // force rediscovery
@@ -609,15 +628,13 @@ export async function generateContent(
               model = chosen;
               continue; // retry with recovered model
             }
-          } else if (provider.type === 'groq') {
-            // Groq: fall back to default model when the configured model is invalid
-            const fallback = requireVision ? DEFAULT_VISION_MODEL : DEFAULT_TEXT_MODEL;
-            if (model !== fallback) {
-              log('warn', `Groq model "${model}" not found, falling back to ${fallback}`);
-              model = fallback;
-              continue; // retry with default model
-            }
           }
+          // Groq: do NOT auto-fallback. Throw model_not_found error so the user sees it.
+          throw new LLMProviderError('Configured model not found on provider.', {
+            statusCode: 404,
+            isRetryable: false,
+            friendly: true,
+          });
         }
 
         // 429 / quota: back off and retry once

@@ -1,5 +1,5 @@
 import type { EngineCandle } from '../engine/ictSmc.js';
-import { generateStrictJson, isVisionAvailable, llmFriendlyError } from '../lib/llm.js';
+import { generateStrictJson, isVisionAvailable, resolveProvider } from '../lib/llm.js';
 
 const MAX_CANDLES_FROM_SCREENSHOT = 200;
 const MAX_IMAGE_BYTES = 1_000_000; // ~1 MB server-side rejection threshold
@@ -122,8 +122,9 @@ const SCREENSHOT_VISION_SCHEMA: Record<string, unknown> = {
 };
 
 /**
- * Send a chart screenshot to NVIDIA NIM vision, extract approximate price levels,
+ * Send a chart screenshot to the configured vision model, extract approximate price levels,
  * and synthesize a candle series that matches the visible chart range.
+ * Logs: vision model used, HTTP status, time taken (no image data, no keys).
  */
 export async function analyzeScreenshot(
   imageBase64: string,
@@ -158,15 +159,20 @@ export async function analyzeScreenshot(
     throw new Error('Image too large for analysis. Please upload a smaller screenshot (under 1 MB).');
   }
 
-  const result = await generateStrictJson({
-    requireVision: true,
-    timeoutMs: 15_000,
-    strictJson: true,
-    jsonSchema: SCREENSHOT_VISION_SCHEMA,
-    contents: [{
-      parts: [
-        {
-          text: `Analyze this financial chart screenshot. Extract:
+  const provider = resolveProvider();
+  const visionModel = provider.visionModel || 'unknown';
+  const startTime = Date.now();
+
+  try {
+    const result = await generateStrictJson({
+      requireVision: true,
+      timeoutMs: 15_000,
+      strictJson: true,
+      jsonSchema: SCREENSHOT_VISION_SCHEMA,
+      contents: [{
+        parts: [
+          {
+            text: `Analyze this financial chart screenshot. Extract:
 1. The symbol/market being traded (one of: XAUUSD, BTCUSDT, ETHUSDT, or unknown)
 2. The approximate timeframe (one of: 15m, 1h, 4h, 1d, or unknown)
 3. The highest price visible on the chart (recentHigh)
@@ -178,64 +184,72 @@ Respond with ONLY a raw JSON object, no markdown formatting:
 {"symbol": "XAUUSD", "timeframe": "15m", "recentHigh": 2650.50, "recentLow": 2600.25, "currentPrice": 2640.00, "trend": "bullish"}
 
 If a value cannot be determined, use null.`,
-        },
-        {
-          inlineData: {
-            mimeType,
-            data: imageBase64,
           },
-        },
-      ],
-    }],
-  });
+          {
+            inlineData: {
+              mimeType,
+              data: imageBase64,
+            },
+          },
+        ],
+      }],
+    });
 
-  const rawLlmResponse = result.text;
+    const latencyMs = Date.now() - startTime;
+    console.log(`[screenshot] visionModel=${visionModel} provider=${provider.type} latencyMs=${latencyMs} model=${result.model}`);
 
-  // Parse structured JSON from the LLM response
-  const parsed = result.parsed as Record<string, unknown> | null;
+    const rawLlmResponse = result.text;
 
-  let symbol = 'XAUUSD';
-  if (parsed?.symbol && ['XAUUSD', 'BTCUSDT', 'ETHUSDT'].includes(String(parsed.symbol).toUpperCase())) {
-    symbol = String(parsed.symbol).toUpperCase();
+    // Parse structured JSON from the LLM response
+    const parsed = result.parsed as Record<string, unknown> | null;
+
+    let symbol = 'XAUUSD';
+    if (parsed?.symbol && ['XAUUSD', 'BTCUSDT', 'ETHUSDT'].includes(String(parsed.symbol).toUpperCase())) {
+      symbol = String(parsed.symbol).toUpperCase();
+    }
+
+    let timeframe = '15m';
+    if (parsed?.timeframe && ['15m', '1h', '4h', '1d'].includes(String(parsed.timeframe).toLowerCase())) {
+      timeframe = String(parsed.timeframe).toLowerCase();
+    }
+
+    const textPrices = extractPricesFromText(rawLlmResponse);
+    const recentHigh =
+      parsed?.recentHigh != null ? Number(parsed.recentHigh) : textPrices.high;
+    const recentLow =
+      parsed?.recentLow != null ? Number(parsed.recentLow) : textPrices.low;
+    const currentPrice =
+      parsed?.currentPrice != null ? Number(parsed.currentPrice) : textPrices.current;
+
+    const candles = generateSyntheticCandles(
+      {
+        high: Number.isFinite(recentHigh) ? recentHigh : null,
+        low: Number.isFinite(recentLow) ? recentLow : null,
+        current: Number.isFinite(currentPrice) ? currentPrice : null,
+      },
+      MAX_CANDLES_FROM_SCREENSHOT,
+    );
+
+    let trend: 'bullish' | 'bearish' | 'range' = 'range';
+    if (parsed?.trend && ['bullish', 'bearish', 'range'].includes(String(parsed.trend).toLowerCase())) {
+      trend = String(parsed.trend).toLowerCase() as 'bullish' | 'bearish' | 'range';
+    }
+
+    return {
+      candles,
+      symbol,
+      timeframe,
+      extractedLevels: {
+        recentHigh: Number.isFinite(recentHigh) ? recentHigh : null,
+        recentLow: Number.isFinite(recentLow) ? recentLow : null,
+        currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
+        trend,
+      },
+      rawLlmResponse,
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startTime;
+    console.error(`[screenshot] visionModel=${visionModel} provider=${provider.type} latencyMs=${latencyMs} error=${err instanceof Error ? err.message : String(err)}`);
+    throw err;
   }
-
-  let timeframe = '15m';
-  if (parsed?.timeframe && ['15m', '1h', '4h', '1d'].includes(String(parsed.timeframe).toLowerCase())) {
-    timeframe = String(parsed.timeframe).toLowerCase();
-  }
-
-  const textPrices = extractPricesFromText(rawLlmResponse);
-  const recentHigh =
-    parsed?.recentHigh != null ? Number(parsed.recentHigh) : textPrices.high;
-  const recentLow =
-    parsed?.recentLow != null ? Number(parsed.recentLow) : textPrices.low;
-  const currentPrice =
-    parsed?.currentPrice != null ? Number(parsed.currentPrice) : textPrices.current;
-
-  const candles = generateSyntheticCandles(
-    {
-      high: Number.isFinite(recentHigh) ? recentHigh : null,
-      low: Number.isFinite(recentLow) ? recentLow : null,
-      current: Number.isFinite(currentPrice) ? currentPrice : null,
-    },
-    MAX_CANDLES_FROM_SCREENSHOT,
-  );
-
-  let trend: 'bullish' | 'bearish' | 'range' = 'range';
-  if (parsed?.trend && ['bullish', 'bearish', 'range'].includes(String(parsed.trend).toLowerCase())) {
-    trend = String(parsed.trend).toLowerCase() as 'bullish' | 'bearish' | 'range';
-  }
-
-  return {
-    candles,
-    symbol,
-    timeframe,
-    extractedLevels: {
-      recentHigh: Number.isFinite(recentHigh) ? recentHigh : null,
-      recentLow: Number.isFinite(recentLow) ? recentLow : null,
-      currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
-      trend,
-    },
-    rawLlmResponse,
-  };
 }

@@ -100,12 +100,18 @@ function formatRR(rr: number): string {
   return rr.toFixed(1);
 }
 
-function debugInfo(candles: CandleItem[], source: string, lastError: string | null): string {
-  if (!candles.length) return 'debug: no candles';
+function debugInfo(
+  candles: CandleItem[],
+  source: string,
+  lastError: string | null,
+  symbol: string,
+  timeframe: string,
+): string {
+  if (!candles.length) return `debug: symbol=${symbol} tf=${timeframe} candles=0 source=${source}${lastError ? ' lastError=' + lastError : ''}`;
   const closes = candles.map((c) => c.close).filter(Number.isFinite);
   const min = closes.length ? Math.min(...closes) : 0;
   const max = closes.length ? Math.max(...closes) : 0;
-  return `debug: source=${source} candles=${candles.length} first=${candles[0].ts} last=${candles[candles.length - 1].ts} min=${min.toFixed(2)} max=${max.toFixed(2)}${lastError ? ' lastError=' + lastError : ''}`;
+  return `debug: symbol=${symbol} tf=${timeframe} candles=${candles.length} first=${candles[0].ts} last=${candles[candles.length - 1].ts} min=${min.toFixed(2)} max=${max.toFixed(2)} source=${source}${lastError ? ' lastError=' + lastError : ''}`;
 }
 
 function computeATR(candles: CandleItem[], period = 14): number {
@@ -527,6 +533,10 @@ export function AnalysisChart({
     const el = chartWrapRef.current;
     if (!el) return;
 
+    // Ensure container has dimensions before creating chart
+    const containerWidth = el.clientWidth || el.getBoundingClientRect().width || window.innerWidth - 32 || 600;
+    const containerHeight = el.clientHeight || el.getBoundingClientRect().height || 400;
+
     let chart = chartRef.current;
     if (!chart) {
       chart = createChart(el, {
@@ -536,8 +546,8 @@ export function AnalysisChart({
           fontSize: 11,
           fontFamily: 'Inter, system-ui, sans-serif',
         },
-        width: el.clientWidth || 600,
-        height: el.clientHeight || 400,
+        width: containerWidth,
+        height: containerHeight,
         autoSize: false,
         crosshair: {
           mode: CrosshairMode.Normal,
@@ -593,7 +603,7 @@ export function AnalysisChart({
     }
 
     const series = seriesRef.current!;
-    chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
+    chart.applyOptions({ width: containerWidth, height: containerHeight });
 
     const symbolChanged = symbol !== prevSymbolRef.current;
     const timeframeChanged = timeframe !== prevTimeframeRef.current;
@@ -789,7 +799,9 @@ export function AnalysisChart({
     const update = () => {
       const chart = chartRef.current;
       if (!chart) return;
-      chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
+      const containerWidth = el.clientWidth || el.getBoundingClientRect().width || window.innerWidth - 32 || 600;
+      const containerHeight = el.clientHeight || el.getBoundingClientRect().height || 400;
+      chart.applyOptions({ width: containerWidth, height: containerHeight });
     };
     update();
     const ro = new ResizeObserver(update);
@@ -922,7 +934,7 @@ export function AnalysisChart({
           if (params.get('debug') === '1') {
             const src = source ?? (feedStatus === 'live' ? 'websocket' : feedStatus === 'delayed' ? 'polling' : 'unknown');
             return (
-              <p className="debug-text">{debugInfo(visibleCandlesRef.current, src, lastError ?? error ?? null)}</p>
+              <p className="debug-text">{debugInfo(visibleCandlesRef.current, src, lastError ?? error ?? null, symbol, timeframe)}</p>
             );
           }
         } catch {

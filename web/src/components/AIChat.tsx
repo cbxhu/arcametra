@@ -58,7 +58,18 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
       ]);
       setChatError(null);
     } catch (err) {
-      setChatError(err instanceof Error ? err.message : 'Cloud chat failed.');
+      const message = err instanceof Error ? err.message : 'Cloud chat failed.';
+      // Try to extract error code from the error message if it's a JSON response
+      let displayError = message;
+      try {
+        const parsed = JSON.parse(message);
+        if (parsed.code) {
+          displayError = `${parsed.code}: ${parsed.message || message}`;
+        }
+      } catch {
+        // Not JSON, use message as-is
+      }
+      setChatError(displayError);
     } finally {
       setSending(false);
     }

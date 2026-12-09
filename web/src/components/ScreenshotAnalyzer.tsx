@@ -240,6 +240,21 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           chart data. The screenshot was still processed ({result.source}).
         </p>
       )}
+
+      {/* Show "Could not read this chart" when vision extraction failed */}
+      {result && !engineOutput && (
+        result.extractedLevels.recentHigh === null &&
+        result.extractedLevels.recentLow === null &&
+        result.extractedLevels.currentPrice === null
+      ) && (
+        <div className="status-box p-8 text-center">
+          <p className="text-red-400 font-semibold mb-2">Could not read this chart</p>
+          <p className="muted-sm">
+            The vision model could not extract price levels from the screenshot.
+            Please try a clearer chart image with visible price labels.
+          </p>
+        </div>
+      )}
     </section>
   );
 }

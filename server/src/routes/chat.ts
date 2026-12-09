@@ -10,6 +10,7 @@ import {
   generateContent,
   llmFriendlyError,
   LLMProviderError,
+  type LLMErrorCode,
 } from '../lib/llm.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 
@@ -243,13 +244,13 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
       return;
     } catch (err) {
       latencyMs = Date.now() - start;
-      const { statusCode, message } = llmFriendlyError(err);
+      const { statusCode, message, code } = llmFriendlyError(err);
       const userIdHash = user.id.slice(0, 8);
       // eslint-disable-next-line no-console
       console.error(
-        `[chat] user=${userIdHash} latencyMs=${latencyMs} error=${statusCode}`,
+        `[chat] user=${userIdHash} latencyMs=${latencyMs} error=${statusCode} code=${code}`,
       );
-      res.status(statusCode).json({ error: 'chat_failed', message });
+      res.status(statusCode).json({ error: 'chat_failed', message, code });
     }
   });
 
