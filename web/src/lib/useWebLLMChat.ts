@@ -1,5 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+function apiBaseUrl(): string {
+  const raw =
+    typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env
+      ? (import.meta as { env: Record<string, string | undefined> }).env?.VITE_API_URL
+      : undefined;
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const withScheme =
+    /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : trimmed.startsWith('localhost') || trimmed.startsWith('127.0.0.1')
+        ? `http://${trimmed}`
+        : `https://${trimmed}`;
+  return withScheme.replace(/\/+$/, '');
+}
+
 const MODEL = 'Llama-3.2-1B-Instruct-q4f16_1-MLC'; // ~500 MB, one-time browser install
 const STORAGE_KEY = 'arcametra:webllm:ready';
 const FIRST_TOKEN_TIMEOUT_MS = 15_000;
@@ -22,7 +39,8 @@ export interface WebLLMChatActions {
   startDownload: () => void;
   sendMessage: (
     systemPrompt: string,
-    messages: { role: string; content: string }[],
+    messages: { role: 'user' | 'assistant'; content: string }[],
+    chartSummary?: string,
   ) => Promise<{ text: string; engine: ChatEngine }>;
   retry: () => void;
   reset: () => void;
@@ -62,7 +80,7 @@ export function decideChatEngine(
     reason: 'WebGPU model ready — using on-device AI.',
   };
 }
-export function useWebLLMChat(): WebLLMChatState & WebLLMChatActions {
+export function useWebLLMChat(accessToken?: string): WebLLMChatState & WebLLMChatActions {
   const [engine, setEngine] = useState<ChatEngine | null>(null);
   const [engineReason, setEngineReason] = useState('');
   const [cloudNoteShown, setCloudNoteShown] = useState(false);
@@ -207,26 +225,34 @@ export function useWebLLMChat(): WebLLMChatState & WebLLMChatActions {
     void initEngine({ fromCache: false });
   }, [initEngine]);
 
-  // ---- NVIDIA cloud call via /api/chat ----
+  // ---- Cloud call via /api/chat on Render ----
   const sendToCloud = useCallback(
-    async (systemPrompt: string, msgs: { role: string; content: string }[]): Promise<string> => {
-      const res = await fetch('/api/chat', {
+    async (msgs: { role: string; content: string }[], chartSummary?: string): Promise<string> => {
+      // Filter to user/assistant only; system prompt is built server-side.
+      const cleanMsgs = msgs.filter((m) => m.role === 'user' || m.role === 'assistant');
+      const res = await fetch(`${apiBaseUrl()}/api/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${accessToken ?? ''}`,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
-          messages: [{ role: 'system', content: systemPrompt }, ...msgs],
+          messages: cleanMsgs,
+          chartSummary,
         }),
       });
       if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(payload?.message || 'Cloud chat failed.');
+        const payload = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
+        const err = new Error(payload?.message || 'Cloud chat failed.');
+        (err as { code?: string }).code = payload?.code;
+        throw err;
       }
-      const data = (await res.json()) as { reply?: string };
+      const data = (await res.json()) as { reply?: string; model?: string; engine?: string; disclaimer?: string };
       const output = data.reply?.trim();
       if (!output) throw new Error('The cloud assistant returned no response.');
       return output;
     },
-    [],
+    [accessToken],
   );
 
   // ---- WebLLM call with first-token timeout ----
@@ -301,7 +327,11 @@ export function useWebLLMChat(): WebLLMChatState & WebLLMChatActions {
 
   // ---- Main sendMessage ----
   const sendMessage = useCallback(
-    async (systemPrompt: string, msgs: { role: string; content: string }[]): Promise<{ text: string; engine: ChatEngine }> => {
+    async (
+      systemPrompt: string,
+      msgs: { role: 'user' | 'assistant'; content: string }[],
+      chartSummary?: string,
+    ): Promise<{ text: string; engine: ChatEngine }> => {
       // First message: decide engine once
       if (!engineDecidedRef.current) {
         await decideEngine();
@@ -321,13 +351,13 @@ export function useWebLLMChat(): WebLLMChatState & WebLLMChatActions {
           engineDecidedRef.current = true;
           updateDebug();
           // Retry with cloud
-          const output = await sendToCloud(systemPrompt, msgs);
+          const output = await sendToCloud(msgs, chartSummary);
           return { text: output, engine: 'cloud' };
         }
       }
 
-      // Cloud path
-      const output = await sendToCloud(systemPrompt, msgs);
+      // Cloud path: system prompt is built server-side; send only user/assistant msgs + chartSummary.
+      const output = await sendToCloud(msgs, chartSummary);
       if (!cloudNoteShown) {
         setCloudNoteShown(true);
         updateDebug();

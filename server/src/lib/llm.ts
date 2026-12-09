@@ -47,7 +47,7 @@ interface ResolvedProvider {
 }
 
 /** Default model used when no env var is set and discovery finds nothing (Groq). */
-export const DEFAULT_TEXT_MODEL = 'qwen-2.5-32b';
+export const DEFAULT_TEXT_MODEL = 'qwen/qwen3.8-27b';
 
 /** Default vision model used when no env var is set and discovery finds nothing (Groq). */
 export const DEFAULT_VISION_MODEL = 'qwen-2.5-vl';
@@ -395,7 +395,12 @@ interface LLMContentPart {
 }
 
 interface LLMGenerateOptions {
-  contents: Array<{
+  /** Optional system prompt (built server-side, never from client). */
+  systemPrompt?: string;
+  /** Optional OpenAI-style messages array. When provided, `contents` is ignored. */
+  messages?: Array<{ role: string; content: string }>;
+  /** Legacy contents format (image parts etc.). Ignored when `messages` is provided. */
+  contents?: Array<{
     parts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
   }>;
   generationConfig?: {
@@ -413,7 +418,22 @@ interface LLMGenerateOptions {
 }
 
 function buildMessages(options: LLMGenerateOptions): Array<{ role: string; content: unknown }> {
-  return options.contents.map((c) => ({
+  // When `messages` is provided (OpenAI-style), use it directly with optional systemPrompt prepended.
+  if (options.messages) {
+    const msgs: Array<{ role: string; content: unknown }> = [];
+    if (options.systemPrompt) {
+      msgs.push({ role: 'system', content: options.systemPrompt });
+    }
+    for (const m of options.messages) {
+      // Plain string content for text-only messages; content-part arrays only when images are present.
+      msgs.push({ role: m.role, content: m.content });
+    }
+    return msgs;
+  }
+
+  // Legacy contents format (image parts etc.).
+  const contents = options.contents ?? [];
+  return contents.map((c) => ({
     role: 'user',
     content: c.parts.map((part) => {
       if (part.inlineData) {
@@ -432,9 +452,11 @@ function buildMessages(options: LLMGenerateOptions): Array<{ role: string; conte
 function buildGenerationConfig(options: LLMGenerateOptions): Record<string, unknown> {
   const config: Record<string, unknown> = {
     temperature: options.generationConfig?.temperature ?? 0.1,
-    max_tokens: options.generationConfig?.maxOutputTokens ?? 400,
     stream: false,
   };
+  // Reasoning models (qwen3, deepseek-r1) need more tokens; cap at 2048.
+  const maxTokens = options.generationConfig?.maxOutputTokens ?? 1024;
+  config.max_tokens = maxTokens;
   if (options.strictJson) {
     config.response_format = { type: 'json_object' };
   }
@@ -503,7 +525,9 @@ async function callGenerateContent(
         message?: { content?: string };
       }>;
     };
-    const text = payload.choices?.[0]?.message?.content?.trim() ?? '';
+    let text = payload.choices?.[0]?.message?.content?.trim() ?? '';
+    // Strip reasoning tags (qwen3, deepseek-r1 etc.) so the client only sees the final answer.
+    text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     if (!text) {
       throw new LLMProviderError('LLM returned an empty response.', { friendly: true });
     }
@@ -679,7 +703,8 @@ export async function generateStrictJson(
     if (!jsonText) {
       if (attempt === 0) {
         // Retry with a repair prompt
-        options.contents.push({
+        const contents = options.contents ?? [];
+        contents.push({
           parts: [
             {
               text: 'Your previous response was not valid JSON. Reply with ONLY a raw JSON object matching the required schema. No markdown, no explanation.',
@@ -697,7 +722,8 @@ export async function generateStrictJson(
     const parsed = JSON.parse(jsonText);
     if (schema && !validateJsonAgainstSchema(jsonText, schema)) {
       if (attempt === 0) {
-        options.contents.push({
+        const contents = options.contents ?? [];
+        contents.push({
           parts: [
             {
               text: 'Your previous response was valid JSON but did not match the required schema. Reply with ONLY a raw JSON object matching the required schema. No markdown, no explanation.',

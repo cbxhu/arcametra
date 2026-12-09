@@ -191,6 +191,21 @@ export function createApp(options: AppOptions = {}) {
     next();
   });
 
+  // CORS error handler: return JSON 403 instead of 500 HTML when origin is rejected.
+  // Logs only the origin (no secrets, no message content).
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err.message && err.message.includes('Origin not allowed by CORS')) {
+      console.warn('[cors] Rejected origin:', _req.headers.origin ?? '(none)');
+      res.status(403).set('Content-Type', 'application/json').json({
+        error: 'cors_forbidden',
+        message: 'Origin not allowed by CORS.',
+      });
+      return;
+    }
+    // Fall through to default error handling for other errors.
+    res.status(500).json({ error: 'internal_server_error', message: 'An unexpected error occurred.' });
+  });
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found' });
   });

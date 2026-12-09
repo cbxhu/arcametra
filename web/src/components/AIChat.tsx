@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useAuthContext } from '../App';
 import { useWebLLMChat, type ChatEngine } from '../lib/useWebLLMChat';
 
 interface ChatMessage {
@@ -17,6 +18,8 @@ interface AIChatProps {
 }
 
 export function AIChat({ context }: AIChatProps = {}) {
+  const { session } = useAuthContext();
+  const accessToken = session?.access_token ?? '';
   const {
     engine,
     engineReason,
@@ -30,7 +33,7 @@ export function AIChat({ context }: AIChatProps = {}) {
     retry,
     reset,
     debugInfo,
-  } = useWebLLMChat();
+  } = useWebLLMChat(accessToken);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
@@ -50,8 +53,19 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
     setInput('');
     setSending(true);
 
+    const chartSummary = [
+      context?.symbol ? `symbol=${context.symbol}` : null,
+      context?.timeframe ? `timeframe=${context.timeframe}` : null,
+      context?.trend ? `trend=${context.trend}` : null,
+      context?.recentNews ? `news=${context.recentNews}` : null,
+    ].filter(Boolean).join(', ');
+
     try {
-      const { text, engine: usedEngine } = await sendMessage(SYSTEM_PROMPT, [...messages, userMsg]);
+      const { text, engine: usedEngine } = await sendMessage(
+        SYSTEM_PROMPT,
+        [...messages, userMsg],
+        chartSummary || undefined,
+      );
       setMessages((prev) => [
         ...prev,
         { role: 'assistant', content: text, engine: usedEngine },
@@ -73,7 +87,7 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
     } finally {
       setSending(false);
     }
-  }, [input, sending, messages, sendMessage]);
+  }, [input, sending, messages, sendMessage, context]);
 
   const resetChat = useCallback(() => {
     setMessages([]);
