@@ -105,6 +105,7 @@ export function parseBinanceKlines(klines: unknown[][]): RawCandle[] {
 
 /**
  * Converts Twelve Data response to RawCandle format.
+ * Ensures UTC parsing: if datetime lacks Z/offset, append 'Z' to force UTC.
  */
 export function parseTwelveDataResponse(data: unknown): RawCandle[] {
   const values = (data as { values?: unknown[] }).values;
@@ -113,8 +114,12 @@ export function parseTwelveDataResponse(data: unknown): RawCandle[] {
   return values
     .map((v) => {
       const row = v as Record<string, unknown>;
+      const dt = row.datetime as string;
+      // Twelve Data with timezone=UTC may return "YYYY-MM-DD HH:MM:SS" without Z.
+      // Append 'Z' to force UTC parsing instead of local time.
+      const utcDt = dt.endsWith('Z') || dt.includes('+') || dt.endsWith('Z') ? dt : dt + 'Z';
       return {
-        ts: new Date(row.datetime as string),
+        ts: new Date(utcDt),
         open: Number(row.open),
         high: Number(row.high),
         low: Number(row.low),
@@ -242,8 +247,10 @@ export async function fetchBinance15m(
  * Each batch asks for at most TWELVE_DATA_BATCH_SIZE candles; larger limits are
  * split across multiple calls separated by rate-limiter enforced delays.
  * Twelve Data time_series API: https://api.twelvedata.com/time_series
+ *
+ * Set to 200 to match LIVE_TICK_LIMIT — avoids wasting credits on unused candles.
  */
-const TWELVE_DATA_BATCH_SIZE = 1000;
+const TWELVE_DATA_BATCH_SIZE = 200;
 
 export async function fetchTwelveData15m(
   symbol: string,
@@ -667,6 +674,61 @@ export async function tickFetchAndStore(
           timeframe: '15m',
           source: result.delayed ? 'stale' : symbol === 'XAUUSD' ? 'twelve-data' : 'binance',
         });
+
+        // Gap detection & backfill for XAUUSD: if newest stored candle is > 30 min
+        // older than newest fetched candle, backfill the missing range.
+        if (symbol === 'XAUUSD') {
+          try {
+            const { data: lastStored, error: gapError } = await supabase
+              .from('candles')
+              .select('ts')
+              .eq('symbol', 'XAUUSD')
+              .eq('timeframe', '15m')
+              .order('ts', { ascending: false })
+              .limit(1)
+              .maybeSingle<{ ts: string }>();
+
+            if (!gapError && lastStored) {
+              const lastStoredTime = new Date(lastStored.ts).getTime();
+              const newestFetchedTime = latest.ts.getTime();
+              const gapMinutes = (newestFetchedTime - lastStoredTime) / 60000;
+
+              // If gap > 30 minutes (2 candles), backfill the missing range
+              if (gapMinutes > 30) {
+                console.log(`[tick] XAUUSD: detected gap of ${gapMinutes.toFixed(1)} min, backfilling...`);
+                // Backfill: fetch candles from lastStoredTime to latest.ts
+                // We'll fetch a slightly larger window to cover the gap
+                const backfillLimit = Math.min(Math.ceil(gapMinutes / 15) + 5, 500);
+                const backfillResult = await fetchTwelveData15m('XAUUSD', backfillLimit);
+                if (backfillResult.candles.length > 0) {
+                  // Filter to only candles newer than lastStoredTime
+                  const newCandles = backfillResult.candles.filter(
+                    (c) => c.ts.getTime() > lastStoredTime
+                  );
+                  if (newCandles.length > 0) {
+                    const backfillRows: CandleRow[] = newCandles.map((c) => ({
+                      symbol: 'XAUUSD',
+                      timeframe: '15m',
+                      ts: c.ts.toISOString(),
+                      open: c.open,
+                      high: c.high,
+                      low: c.low,
+                      close: c.close,
+                      volume: c.volume,
+                      delayed: backfillResult.delayed,
+                    }));
+                    const upserted = await upsertCandles(supabase, backfillRows);
+                    health.rowsUpserted += upserted;
+                    totalStored += upserted;
+                    console.log(`[tick] XAUUSD: backfilled ${upserted} candles`);
+                  }
+                }
+              }
+            }
+          } catch (gapErr) {
+            console.warn(`[tick] XAUUSD: gap detection failed: ${gapErr instanceof Error ? gapErr.message : 'unknown'}`);
+          }
+        }
       }
 
       // If no candles and it's gold, fall back to Supabase stored candles.
@@ -754,6 +816,16 @@ export async function tickFetchAndStore(
         + `ageMin=${health.newestCandleAgeMinutes?.toFixed(1) ?? 'n/a'} delayMs=${tickMs} `
         + `${health.lastError ? 'error=' + health.lastError : ''}`
       );
+
+      // Alert if Twelve Data credits near daily limit (800/day free tier)
+      if (symbol === 'XAUUSD' && health.twelveDataCreditsUsedToday !== null) {
+        const creditsUsed = health.twelveDataCreditsUsedToday;
+        if (creditsUsed >= 700) {
+          console.warn(`[TWELVE DATA ALERT] Credits used today: ${creditsUsed}/800 (${Math.round(creditsUsed / 8) * 100}%)`);
+        } else if (creditsUsed >= 600) {
+          console.log(`[TWELVE DATA INFO] Credits used today: ${creditsUsed}/800`);
+        }
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       errors.push(`${symbol}: ${message}`);
