@@ -7,7 +7,7 @@ Paste this into any new Claude conversation to get up to speed instantly.
 ## 1. Project Identity
 
 **Arcametra** — an ICT/SMC (Inner Circle Trader / Smart Money Concepts) trading signal web app.
-Users view live charts for free (XAUUSD, BTCUSDT, ETHUSDT), pay monthly for analysis quota (Free 5/mo, Pro 15/mo, Max unlimited), get PNG chart exports, AI explanations, news, economic calendar, and an admin panel.
+Users view live charts for free (20 crypto pairs, default BTCUSDT), pay monthly for analysis quota (Free 5/mo, Pro 15/mo, Max unlimited), get PNG chart exports, AI explanations, news, economic calendar, and an admin panel.
 
 **Deploy:** Render (server) + Vercel (web) + Supabase (auth + DB).
 
@@ -38,7 +38,7 @@ docs/         knowledge/
 - Banned users rejected from all `/api` routes
 
 ### Charts & Analysis
-- Raw OHLCV candle fetch (Binance/Coinbase crypto, Twelve Data XAUUSD) with weekend skipping + aggregation (15m → 1h/4h/1d)
+- Raw OHLCV candle fetch (Binance/Coinbase crypto) with weekend skipping + aggregation (15m → 1h/4h/1d)
 - Candle cache: server 30s TTL, client 30s TTL, Refresh button forces fresh fetch (`?force=1`)
 - ICT/SMC engine: fractal swings, BOS/CHoCH structure, FVG, Order Blocks, equal highs/lows, liquidity (PDH/PDL/PWH/PWL), entry model with RR ≥ 2
 - **`GET /api/candles` returns raw candles only** — no engine output (prevents free analysis bypass)
@@ -86,7 +86,7 @@ docs/         knowledge/
 - `GET /api/admin/users`, `GET /api/admin/users/:id` — user list + detail
 - `PUT /api/admin/users/:id/plan`, `PUT /api/admin/users/:id/ban` — plan change / ban-unban with reason
 - `GET /api/admin/audit-log` — audit log with CSV export
-- `GET /api/admin/data-health` — per-symbol tick health (last candle, last tick, rows fetched/upserted, age, status, errors, Twelve Data credits used today)
+- `GET /api/admin/data-health` — per-symbol tick health (last candle, last tick, rows fetched/upserted, age, status, errors)
 
 ### Signal Outcome Log
 - Signal outcome checking: open signals checked against current price on each `/tick`
@@ -179,7 +179,6 @@ docs/         knowledge/
 | `NVIDIA_TEXT_MODEL` | No | NVIDIA text model |
 | `NVIDIA_VISION_MODEL` | No | NVIDIA vision model |
 | `LLM_DAILY_CAP` | No | Default: 300 |
-| `TWELVEDATA_API_KEY` | No | XAUUSD candles (crypto works without it) |
 | `FRED_API_KEY` | No | Economic calendar actuals (optional) |
 | `ETHERSCAN_API_KEY` | No | Payments (ETH) |
 | `TRONGRID_API_KEY` | No | Payments (TRX) |
@@ -220,7 +219,7 @@ docs/         knowledge/
 - `server/src/engine/models/unicorn.ts` — breaker + FVG model
 - `server/src/engine/models/turtleSoup.ts` — fakeout model
 - `server/src/engine/models/utils.ts` — shared helpers
-- `server/src/services/marketData.ts` — candle fetch, tick, XAUUSD market hours, gap backfill
+- `server/src/services/marketData.ts` — candle fetch, tick, gap backfill
 - `server/src/services/calendar.ts` — ForexFactory feed + FRED actuals
 - `server/src/services/screenshotAnalysis.ts` — screenshot vision analysis
 - `server/src/services/signalOutcome.ts` — signal outcome checking
@@ -252,12 +251,12 @@ docs/         knowledge/
 
 ---
 
-## 6. Current State (HEAD = `bcbf7fc`)
+## 6. Current State (HEAD = `1a8cd19`)
 
-- **Server:** typecheck ✅, build ✅, **251/251 tests pass**
-- **Web:** typecheck ✅, build ✅, **66/67 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue, passes in isolation)
-- **Deploy:** pushed to `main`; Render + Vercel auto-deploy
-- **Working tree:** clean (one untracked file: `ARCAMETRA_REPORT.md`)
+- **Server:** typecheck ✅, build ✅, **241/241 tests pass**
+- **Web:** typecheck ✅, build ✅, **71/72 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue, passes in isolation)
+- **Deploy:** pushed to `fix/chat-admin-quota-watchlist` branch; Render + Vercel auto-deploy from `main`
+- **Working tree:** clean
 
 ---
 
