@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { getCachedProfile } from '../lib/profileCache.js';
 import {
   checkUserCooldown,
   dailyCapRemaining,
@@ -10,7 +11,6 @@ import {
   llmFriendlyError,
   LLMProviderError,
 } from '../lib/llm.js';
-import { getCachedProfile } from '../lib/profileCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 
 export interface ChatRouteDeps {
@@ -18,12 +18,9 @@ export interface ChatRouteDeps {
   getPlan?: (userId: string) => { plan: 'free' | 'pro' | 'max'; isSuperAdmin: boolean } | null;
 }
 
-/** Per-user daily chat message caps (in-memory, reset on process restart). */
-export const CHAT_DAILY_CAPS: Record<'free' | 'pro' | 'max', number> = {
-  free: 20,
-  pro: 60,
-  max: 120,
-};
+/** Per-user daily chat message caps (in-memory, reset on process restart).
+ *  Flat 10 messages/day for everyone, regardless of plan. */
+export const CHAT_DAILY_CAP = 10;
 
 const perUserDailyChatCount = new Map<string, { date: string; count: number }>();
 
@@ -35,11 +32,11 @@ function resetUserDailyIfNewDay(entry: { date: string; count: number }): void {
   }
 }
 
-function userChatCapRemaining(userId: string, plan: 'free' | 'pro' | 'max'): number {
+function userChatCapRemaining(userId: string): number {
   const entry = perUserDailyChatCount.get(userId) ?? { date: new Date().toDateString(), count: 0 };
   resetUserDailyIfNewDay(entry);
   perUserDailyChatCount.set(userId, entry);
-  return Math.max(0, CHAT_DAILY_CAPS[plan] - entry.count);
+  return Math.max(0, CHAT_DAILY_CAP - entry.count);
 }
 
 function incrementUserChatCount(userId: string): void {
@@ -130,6 +127,13 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
     // Take last 6 messages only
     const messages = rawMessages.slice(-6);
 
+    // Super admin flag from profile cache (zero extra Supabase calls on hit).
+    let isSuperAdmin = false;
+    const cached = getCachedProfile(user.id);
+    if (cached) {
+      isSuperAdmin = cached.isSuperAdmin;
+    }
+
     // Validate each message: role + content, max 1000 chars
     for (const m of messages) {
       if (
@@ -156,24 +160,6 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
 
     // ---- Rate limits ----
 
-    // Get plan from profile cache (zero extra Supabase calls on cache hit).
-    let plan: 'free' | 'pro' | 'max' = 'free';
-    let isSuperAdmin = false;
-    if (deps.getPlan) {
-      const info = deps.getPlan(user.id);
-      if (info) {
-        plan = info.plan;
-        isSuperAdmin = info.isSuperAdmin;
-      }
-    } else {
-      const cached = getCachedProfile(user.id);
-      if (cached) {
-        plan = cached.plan;
-        isSuperAdmin = cached.isSuperAdmin;
-      }
-      // On cache miss, default to Free (most restrictive). Zero extra Supabase calls.
-    }
-
     // Super admin bypasses all chat caps.
     if (!isSuperAdmin) {
       // Per-user cooldown: 3s
@@ -187,13 +173,13 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
         return;
       }
 
-      // Per-user daily chat cap
-      const remaining = userChatCapRemaining(user.id, plan);
+      // Per-user daily chat cap: 10 messages/day for everyone.
+      const remaining = userChatCapRemaining(user.id);
       if (remaining === 0) {
         res.status(429).json({
           error: 'daily_limit',
-          message: `Daily chat limit reached (${CHAT_DAILY_CAPS[plan]} messages/day). Try again tomorrow or upgrade.`,
-          plan,
+          message: `Daily chat limit reached (${CHAT_DAILY_CAP} messages/day). Try again tomorrow.`,
+          limit: CHAT_DAILY_CAP,
         });
         return;
       }
@@ -239,8 +225,8 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
       const userIdHash = user.id.slice(0, 8);
       // eslint-disable-next-line no-console
       console.log(
-        `[chat] user=${userIdHash} plan=${plan} tokens~=${contents[0].parts[0].text?.length ?? 0} ` +
-          `latencyMs=${latencyMs} engine=cloud model=${result.model}`,
+        `[chat] user=${userIdHash} tokens~=${contents[0].parts[0].text?.length ?? 0} ` +
+          `latencyMs=${latencyMs} model=${result.model}`,
       );
 
       // Increment per-user daily chat count (after successful call)
@@ -261,7 +247,7 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
       const userIdHash = user.id.slice(0, 8);
       // eslint-disable-next-line no-console
       console.error(
-        `[chat] user=${userIdHash} plan=${plan} latencyMs=${latencyMs} error=${statusCode}`,
+        `[chat] user=${userIdHash} latencyMs=${latencyMs} error=${statusCode}`,
       );
       res.status(statusCode).json({ error: 'chat_failed', message });
     }

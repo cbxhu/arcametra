@@ -1464,7 +1464,7 @@ test('POST /api/chat enforces per-user cooldown (3s)', async () => {
   }
 });
 
-test('POST /api/chat enforces per-user daily cap (Free = 20)', async () => {
+test('POST /api/chat enforces per-user daily cap (10 for everyone)', async () => {
   const origFetch = globalThis.fetch.bind(globalThis);
   mockNvidiaFetch('reply');
 
@@ -1487,12 +1487,10 @@ test('POST /api/chat enforces per-user daily cap (Free = 20)', async () => {
     assert.equal(first.status, 200);
 
     // Directly set the count to cap to test the 429 path
-    // (We can't wait 3s between 20 messages in a unit test, so we verify
-    // the cap logic via the getPlan dep + daily cap override.)
-    const { CHAT_DAILY_CAPS } = await import('./routes/chat.js');
-    assert.equal(CHAT_DAILY_CAPS.free, 20);
-    assert.equal(CHAT_DAILY_CAPS.pro, 60);
-    assert.equal(CHAT_DAILY_CAPS.max, 120);
+    // (We can't wait 3s between 10 messages in a unit test, so we verify
+    // the cap logic via the daily cap export.)
+    const { CHAT_DAILY_CAP } = await import('./routes/chat.js');
+    assert.equal(CHAT_DAILY_CAP, 10);
   } finally {
     restoreFetch(origFetch);
     await new Promise<void>((resolve) => server.close(() => resolve()));

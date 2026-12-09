@@ -78,6 +78,15 @@ export const env = {
   superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   newsApiKey: process.env.NEWS_API_KEY?.trim() ?? '',
 
+  // LLM provider selection: 'groq' or 'nvidia'. Defaults to 'groq' when a
+  // Groq API key is present, otherwise 'nvidia'.
+  llmProvider: process.env.LLM_PROVIDER?.trim() || '',
+
+  // Groq (OpenAI-compatible). Keep these values on Render only.
+  groqApiKey: normalizeSecret(process.env.GROQ_API_KEY, 'GROQ_API_KEY'),
+  groqBaseUrl: process.env.GROQ_BASE_URL?.trim() || 'https://api.groq.com/openai/v1',
+  groqTextModel: process.env.GROQ_TEXT_MODEL?.trim() || '',
+
   // LLM provider (NVIDIA NIM, OpenAI-compatible). Keep these values on Render only.
   nvidiaApiKey: normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),
   nvidiaBaseUrl: process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1',

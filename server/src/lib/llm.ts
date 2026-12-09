@@ -5,18 +5,19 @@ import { env } from '../config/env.js';
  *   - screenshot vision  (server/src/services/screenshotAnalysis.ts)
  *   - chart explanation  (server/src/services/explanations.ts)
  *   - news tagging       (server/src/services/news.ts)
+ *   - AI chat            (server/src/routes/chat.ts)
  *
- * Backend: any OpenAI-compatible chat-completions endpoint. Defaults to
- * NVIDIA NIM (OpenAI-compatible):
- *   POST {NVIDIA_BASE_URL}/chat/completions
- *   Authorization: Bearer <NVIDIA_API_KEY>
+ * Backend: any OpenAI-compatible chat-completions endpoint. Provider is
+ * selected via LLM_PROVIDER env var (or auto-detected from API keys):
+ *   - Groq:    POST {GROQ_BASE_URL}/chat/completions,  Authorization: Bearer <GROQ_API_KEY>
+ *   - NVIDIA:  POST {NVIDIA_BASE_URL}/chat/completions, Authorization: Bearer <NVIDIA_API_KEY>
  *
  * Model selection:
- *   - NVIDIA_VISION_MODEL / NVIDIA_TEXT_MODEL env vars (optional).
- *   - When both are unset, models are discovered ONCE per process via
- *     GET {NVIDIA_BASE_URL}/models, cached in memory, and the first usable
- *     match from the preferred lists is chosen.
- *   - On 404 / model-not-found, models are rediscovered once and retried.
+ *   - Groq:    uses GROQ_TEXT_MODEL env var (default: qwen-2.5-32b). No model discovery.
+ *   - NVIDIA:  NVIDIA_TEXT_MODEL / NVIDIA_VISION_MODEL env vars (optional).
+ *              When unset, models are discovered ONCE per process via
+ *              GET {NVIDIA_BASE_URL}/models, cached in memory.
+ *   - On 404 / model-not-found, models are rediscovered once and retried (NVIDIA only).
  *   - Never calls /models per request.
  *
  * Free-tier protection:
@@ -34,40 +35,78 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /* Environment configuration                                          */
 /* ------------------------------------------------------------------ */
 
-export function resolveVisionModel(): string | undefined {
-  return env.nvidiaVisionModel?.trim() || undefined;
+/** LLM provider: 'groq' or 'nvidia'. Resolved once at module load. */
+export type LLMProviderName = 'groq' | 'nvidia';
+
+interface ResolvedProvider {
+  type: LLMProviderName;
+  baseUrl: string;
+  apiKey: string;
+  textModel: string;
+  visionModel: string;
 }
 
-export function resolveTextModel(): string | undefined {
-  return env.nvidiaTextModel?.trim() || undefined;
-}
+/** Default model used when no env var is set and discovery finds nothing (Groq). */
+export const DEFAULT_TEXT_MODEL = 'qwen-2.5-32b';
 
-/** Default model used when no env var is set and discovery finds nothing. */
-export const DEFAULT_TEXT_MODEL = 'mistralai/mistral-large-4-instruct';
+/** Default vision model used when no env var is set and discovery finds nothing (Groq). */
+export const DEFAULT_VISION_MODEL = 'qwen-2.5-vl';
 
-/** Default vision model used when no env var is set and discovery finds nothing. */
-export const DEFAULT_VISION_MODEL = 'meta/llama-3.2-90b-vision-instruct';
-
-/** Ordered preferred vision models (most preferred first). */
-export const PREFERRED_VISION_MODELS: readonly string[] = [
-  'meta/llama-4-maverick-17b-128e-instruct',
-  'meta/llama-3.2-90b-vision-instruct',
-  'meta/llama-3.2-11b-vision-instruct',
-];
-
-/** Ordered preferred text models (most preferred first). */
+/** Ordered preferred text models (Groq, most preferred first). */
 export const PREFERRED_TEXT_MODELS: readonly string[] = [
-  'mistralai/mistral-large-4-instruct',
-  'mistralai/mistral-large-2-instruct',
-  'meta/llama-3.3-70b-instruct',
+  'qwen-2.5-32b',
+  'qwen-qwq-32b',
+  'deepseek-r1-distill-qwen-32b',
 ];
 
-export const BASE_URL = env.nvidiaBaseUrl?.trim() || 'https://integrate.api.nvidia.com/v1';
-export const CHAT_COMPLETIONS_URL = `${BASE_URL}/chat/completions`;
-export const MODELS_URL = `${BASE_URL}/models`;
+/** Ordered preferred vision models (Groq, most preferred first). */
+export const PREFERRED_VISION_MODELS: readonly string[] = [
+  'qwen-2.5-vl',
+];
 
 export const MAX_CONCURRENT_REQUESTS = 2;
 export const DEFAULT_DAILY_CAP = 300;
+
+/**
+ * Resolve the active LLM provider from env.
+ * - When LLM_PROVIDER=groq (or GROQ_API_KEY is set and no LLM_PROVIDER), use Groq.
+ * - Otherwise fall back to NVIDIA NIM.
+ * Always returns a provider (defaults to NVIDIA with empty key if nothing
+ * configured) so callers can proceed — callGenerateContent will throw a
+ * friendly error if the API key is missing.
+ */
+export function resolveProvider(): ResolvedProvider {
+  const provider = env.llmProvider || (env.groqApiKey ? 'groq' : 'nvidia');
+
+  if (provider === 'groq' && env.groqApiKey) {
+    return {
+      type: 'groq',
+      baseUrl: env.groqBaseUrl || 'https://api.groq.com/openai/v1',
+      apiKey: env.groqApiKey,
+      textModel: env.groqTextModel || DEFAULT_TEXT_MODEL,
+      visionModel: env.groqTextModel || DEFAULT_VISION_MODEL,
+    };
+  }
+
+  // Default to NVIDIA (even without API key — fetch will fail naturally with 401).
+  return {
+    type: 'nvidia',
+    baseUrl: env.nvidiaBaseUrl || 'https://integrate.api.nvidia.com/v1',
+    apiKey: env.nvidiaApiKey || '',
+    textModel: env.nvidiaTextModel || '',
+    visionModel: env.nvidiaVisionModel || '',
+  };
+}
+
+/** Chat completions URL for the resolved provider. */
+function chatCompletionsUrl(provider: ResolvedProvider): string {
+  return `${provider.baseUrl.replace(/\/$/, '')}/chat/completions`;
+}
+
+/** Models URL for the resolved provider (NVIDIA only). */
+function modelsUrl(provider: ResolvedProvider): string {
+  return `${provider.baseUrl.replace(/\/$/, '')}/models`;
+}
 
 /* ------------------------------------------------------------------ */
 /* Daily cap (in-memory, reset on process restart)                    */
@@ -222,15 +261,15 @@ interface ModelInfo {
 let modelsCache: ModelInfo[] | null = null;
 let modelsPromise: Promise<ModelInfo[] | null> | null = null;
 
-async function listModels(): Promise<ModelInfo[] | null> {
+async function listModels(provider: ResolvedProvider): Promise<ModelInfo[] | null> {
   if (modelsCache) return modelsCache;
   if (modelsPromise) return modelsPromise;
 
   modelsPromise = (async (): Promise<ModelInfo[] | null> => {
     try {
-      const response = await fetch(MODELS_URL, {
+      const response = await fetch(modelsUrl(provider), {
         signal: AbortSignal.timeout(10_000),
-        headers: env.nvidiaApiKey ? { Authorization: `Bearer ${env.nvidiaApiKey}` } : {},
+        headers: provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {},
       });
       if (!response.ok) {
         log('warn', `List models failed: HTTP ${response.status}`);
@@ -252,49 +291,59 @@ async function listModels(): Promise<ModelInfo[] | null> {
 }
 
 function modelSupportsCapability(models: ModelInfo[], modelId: string, capability: string): boolean {
-  // NVIDIA NIM / OpenAI-compatible /models may not list capabilities per model.
+  // OpenAI-compatible /models may not list capabilities per model.
   // When the model id is explicitly configured, we trust it. When discovered,
   // accept any model id that matches (capability metadata is unreliable).
   return models.some((m) => m.id === modelId);
 }
 
-async function pickBestModel(requireVision: boolean): Promise<string | null> {
+async function pickBestModel(
+  provider: ResolvedProvider,
+  requireVision: boolean,
+): Promise<string | null> {
   const preferred = requireVision ? PREFERRED_VISION_MODELS : PREFERRED_TEXT_MODELS;
-  const configured = requireVision ? resolveVisionModel() : resolveTextModel();
+  const configured = requireVision ? provider.visionModel : provider.textModel;
 
-  // If an explicit model is configured, use it (discovery only verifies it exists).
+  // If an explicit model is configured, use it (discovery only verifies it exists for NVIDIA).
   if (configured) {
-    const models = await listModels();
-    if (models && models.length > 0) {
-      const exists = models.some((m) => m.id === configured);
-      if (exists) {
-        log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured}`);
+    if (provider.type === 'nvidia') {
+      const models = await listModels(provider);
+      if (models && models.length > 0) {
+        const exists = models.some((m) => m.id === configured);
+        if (exists) {
+          log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured}`);
+          return configured;
+        }
+        log('warn', `Configured model ${configured} not found in /models; trying discovery`);
+      } else {
+        log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured} (discovery unavailable)`);
         return configured;
       }
-      log('warn', `Configured model ${configured} not found in /models; trying discovery`);
-    } else {
-      log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured} (discovery unavailable)`);
-      return configured;
     }
+    // Groq: trust the configured model without discovery.
+    log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured}`);
+    return configured;
   }
 
-  // Discovery: pick first usable model from preferred list.
-  const models = await listModels();
-  if (!models || models.length === 0) return null;
+  // Discovery: pick first usable model from preferred list (NVIDIA only).
+  if (provider.type === 'nvidia') {
+    const models = await listModels(provider);
+    if (!models || models.length === 0) return null;
 
-  const availableIds = new Set(models.map((m) => m.id));
-  for (const candidate of preferred) {
-    if (availableIds.has(candidate)) {
-      log('info', `LLM auto-selected ${requireVision ? 'vision' : 'text'} model: ${candidate}`);
-      return candidate;
+    const availableIds = new Set(models.map((m) => m.id));
+    for (const candidate of preferred) {
+      if (availableIds.has(candidate)) {
+        log('info', `LLM auto-selected ${requireVision ? 'vision' : 'text'} model: ${candidate}`);
+        return candidate;
+      }
     }
-  }
 
-  // Fallback: first model in the list.
-  const first = models[0];
-  if (first) {
-    log('info', `LLM auto-selected ${requireVision ? 'vision' : 'text'} model: ${first.id} (fallback)`);
-    return first.id;
+    // Fallback: first model in the list.
+    const first = models[0];
+    if (first) {
+      log('info', `LLM auto-selected ${requireVision ? 'vision' : 'text'} model: ${first.id} (fallback)`);
+      return first.id;
+    }
   }
   return null;
 }
@@ -357,28 +406,22 @@ function buildGenerationConfig(options: LLMGenerateOptions): Record<string, unkn
 }
 
 async function callGenerateContent(
+  provider: ResolvedProvider,
   model: string,
   options: LLMGenerateOptions,
 ): Promise<{ text: string }> {
-  if (!env.nvidiaApiKey) {
-    throw new LLMProviderError('NVIDIA NIM API key not configured.', {
-      statusCode: 401,
-      friendly: true,
-    });
-  }
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 15_000);
 
   try {
     const messages = buildMessages(options);
-    const response = await fetch(CHAT_COMPLETIONS_URL, {
+    const response = await fetch(chatCompletionsUrl(provider), {
       method: 'POST',
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        Authorization: `Bearer ${env.nvidiaApiKey}`,
+        Authorization: `Bearer ${provider.apiKey}`,
       },
       body: JSON.stringify({
         model,
@@ -395,7 +438,7 @@ async function callGenerateContent(
         // ignore
       }
       console.error(
-        '[llm] provider error details:',
+        `[llm] provider error details:`,
         `HTTP ${response.status}: ${detail || response.statusText}`,
       );
       let friendlyMessage: string;
@@ -426,7 +469,7 @@ async function callGenerateContent(
     };
     const text = payload.choices?.[0]?.message?.content?.trim() ?? '';
     if (!text) {
-      throw new LLMProviderError('NVIDIA NIM returned an empty response.', { friendly: true });
+      throw new LLMProviderError('LLM returned an empty response.', { friendly: true });
     }
     return { text };
   } finally {
@@ -511,37 +554,39 @@ export async function generateContent(
     });
   }
 
+  const provider = resolveProvider();
+
   await acquireSlot();
   try {
     let model: string | null = null;
     let recovered = false;
     let lastErr: Error | null = null;
 
-    // Resolve model (with discovery when needed)
+    // Resolve model
     const requireVision = !!options.requireVision;
     model =
-      (requireVision ? resolveVisionModel() : resolveTextModel()) ??
-      (await pickBestModel(requireVision)) ??
+      (requireVision ? provider.visionModel : provider.textModel) ||
+      (await pickBestModel(provider, requireVision)) ||
       (requireVision ? DEFAULT_VISION_MODEL : DEFAULT_TEXT_MODEL);
 
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        const result = await callGenerateContent(model, options);
+        const result = await callGenerateContent(provider, model, options);
         dailyCalls += 1;
         if (recovered) {
           log('info', `LLM request succeeded on recovered model: ${model}`);
         }
-        return { text: result.text, model: model ?? 'unknown' };
+        return { text: result.text, model: model || 'unknown' };
       } catch (err) {
         const ge = err as LLMProviderError;
         lastErr = err as Error;
 
-        // 404 / NOT_FOUND / "model not found": auto-recovery via /models (once per process)
-        if (!recovered && (ge.statusCode === 404 || /not found|not found|invalid model/i.test(ge.message || ''))) {
+        // 404 / NOT_FOUND / "model not found": auto-recovery via /models (once per process, NVIDIA only)
+        if (!recovered && provider.type === 'nvidia' && (ge.statusCode === 404 || /not found|not found|invalid model/i.test(ge.message || ''))) {
           recovered = true;
           modelsCache = null; // force rediscovery
           modelsPromise = null;
-          const chosen = await pickBestModel(requireVision);
+          const chosen = await pickBestModel(provider, requireVision);
           if (chosen) {
             model = chosen;
             continue; // retry with recovered model
