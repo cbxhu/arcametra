@@ -7,7 +7,7 @@ Returns candlestick OHLCV data for a symbol/timeframe. Requires Bearer auth.
 ### Query parameters
 | Param | Values | Default | Notes |
 |-------|--------|---------|-------|
-| `symbol` | `XAUUSD`, `BTCUSDT`, `ETHUSDT` | — | Required |
+| `symbol` | `BTCUSDT`, `ETHUSDT`, `BNBUSDT`, `XRPUSDT`, `SOLUSDT`, `DOGEUSDT`, `ADAUSDT`, `TRXUSDT`, `AVAXUSDT`, `LINKUSDT`, `TONUSDT`, `SHIBUSDT`, `DOTUSDT`, `LTCUSDT`, `BCHUSDT`, `NEARUSDT`, `UNIUSDT`, `ATOMUSDT`, `APTUSDT`, `ARBUSDT` | — | Required |
 | `timeframe` | `15m`, `1h`, `4h`, `1d` | — | Required |
 | `limit` | 1–500 | 300 | Max 500 candles per response |
 | `force` | `1` | — | Bypass cache; force fresh fetch |
@@ -28,39 +28,37 @@ Returns candlestick OHLCV data for a symbol/timeframe. Requires Bearer auth.
 ### Data source by symbol
 | Symbol | Source | Supabase calls | Cache |
 |--------|--------|----------------|-------|
-| `XAUUSD` (gold) | Twelve Data → stored in Supabase | 1 per symbol/timeframe, then shared memory cache until next tick | Shared, no TTL (invalidated by cron tick) |
-| `BTCUSDT`, `ETHUSDT` (crypto) | Binance (data-api → main) → Coinbase → `/api/candles` server fallback | **0** — fetched from exchange directly | Shared memory cache, TTL until next candle close (min 30s) |
+| All crypto (BTCUSDT, ETHUSDT, etc.) | Binance (data-api → main) → Coinbase → `/api/candles` server fallback | **0** — fetched from exchange directly | Shared memory cache, TTL until next candle close (min 30s) |
 
 ### Notes
 - Crypto candles use native Binance intervals (15m/1h/4h/1d) — no server-side aggregation needed.
-- Higher timeframes for gold (1h/4h/1d) are aggregated from stored 15m candles in code.
 - Gzip compression is applied to all responses.
 - Client must never send candles to the server — `/api/analyze` and `/api/analyze-screenshot` fetch candles server-side.
 
 ## POST /api/analyze — ICT/SMC analysis
 
-Quota-gated. Server fetches candles itself (from Supabase for gold, from exchange for crypto). Client candles are never trusted.
+Quota-gated. Server fetches candles itself from exchange (Binance/Coinbase). Client candles are never trusted.
 
 ### Request body
 | Field | Type | Required | Notes |
 |-------|------|----------|-------|
-| `symbol` | string | Yes | `XAUUSD`, `BTCUSDT`, or `ETHUSDT` |
+| `symbol` | string | Yes | `BTCUSDT`, `ETHUSDT`, or any supported crypto symbol |
 | `timeframe` | string | Yes | `15m`, `1h`, `4h`, or `1d` |
 
 ### Response
 ```json
 {
-  "analysis": { "id": "...", "symbol": "XAUUSD", "timeframe": "15m", "result_json": { ... }, "explanation": "...", "created_at": "..." },
+  "analysis": { "id": "...", "symbol": "BTCUSDT", "timeframe": "15m", "result_json": { ... }, "explanation": "...", "created_at": "..." },
   "plan": "free",
   "quota": { "monthlyLimit": 5, "used": 1, "remaining": 4 },
   "liveSessionQuota": { "windowMinutes": 60, "limit": 3, "used": 1, "remaining": 2, "unlimited": false },
   "disclaimer": "Not financial advice.",
   "multiTf": {
     "timeframes": {
-      "15m": { "symbol": "XAUUSD", "timeframe": "15m", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "bullish" },
-      "1h": { "symbol": "XAUUSD", "timeframe": "1h", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" },
-      "4h": { "symbol": "XAUUSD", "timeframe": "4h", "trend": "range", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" },
-      "1d": { "symbol": "XAUUSD", "timeframe": "1d", "trend": "range", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" }
+      "15m": { "symbol": "BTCUSDT", "timeframe": "15m", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "bullish" },
+      "1h": { "symbol": "BTCUSDT", "timeframe": "1h", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" },
+      "4h": { "symbol": "BTCUSDT", "timeframe": "4h", "trend": "range", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" },
+      "1d": { "symbol": "BTCUSDT", "timeframe": "1d", "trend": "range", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" }
     },
     "markers": {
       "15m": [
@@ -105,8 +103,7 @@ Quota-gated. Server fetches candles itself (from Supabase for gold, from exchang
 - **Lookback**: Capped at 500 bars per timeframe.
 
 ### Data sources
-- **XAUUSD (gold)**: Aggregates 15m candles from Supabase (Twelve Data) → 1h/4h/1d.
-- **BTCUSDT, ETHUSDT (crypto)**: Fetches native Binance/Coinbase intervals (15m/1h/4h/1d) — zero Supabase calls.
+- **All crypto (BTCUSDT, ETHUSDT, etc.)**: Fetches native Binance/Coinbase intervals (15m/1h/4h/1d) — zero Supabase calls.
 - **No new Supabase reads/writes** — all computation in-memory.
 
 ## POST /api/analyze-screenshot — Screenshot analysis
