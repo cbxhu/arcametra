@@ -581,15 +581,25 @@ export async function generateContent(
         const ge = err as LLMProviderError;
         lastErr = err as Error;
 
-        // 404 / NOT_FOUND / "model not found": auto-recovery via /models (once per process, NVIDIA only)
-        if (!recovered && provider.type === 'nvidia' && (ge.statusCode === 404 || /not found|not found|invalid model/i.test(ge.message || ''))) {
+        // 404 / model not found: auto-recovery
+        if (!recovered && (ge.statusCode === 404 || /not found|not found|invalid model/i.test(ge.message || ''))) {
           recovered = true;
-          modelsCache = null; // force rediscovery
-          modelsPromise = null;
-          const chosen = await pickBestModel(provider, requireVision);
-          if (chosen) {
-            model = chosen;
-            continue; // retry with recovered model
+          if (provider.type === 'nvidia') {
+            modelsCache = null; // force rediscovery
+            modelsPromise = null;
+            const chosen = await pickBestModel(provider, requireVision);
+            if (chosen) {
+              model = chosen;
+              continue; // retry with recovered model
+            }
+          } else if (provider.type === 'groq') {
+            // Groq: fall back to default model when the configured model is invalid
+            const fallback = requireVision ? DEFAULT_VISION_MODEL : DEFAULT_TEXT_MODEL;
+            if (model !== fallback) {
+              log('warn', `Groq model "${model}" not found, falling back to ${fallback}`);
+              model = fallback;
+              continue; // retry with default model
+            }
           }
         }
 

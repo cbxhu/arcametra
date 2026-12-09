@@ -35,6 +35,7 @@ export function AIChat({ context }: AIChatProps = {}) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
 
   const SYSTEM_PROMPT = `You are Arcametra's trading assistant. You talk about markets, ICT/SMC concepts (order blocks, fair value gaps, liquidity, BOS, CHoCH, structure), crypto, forex, gold, and economic news.
 Keep answers short, clear, and practical. Do NOT give financial advice, buy/sell signals, or tell the user what to trade. Always end with a reminder that this is not financial advice.
@@ -55,8 +56,9 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
         ...prev,
         { role: 'assistant', content: text, engine: usedEngine },
       ]);
+      setChatError(null);
     } catch (err) {
-      // Error is handled by the hook internally; just reset sending state
+      setChatError(err instanceof Error ? err.message : 'Cloud chat failed.');
     } finally {
       setSending(false);
     }
@@ -195,6 +197,11 @@ Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context
               </div>
             </div>
           ))}
+          {chatError && (
+            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm mb-2">
+              {chatError}
+            </div>
+          )}
         </div>
 
         {/* Input area */}
