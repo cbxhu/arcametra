@@ -1178,7 +1178,7 @@ export async function fetchAdminUserDetail(
   accessToken: string,
   userId: string,
 ): Promise<AdminUserDetail> {
-  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/detail`, {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },

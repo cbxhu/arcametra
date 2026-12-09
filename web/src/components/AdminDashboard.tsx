@@ -707,7 +707,12 @@ export function AdminDashboard({
             </div>
           )}
 
-          {!usersLoading && (
+          {usersError && (
+            <div className="alert alert-error" role="alert">
+              {usersError}
+            </div>
+          )}
+          {!usersLoading && !usersError && (
             <>
               {/* Mobile card list */}
               <div className="lg:hidden space-y-3">
