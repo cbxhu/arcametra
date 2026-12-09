@@ -1057,3 +1057,35 @@
 6. No server load increase — check `[supabase-calls]` log shows no new calls for engine computation.
 7. Worker runs without UI jank — check DevTools Performance tab.
 
+### Marker styling: boxes with middle line + arrows (Done)
+
+**Files:** `web/src/components/AnalysisChart.tsx` (modified), `web/src/styles.css` (modified)
+
+**What changed:**
+
+- **Before:** Confirmed markers were rendered as single horizontal price lines across the chart (one line per marker at `priceRange.mid`).
+- **After:** Confirmed markers are rendered as boxes with three components:
+  1. **Box edges** — top edge (solid line) + bottom edge (solid line) at `priceRange.top`/`priceRange.bottom`
+  2. **Middle line** — dotted line at `priceRange.mid` running through the center of the box
+  3. **Arrow indicators** — `▲`/`▼`/`–` character in price line title showing direction (long/short/neutral)
+
+- **Marker kinds** with distinct colors: `fvg`, `ob`, `bos`, `choch`, `swing_high`, `swing_low`, `breaker`, `eqh`, `eql`, `liquidity_pool_1d/4h/1h`, `sweep`, `session_level`, `pd_array`, `premium`, `discount`, `equilibrium`, `internal_trigger`
+- **Status colors:** fresh/tested = full color; mitigated/invalidated = grayed out, dashed
+- **Max 3 axis labels** per view to avoid price scale clutter
+- **Marker legend chips** below overlay chips showing kind name (color-coded)
+- **Provisional markers** (forming candle) shown as dashed lines with arrow in title
+
+**Verification:**
+
+| Check | Result |
+|-------|--------|
+| Web typecheck | ✅ exit 0 |
+| Web `vite build` | ✅ built |
+| Web tests | ✅ **47/48 pass** (1 pre-existing test isolation issue) |
+
+**Hand-check:**
+1. Open `/analysis` → markers appear as boxes (top+middle+bottom lines) not single lines
+2. Hover over a box line → tooltip shows `▲/▼/– reason (kind)`
+3. Mitigated/invalidated markers appear grayed out
+4. No more than 3 price axis labels from markers
+

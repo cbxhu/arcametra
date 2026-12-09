@@ -142,6 +142,48 @@ function addPriceLine(
   });
 }
 
+/** Draw a marker box: top edge + middle line + bottom edge price lines. */
+function addBox(
+  series: ISeriesApi<'Candlestick', Time>,
+  top: number,
+  bottom: number,
+  mid: number,
+  opts: { color: string; dashed?: boolean; width?: number; axisLabel?: boolean; title?: string },
+): IPriceLine[] {
+  const lines: IPriceLine[] = [];
+  lines.push(
+    series.createPriceLine({
+      price: top,
+      color: opts.color,
+      lineWidth: (opts.width ?? 1) as LineWidth,
+      lineStyle: opts.dashed ? LineStyle.Dashed : LineStyle.Solid,
+      axisLabelVisible: opts.axisLabel ?? false,
+      title: opts.title ?? '',
+    }),
+  );
+  lines.push(
+    series.createPriceLine({
+      price: mid,
+      color: opts.color,
+      lineWidth: 1 as LineWidth,
+      lineStyle: LineStyle.Dotted,
+      axisLabelVisible: false,
+      title: opts.title ?? '',
+    }),
+  );
+  lines.push(
+    series.createPriceLine({
+      price: bottom,
+      color: opts.color,
+      lineWidth: (opts.width ?? 1) as LineWidth,
+      lineStyle: opts.dashed ? LineStyle.Dashed : LineStyle.Solid,
+      axisLabelVisible: false,
+      title: opts.title ?? '',
+    }),
+  );
+  return lines;
+}
+
 // ============================================================================
 // Worker Types (mirrored from worker)
 // ============================================================================
@@ -366,6 +408,7 @@ export function AnalysisChart({
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
+  const boxLinesRef = useRef<IPriceLine[]>([]);
   const overlayResultRef = useRef<OverlayFilterOutput | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
   const prevSymbolRef = useRef(symbol);
@@ -575,9 +618,10 @@ export function AnalysisChart({
       chart.timeScale().scrollToRealTime();
     }
 
-    // Clear old overlays
-    priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
+    // Clear old overlays and box lines
+    [...priceLinesRef.current, ...boxLinesRef.current].forEach((pl) => series.removePriceLine(pl));
     priceLinesRef.current = [];
+    boxLinesRef.current = [];
 
     let overlayResult: OverlayFilterOutput | null = null;
     if (engineOutput && visible.length > 0) {
@@ -674,38 +718,60 @@ export function AnalysisChart({
       }
     };
 
-    // Render confirmed markers (computed in component body)
+    // Render confirmed markers as boxes (top edge + middle line + bottom edge) with arrow indicators
     let axisLabelCount = 0;
+
     for (const marker of confirmedMarkers) {
-        if (marker.timeframe !== timeframe) continue;
-        const style = markerStyle(marker.kind, marker.status as MarkerStatusWeb);
-        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
-        priceLinesRef.current.push(addPriceLine(series, marker.priceRange.mid, {
+      if (marker.timeframe !== timeframe) continue;
+      const style = markerStyle(marker.kind, marker.status as MarkerStatusWeb);
+      const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
+      const { top, bottom, mid } = marker.priceRange;
+      const dir = (marker as any).direction ?? 'neutral';
+      const arrowChar = dir === 'long' ? '▲' : dir === 'short' ? '▼' : '–';
+      const title = `${arrowChar} ${marker.reason} (${marker.kind})`;
+
+      if (top !== bottom) {
+        // Box: top edge + middle dotted line + bottom edge
+        const boxLines = addBox(series, top, bottom, mid, {
           color: style.color,
           dashed: style.dashed,
           width: 1,
           axisLabel: isAxisLabel,
-          title: `${marker.reason} (${marker.kind})`,
+          title,
+        });
+        boxLinesRef.current.push(...boxLines);
+        if (isAxisLabel) axisLabelCount++;
+      } else {
+        // Single price: solid line with arrow in title
+        priceLinesRef.current.push(addPriceLine(series, mid, {
+          color: style.color,
+          dashed: style.dashed,
+          width: 1,
+          axisLabel: isAxisLabel,
+          title,
         }));
         if (isAxisLabel) axisLabelCount++;
       }
+    }
 
     if (overlayResult) {
       overlayResult.items.forEach(renderItem);
       overlayResultRef.current = overlayResult;
     }
 
-    // Render worker provisional markers as dashed lines with "forming" label
+    // Render worker provisional markers as dashed lines with arrow indicators
     if (workerState?.provisionalMarkers) {
       for (const marker of workerState.provisionalMarkers) {
         if (marker.timeframe !== timeframe) continue;
         const color = marker.direction === 'long' ? '#22c55e' : marker.direction === 'short' ? '#ef4444' : '#94a3b8';
+        const dir = marker.direction;
+        const arrowChar = dir === 'long' ? '▲' : dir === 'short' ? '▼' : '–';
         priceLinesRef.current.push(addPriceLine(series, marker.priceRange.mid, {
           color,
           dashed: true,
           width: 1,
           axisLabel: false,
-          title: `${marker.reason} (forming)`,
+          title: `${arrowChar} ${marker.reason} (forming)`,
         }));
       }
     }

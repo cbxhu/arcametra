@@ -1164,6 +1164,53 @@
   text-overflow: ellipsis;
 }
 
+/* ---------- ICT/SMC marker arrows (right-edge indicators) ---------- */
+.marker-arrow-wrap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 10;
+}
+.marker-arrow {
+  position: absolute;
+  right: 8px;
+  width: 14px;
+  height: 14px;
+  line-height: 14px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: system-ui, -apple-system, sans-serif;
+  border-radius: 2px;
+  opacity: 0.9;
+  transform: translateX(100%);
+  white-space: nowrap;
+}
+.marker-arrow.long {
+  color: #22c55e;
+  background: rgba(34, 197, 94, 0.15);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+}
+.marker-arrow.short {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+.marker-arrow.neutral {
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.15);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+/* ---------- Marker boxes (replaces plain price lines) ---------- */
+.marker-box-legend {
+  margin-top: 0.25rem;
+}
+
 @layer components {
   /* Tailwind component layer for shadcn/ui overrides */
 }
