@@ -103,17 +103,44 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     return result.analysis.result_json;
   }, [result, isValidEngineOutput]);
 
+  // Derive a price range from engine output zones/levels/liquidity/structure/setups
+  const enginePriceRange = useMemo<{ high: number; low: number; current: number } | null>(() => {
+    if (!engineOutput) return null;
+    const prices: number[] = [];
+    engineOutput.levels?.forEach((l) => { if (l && Number.isFinite(l.price)) prices.push(l.price); });
+    engineOutput.zones?.forEach((z) => { if (z) { if (Number.isFinite(z.top)) prices.push(z.top); if (Number.isFinite(z.bottom)) prices.push(z.bottom); } });
+    engineOutput.liquidity?.forEach((l) => { if (l && Number.isFinite(l.price)) prices.push(l.price); });
+    engineOutput.structure?.forEach((s) => { if (s && Number.isFinite(s.price)) prices.push(s.price); });
+    engineOutput.setups?.forEach((s) => { if (!s) return; if (Number.isFinite(s.entry)) prices.push(s.entry); if (Number.isFinite(s.stop)) prices.push(s.stop); if (Array.isArray(s.targets)) s.targets.forEach((t) => Number.isFinite(t) && prices.push(t)); });
+    if (prices.length === 0) return null;
+    const high = Math.max(...prices);
+    const low = Math.min(...prices);
+    const current = prices[prices.length - 1];
+    return { high, low, current };
+  }, [engineOutput]);
+
   // Convert engine candles to frontend CandleItem format
   const candlesFromAnalysis = useMemo<CandleItem[]>(() => {
     // The screenshot analysis synthesizes candles; the server route runs the
     // ICT/SMC engine on them and returns the engine output, but does NOT
     // return the candles in the API response. We need to synthesize them here
-    // from the extracted levels to render the chart.
+    // from the extracted levels (or engine output as fallback) to render the chart.
     if (!result) return [];
 
-    const { recentHigh, recentLow, currentPrice, trend } = result.extractedLevels;
-    if (recentHigh === null || recentLow === null || currentPrice === null) {
-      console.debug('[ScreenshotAnalyzer] No valid price levels extracted', { recentHigh, recentLow, currentPrice, trend });
+    const { recentHigh, recentLow, currentPrice } = result.extractedLevels;
+
+    // Fall back to engine output price range if extracted levels are missing
+    let high = recentHigh;
+    let low = recentLow;
+    let current = currentPrice;
+    if ((high === null || low === null || current === null) && enginePriceRange) {
+      high = high ?? enginePriceRange.high;
+      low = low ?? enginePriceRange.low;
+      current = current ?? enginePriceRange.current;
+    }
+
+    if (high === null || low === null || current === null) {
+      console.debug('[ScreenshotAnalyzer] No valid price levels extracted', { recentHigh, recentLow, currentPrice, enginePriceRange: enginePriceRange ? 'present' : 'null' });
       return [];
     }
 
@@ -121,25 +148,25 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     const count = 100;
     const now = Date.now();
     const candles: CandleItem[] = [];
-    const range = recentHigh - recentLow;
-    let price = recentLow;
+    const range = high - low;
+    let price = low;
 
     for (let i = 0; i < count; i += 1) {
       const ts = new Date(now - (count - i) * 15 * 60 * 1000);
       const open = price;
-      const drift = (currentPrice - price) / Math.max(1, count - i);
+      const drift = (current - price) / Math.max(1, count - i);
       const noise = (Math.random() - 0.5) * range * 0.02;
-      const close = Math.max(open + drift + noise, recentLow * 0.995);
-      const high = Math.max(open, close) + Math.random() * range * 0.03;
-      const low = Math.min(open, close) - Math.random() * range * 0.03;
+      const close = Math.max(open + drift + noise, low * 0.995);
+      const candleHigh = Math.max(open, close) + Math.random() * range * 0.03;
+      const candleLow = Math.min(open, close) - Math.random() * range * 0.03;
 
       candles.push({
         symbol: result.analysis.symbol,
         timeframe: result.analysis.timeframe,
         ts: ts.toISOString(),
         open: Number(open.toFixed(4)),
-        high: Number(Math.max(high, open, close).toFixed(4)),
-        low: Number(Math.min(low, open, close).toFixed(4)),
+        high: Number(Math.max(candleHigh, open, close).toFixed(4)),
+        low: Number(Math.min(candleLow, open, close).toFixed(4)),
         close: Number(close.toFixed(4)),
         volume: 1000 + Math.floor(Math.random() * 500),
       });
@@ -152,14 +179,14 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       maxPrice: Math.max(...candles.map(c => c.high)),
       firstTs: candles[0].ts,
       lastTs: candles[candles.length - 1].ts,
-      recentHigh,
-      recentLow,
-      currentPrice,
-      trend,
+      high,
+      low,
+      current,
+      trend: result.extractedLevels.trend,
     });
 
     return candles;
-  }, [result]);
+  }, [result, enginePriceRange]);
 
   const handleReset = useCallback(() => {
     setFile(null);

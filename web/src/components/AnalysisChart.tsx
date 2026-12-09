@@ -947,18 +947,28 @@ export function AnalysisChart({
             ? '#38bdf8'
             : '#fb923c';
         const mitigated = Boolean(item.mitigated);
-        add(item.top ?? item.price, {
-          color: base,
-          dashed: false,
-          axisLabel: item.axisLabel,
-          title: `${item.label} top`,
-        });
-        add(item.bottom ?? item.price, {
-          color: mitigated ? '#64748b' : base,
-          dashed: mitigated,
-          axisLabel: item.axisLabel,
-          title: `${item.label} bottom`,
-        });
+        const top = item.top ?? item.price;
+        const bottom = item.bottom ?? item.price;
+        const mid = (top + bottom) / 2;
+        if (top !== bottom) {
+          // Zone as a box: top edge + middle dotted line + bottom edge
+          const boxLines = addBox(series, top, bottom, mid, {
+            color: base,
+            dashed: mitigated,
+            width: mitigated ? 1 : 2,
+            axisLabel: item.axisLabel,
+            title: `${item.label} (${top.toFixed(2)}–${bottom.toFixed(2)})`,
+          });
+          boxLinesRef.current.push(...boxLines);
+        } else {
+          // Single price line for degenerate zone
+          add(top, {
+            color: base,
+            dashed: mitigated,
+            axisLabel: item.axisLabel,
+            title: `${item.label} ${top.toFixed(2)}`,
+          });
+        }
         return;
       }
 
