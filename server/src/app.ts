@@ -15,8 +15,11 @@ import {
   createRequireSuperAdmin,
 } from './middleware/adminAuth.js';
 import { createAnalyzeRouter, type AnalyzeRouteDeps } from './routes/analyze.js';
+import { createCalendarRouter } from './routes/calendar.js';
 import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js';
 import { createCronRouter, handleTick, type CronRouteDeps } from './routes/cron.js';
+import { fetch15mCandles } from './services/marketData.js';
+import { refreshCalendar } from './services/calendar.js';
 import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.js';
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
@@ -123,11 +126,20 @@ export function createApp(options: AppOptions = {}) {
   });
 
   const cronMiddleware = createRequireCronSecret(options.cronSecret);
-  const cronRouter = createCronRouter(options.cronDeps);
+  const cronRouter = createCronRouter({
+    ...options.cronDeps,
+    runCalendarRefresh: async () => {
+      await refreshCalendar();
+    },
+  });
   app.use('/api/cron', cronMiddleware, cronRouter);
   // The public cron contract names the market job /tick; mount only /tick here so
   // other routes are not intercepted by requireCronSecret.
-  app.get('/tick', cronMiddleware, handleTick);
+  app.get(
+    '/tick',
+    cronMiddleware,
+    (_req, res) => void handleTick(_req, res, { ...options.cronDeps, runCalendarRefresh: async () => { await refreshCalendar(); } }),
+  );
 
   // Public contact form route (no auth required) — mounted before auth middleware.
   app.use('/api', createContactRouter(options.contactDeps));
@@ -141,8 +153,22 @@ export function createApp(options: AppOptions = {}) {
     });
   // Ban check applies to every authenticated API route.
   app.use('/api', authMiddleware, notBannedMiddleware);
+  app.use('/api', authMiddleware, createCalendarRouter());
   app.use('/api', authMiddleware, createMeRouter(options.meDeps));
-  app.use('/api', authMiddleware, createAnalyzeRouter(options.analyzeDeps));
+  app.use(
+    '/api',
+    authMiddleware,
+    createAnalyzeRouter({
+      ...options.analyzeDeps,
+      getCandles: options.analyzeDeps?.getCandles
+        ? options.analyzeDeps.getCandles
+        : async (symbol: string, timeframe: string, limit: number) => {
+            if (timeframe !== '15m') return [];
+            const result = await fetch15mCandles(symbol as any, limit);
+            return result.candles;
+          },
+    }),
+  );
   app.use('/api', authMiddleware, createBacktestRouter(options.backtestDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
   app.use('/api', authMiddleware, createInvoicesRouter(options.invoicesDeps));

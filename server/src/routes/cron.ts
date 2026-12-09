@@ -3,12 +3,18 @@ import { getSupabaseAdmin } from '../lib/supabase.js';
 import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
 import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
+import { refreshCalendar } from '../services/calendar.js';
 
 export interface CronRouteDeps {
   runPayments?: () => Promise<PaymentWatcherSummary>;
+  runCalendarRefresh?: () => Promise<void>;
 }
 
-export async function handleTick(_req: Request, res: Response): Promise<void> {
+export async function handleTick(
+  _req: Request,
+  res: Response,
+  deps?: CronRouteDeps,
+): Promise<void> {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
     res.status(503).json({ error: 'supabase_not_configured' });
@@ -22,6 +28,15 @@ export async function handleTick(_req: Request, res: Response): Promise<void> {
     result = await tickFetchAndStore(supabase);
   } catch (err) {
     tickError = err instanceof Error ? err : new Error('Tick job failed');
+  }
+
+  // Refresh economic calendar from ForexFactory feed (non-fatal if it fails).
+  if (deps?.runCalendarRefresh) {
+    try {
+      await deps.runCalendarRefresh();
+    } catch (err) {
+      console.warn('[calendar] cron tick refresh failed:', err);
+    }
   }
 
   if (tickError) {
@@ -89,7 +104,7 @@ export function createCronRouter(deps: CronRouteDeps = {}) {
     }
   });
 
-  router.get('/tick', handleTick);
+  router.get('/tick', (_req, res) => void handleTick(_req, res, deps));
 
   return router;
 }

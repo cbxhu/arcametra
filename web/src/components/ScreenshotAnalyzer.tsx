@@ -1,6 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { AnalysisChart } from './AnalysisChart';
-import type { CandleItem, EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
+import type { EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot, ApiError } from '../lib/api';
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -123,6 +122,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   }, [result, isValidEngineOutput]);
 
   // Derive a price range from engine output zones/levels/liquidity/structure/setups
+  // Used to position markers on the screenshot image (Y = 0% at high price, 100% at low).
   const enginePriceRange = useMemo<{ high: number; low: number; current: number } | null>(() => {
     if (!engineOutput) return null;
     const prices: number[] = [];
@@ -138,74 +138,14 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     return { high, low, current };
   }, [engineOutput]);
 
-  // Convert engine candles to frontend CandleItem format
-  const candlesFromAnalysis = useMemo<CandleItem[]>(() => {
-    // The screenshot analysis synthesizes candles; the server route runs the
-    // ICT/SMC engine on them and returns the engine output, but does NOT
-    // return the candles in the API response. We need to synthesize them here
-    // from the extracted levels (or engine output as fallback) to render the chart.
-    if (!result) return [];
-
-    const { recentHigh, recentLow, currentPrice } = result.extractedLevels;
-
-    // Fall back to engine output price range if extracted levels are missing
-    let high = recentHigh;
-    let low = recentLow;
-    let current = currentPrice;
-    if ((high === null || low === null || current === null) && enginePriceRange) {
-      high = high ?? enginePriceRange.high;
-      low = low ?? enginePriceRange.low;
-      current = current ?? enginePriceRange.current;
-    }
-
-    if (high === null || low === null || current === null) {
-      console.debug('[ScreenshotAnalyzer] No valid price levels extracted', { recentHigh, recentLow, currentPrice, enginePriceRange: enginePriceRange ? 'present' : 'null' });
-      return [];
-    }
-
-    // Synthesize candles matching the server's generateSyntheticCandles logic
-    const count = 100;
-    const now = Date.now();
-    const candles: CandleItem[] = [];
-    const range = high - low;
-    let price = low;
-
-    for (let i = 0; i < count; i += 1) {
-      const ts = new Date(now - (count - i) * 15 * 60 * 1000);
-      const open = price;
-      const drift = (current - price) / Math.max(1, count - i);
-      const noise = (Math.random() - 0.5) * range * 0.02;
-      const close = Math.max(open + drift + noise, low * 0.995);
-      const candleHigh = Math.max(open, close) + Math.random() * range * 0.03;
-      const candleLow = Math.min(open, close) - Math.random() * range * 0.03;
-
-      candles.push({
-        symbol: result.analysis.symbol,
-        timeframe: result.analysis.timeframe,
-        ts: ts.toISOString(),
-        open: Number(open.toFixed(4)),
-        high: Number(Math.max(candleHigh, open, close).toFixed(4)),
-        low: Number(Math.min(candleLow, open, close).toFixed(4)),
-        close: Number(close.toFixed(4)),
-        volume: 1000 + Math.floor(Math.random() * 500),
-      });
-      price = close;
-    }
-
-    console.debug('[ScreenshotAnalyzer] Synthesized candles for chart', {
-      candleCount: candles.length,
-      minPrice: Math.min(...candles.map(c => c.low)),
-      maxPrice: Math.max(...candles.map(c => c.high)),
-      firstTs: candles[0].ts,
-      lastTs: candles[candles.length - 1].ts,
-      high,
-      low,
-      current,
-      trend: result.extractedLevels.trend,
-    });
-
-    return candles;
-  }, [result, enginePriceRange]);
+  /** Map a price to a Y percentage (0% = top/high price, 100% = bottom/low price). */
+  const priceToY = useCallback(
+    (price: number, range: { high: number; low: number }): number => {
+      if (range.high === range.low) return 50;
+      return ((range.high - price) / (range.high - range.low)) * 100;
+    },
+    [],
+  );
 
   const handleReset = useCallback(() => {
     setFile(null);
@@ -348,17 +288,26 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
               );
             }
             return (
-              <AnalysisChart
-                symbol={result.analysis.symbol}
-                timeframe={result.analysis.timeframe}
-                candles={candlesFromAnalysis}
-                engineOutput={engineOutput}
-                loading={false}
-                cached={false}
-                delayed={false}
-                error={null}
-                onRefresh={handleUpload}
-              />
+              <div className="status-box p-0">
+                {/* Screenshot image with ICT/SMC markers overlaid directly on the image */}
+                <div
+                  className="relative max-w-full"
+                  style={{ maxWidth: 900, aspectRatio: '16 / 9' }}
+                >
+                  <img
+                    src={previewUrl ?? ''}
+                    alt="Chart screenshot with analysis overlay"
+                    className="max-w-full h-auto block w-full"
+                  />
+                  {enginePriceRange && (
+                    <ScreenshotMarkerOverlay
+                      engineOutput={engineOutput}
+                      priceRange={enginePriceRange}
+                      priceToY={priceToY}
+                    />
+                  )}
+                </div>
+              </div>
             );
           })()}
         </>
@@ -386,5 +335,200 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Renders ICT/SMC markers directly on top of the uploaded screenshot image.
+ * Markers are positioned using price-to-Y mapping: 0% Y = high price, 100% Y = low price.
+ */
+function ScreenshotMarkerOverlay({
+  engineOutput,
+  priceRange,
+  priceToY,
+}: {
+  engineOutput: EngineOutput;
+  priceRange: { high: number; low: number; current: number };
+  priceToY: (price: number, range: { high: number; low: number }) => number;
+}) {
+  const { high, low } = priceRange;
+
+  // Zone colors by type
+  const zoneColor = (type?: string | null): string => {
+    const t = (type ?? '').toLowerCase();
+    if (t.includes('bull') || t.includes('demand') || t.includes('long')) return '#10b981'; // green
+    if (t.includes('bear') || t.includes('supply') || t.includes('short')) return '#ef4444'; // red
+    if (t.includes('fvg') || t.includes('fair')) return '#3b82f6'; // blue
+    if (t.includes('breaker') || t.includes('mitigation')) return '#8b5cf6'; // purple
+    return '#64748b'; // gray
+  };
+
+  // Impact dot colors
+  const impactColor = (impact?: string | null): string => {
+    const t = (impact ?? '').toLowerCase();
+    if (t === 'high') return '#ef4444';
+    if (t === 'medium') return '#f59e0b';
+    if (t === 'low') return '#eab308';
+    return '#64748b';
+  };
+
+  return (
+    <div
+      className="absolute inset-0 pointer-events-none overflow-hidden"
+      style={{ width: '100%', height: '100%' }}
+    >
+      {/* Zones: horizontal bars spanning top→bottom price */}
+      {(engineOutput.zones ?? []).map((zone, i) => {
+        if (!zone || zone.top == null || zone.bottom == null) return null;
+        const yTop = priceToY(zone.top, { high, low });
+        const yBottom = priceToY(zone.bottom, { high, low });
+        const height = Math.abs(yBottom - yTop);
+        const top = Math.min(yTop, yBottom);
+        const color = zoneColor(zone.type);
+        return (
+          <div
+            key={`zone-${i}`}
+            className="absolute left-0 right-0"
+            style={{
+              top: `${top}%`,
+              height: `${Math.max(height, 2)}%`,
+              background: `${color}40`,
+              border: `1px solid ${color}`,
+              borderRadius: '2px',
+              boxShadow: `0 0 8px ${color}40`,
+            }}
+            title={`${zone.type ?? 'zone'} ${zone.top.toFixed(2)}–${zone.bottom.toFixed(2)}`}
+          />
+        );
+      })}
+
+      {/* Levels: thin horizontal lines */}
+      {(engineOutput.levels ?? []).map((level, i) => {
+        if (!level || level.price == null) return null;
+        const y = priceToY(level.price, { high, low });
+        const color = impactColor(level.type);
+        return (
+          <div
+            key={`level-${i}`}
+            className="absolute left-0 right-0"
+            style={{
+              top: `${y}%`,
+              height: '1px',
+              background: color,
+              boxShadow: `0 0 4px ${color}80`,
+            }}
+            title={`${level.type ?? 'level'} ${level.price.toFixed(2)}`}
+          />
+        );
+      })}
+
+      {/* Liquidity pools: small dots */}
+      {(engineOutput.liquidity ?? []).map((liq, i) => {
+        if (!liq || liq.price == null) return null;
+        const y = priceToY(liq.price, { high, low });
+        const color = liq.swept ? '#94a3b8' : impactColor('high');
+        return (
+          <div
+            key={`liq-${i}`}
+            className="absolute left-[48%]"
+            style={{
+              top: `${y}%`,
+              transform: 'translateX(-50%)',
+              width: '8px',
+              height: '8px',
+              borderRadius: '50%',
+              background: color,
+              boxShadow: `0 0 6px ${color}80`,
+              border: '1px solid #ffffff',
+            }}
+            title={`liquidity ${liq.price.toFixed(2)}`}
+          />
+        );
+      })}
+
+      {/* Structure (BOS/CHoCH): small triangles */}
+      {(engineOutput.structure ?? []).map((s, i) => {
+        if (!s || s.price == null) return null;
+        const y = priceToY(s.price, { high, low });
+        const color = impactColor(s.type);
+        const isBullish = (s.type ?? '').toLowerCase().includes('bull');
+        return (
+          <div
+            key={`struct-${i}`}
+            className="absolute left-[48%]"
+            style={{
+              top: `${y}%`,
+              transform: 'translateX(-50%)',
+              width: '0',
+              height: '0',
+              borderLeft: '6px solid transparent',
+              borderRight: '6px solid transparent',
+              borderBottom: isBullish ? '6px solid transparent' : '10px solid ' + color,
+              borderTop: isBullish ? '10px solid ' + color : '6px solid transparent',
+            }}
+            title={`${s.type ?? 'structure'} ${s.price.toFixed(2)}`}
+          />
+        );
+      })}
+
+      {/* Setups: entry dot, stop line, target dots */}
+      {(engineOutput.setups ?? []).map((setup, i) => {
+        if (!setup || setup.entry == null) return null;
+        const isLong = setup.direction?.toLowerCase() === 'long';
+        const entryColor = isLong ? '#10b981' : '#ef4444';
+        const yEntry = priceToY(setup.entry, { high, low });
+
+        return (
+          <div key={`setup-${i}`} className="absolute left-[48%]" style={{ transform: 'translateX(-50%)' }}>
+            {/* Entry dot */}
+            <div
+              style={{
+                top: `${yEntry}%`,
+                width: '10px',
+                height: '10px',
+                borderRadius: '50%',
+                background: entryColor,
+                border: '2px solid #ffffff',
+                boxShadow: `0 0 8px ${entryColor}80`,
+                position: 'absolute',
+              }}
+              title={`Entry ${setup.entry.toFixed(2)}`}
+            />
+            {/* Stop line */}
+            {setup.stop != null && (
+              <div
+                style={{
+                  top: `${priceToY(setup.stop, { high, low })}%`,
+                  left: '-20px',
+                  right: '-20px',
+                  height: '1px',
+                  background: '#64748b',
+                  position: 'absolute',
+                  borderStyle: 'dashed',
+                }}
+                title={`SL ${setup.stop.toFixed(2)}`}
+              />
+            )}
+            {/* Target dots */}
+            {Array.isArray(setup.targets) && setup.targets.map((t, ti) => (
+              <div
+                key={`tp-${ti}`}
+                style={{
+                  top: `${priceToY(t, { high, low })}%`,
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '50%',
+                  background: entryColor,
+                  border: '1px solid #ffffff',
+                  position: 'absolute',
+                  left: 'calc(50% - 3px)',
+                }}
+                title={`TP${ti + 1} ${t.toFixed(2)}`}
+              />
+            ))}
+          </div>
+        );
+      })}
+    </div>
   );
 }
