@@ -1144,6 +1144,7 @@ test('GET /api/admin/audit-log returns entries for super admin', async () => {
                 error: null,
               }),
             }),
+            in: () => Promise.resolve({ data: [{ id: 'admin-1', email: 'admin@arcametra.com' }], error: null }),
           }),
         };
       }
@@ -1170,7 +1171,6 @@ test('GET /api/admin/audit-log returns entries for super admin', async () => {
                       ip_address: null,
                       reason: 'test reason',
                       created_at: '2026-12-01T00:00:00.000Z',
-                      profiles: [{ email: 'admin@arcametra.com' }],
                     },
                   ],
                   error: null,

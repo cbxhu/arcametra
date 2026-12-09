@@ -24,7 +24,6 @@ export interface AdminUserRow {
   monthly_usage: number;
   monthly_limit: number | null;
   admin_notes: string | null;
-  last_sign_in_at: string | null;
 }
 
 export interface AdminUserDetail extends AdminUserRow {
@@ -268,7 +267,6 @@ export async function listAdminUsers(
       monthly_usage: usageByUser[row.id] ?? 0,
       monthly_limit: limits[effectivePlan],
       admin_notes: row.admin_notes ?? null,
-      last_sign_in_at: row.last_sign_in_at ?? null,
     };
   });
 
@@ -282,6 +280,7 @@ export async function listAdminUsers(
 
 /**
  * Gets a single user's full details including ban status, usage, recent payments, and admin notes.
+ * Super admins can VIEW (not modify) the super admin profile.
  */
 export async function getAdminUser(
   deps: AdminServiceDeps,
@@ -297,7 +296,7 @@ export async function getAdminUser(
 
   const { data, error } = await deps.supabase
     .from('profiles')
-    .select('id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at, admin_notes, last_sign_in_at')
+    .select('id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at, admin_notes')
     .eq('id', targetUserId)
     .maybeSingle();
 
@@ -320,22 +319,35 @@ export async function getAdminUser(
     .eq('month', month)
     .maybeSingle<{ count: number }>();
 
-  // Fetch last 10 payments
-  const { data: paymentRows } = await deps.supabase
-    .from('payments')
-    .select(`
-      id,
-      invoice_id,
-      tx_hash,
-      network,
-      amount,
-      confirmations,
-      detected_at,
-      invoices!inner(plan, amount_usdt, status)
-    `)
-    .eq('invoice_id', targetUserId)
-    .order('detected_at', { ascending: false })
+  // Fetch last 10 payments: look up invoices by user_id, then payments by invoice_id.
+  const { data: invoiceRows } = await deps.supabase
+    .from('invoices')
+    .select('id')
+    .eq('user_id', targetUserId)
+    .order('created_at', { ascending: false })
     .limit(10);
+
+  const invoiceIds = (invoiceRows ?? []).map((r: { id: string }) => r.id);
+
+  let paymentRows: unknown[] = [];
+  if (invoiceIds.length > 0) {
+    const { data: pr } = await deps.supabase
+      .from('payments')
+      .select(`
+        id,
+        invoice_id,
+        tx_hash,
+        network,
+        amount,
+        confirmations,
+        detected_at,
+        invoices!inner(plan, amount_usdt, status)
+      `)
+      .in('invoice_id', invoiceIds)
+      .order('detected_at', { ascending: false })
+      .limit(10);
+    paymentRows = pr ?? [];
+  }
 
   const planExpiresMs = data.plan_expires_at ? Date.parse(data.plan_expires_at) : null;
   const nowMs = Date.now();
@@ -390,7 +402,6 @@ export async function getAdminUser(
     monthly_usage: usageRow?.count ?? 0,
     monthly_limit: limits[effectivePlan],
     admin_notes: data.admin_notes ?? null,
-    last_sign_in_at: data.last_sign_in_at ?? null,
     recent_payments,
   };
 }
@@ -899,10 +910,7 @@ export async function listAuditLog(
 
   let query = deps.supabase
     .from('audit_log')
-    .select(
-      'id, admin_id, action, target, details, ip_address, reason, created_at, profiles!inner(email)',
-      { count: 'exact' },
-    )
+    .select('id, admin_id, action, target, details, ip_address, reason, created_at', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
 
@@ -925,6 +933,17 @@ export async function listAuditLog(
     throw new Error(`Failed to fetch audit log: ${error.message}`);
   }
 
+  // audit_log.admin_id references auth.users, not profiles. Fetch emails separately.
+  const adminIds = (data ?? []).map((r) => r.admin_id).filter(Boolean);
+  let adminEmailMap: Record<string, string> = {};
+  if (adminIds.length > 0) {
+    const { data: profiles } = await deps.supabase
+      .from('profiles')
+      .select('id, email')
+      .in('id', adminIds);
+    adminEmailMap = Object.fromEntries((profiles ?? []).map((p: { id: string; email: string }) => [p.id, p.email]));
+  }
+
   const entries: AuditLogEntry[] = (data ?? []).map((row: unknown) => {
     const r = row as {
       id: string;
@@ -935,12 +954,11 @@ export async function listAuditLog(
       ip_address: string | null;
       reason: string | null;
       created_at: string;
-      profiles: { email: string }[];
     };
     return {
       id: r.id,
       admin_id: r.admin_id,
-      admin_email: r.profiles?.[0]?.email ?? '',
+      admin_email: adminEmailMap[r.admin_id] ?? '',
       action: r.action,
       target: r.target,
       details: (r.details as Record<string, unknown>) ?? {},
@@ -1092,15 +1110,23 @@ export async function listAdmins(
 
   const { data, error, count } = await deps.supabase
     .from('admins')
-    .select(
-      'user_id, role, permissions, created_by, created_at, updated_at, profiles!inner(email)',
-      { count: 'exact' },
-    )
+    .select('user_id, role, permissions, created_by, created_at, updated_at', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
 
   if (error) {
     throw new Error(`Failed to list admins: ${error.message}`);
+  }
+
+  // admins.user_id references auth.users, not profiles. Fetch emails separately.
+  const userIds = (data ?? []).map((r) => r.user_id);
+  let emailMap: Record<string, string> = {};
+  if (userIds.length > 0) {
+    const { data: profiles } = await deps.supabase
+      .from('profiles')
+      .select('id, email')
+      .in('id', userIds);
+    emailMap = Object.fromEntries((profiles ?? []).map((p: { id: string; email: string }) => [p.id, p.email]));
   }
 
   const admins: AdminRow[] = (data ?? []).map((row: unknown) => {
@@ -1111,11 +1137,10 @@ export async function listAdmins(
       created_by: string | null;
       created_at: string;
       updated_at: string | null;
-      profiles: { email: string }[];
     };
     return {
       user_id: r.user_id,
-      email: r.profiles?.[0]?.email ?? '',
+      email: emailMap[r.user_id] ?? '',
       role: r.role,
       permissions: r.permissions ?? [],
       created_by: r.created_by,
@@ -1184,7 +1209,7 @@ export async function upsertAdmin(
       created_by: callerId,
       updated_at: new Date().toISOString(),
     })
-    .select('user_id, role, permissions, created_by, created_at, updated_at, profiles!inner(email)')
+    .select('user_id, role, permissions, created_by, created_at, updated_at')
     .single<{
       user_id: string;
       role: 'super_admin' | 'admin';
@@ -1192,7 +1217,6 @@ export async function upsertAdmin(
       created_by: string | null;
       created_at: string;
       updated_at: string | null;
-      profiles: { email: string }[];
     }>();
 
   if (error) {
@@ -1203,7 +1227,7 @@ export async function upsertAdmin(
   }
 
   await insertAuditLog(deps, callerId, 'admin_upsert_admin', targetUserId, {
-    target_email: data.profiles?.[0]?.email ?? targetProfile.email,
+    target_email: targetProfile.email,
     before: { role: currentAdmin?.role ?? null, permissions: currentAdmin?.permissions ?? [] },
     after: { role, permissions: validPermissions },
     reason,
@@ -1215,7 +1239,7 @@ export async function upsertAdmin(
 
   return {
     user_id: data.user_id,
-    email: data.profiles?.[0]?.email ?? '',
+    email: targetProfile.email,
     role: data.role,
     permissions: data.permissions,
     created_by: data.created_by,
@@ -1333,10 +1357,7 @@ export async function listPendingPayments(
 
   const { data, error, count } = await deps.supabase
     .from('invoices')
-    .select(
-      'id, user_id, plan, network, amount_usdt, wallet, status, expires_at, created_at, profiles!inner(email)',
-      { count: 'exact' },
-    )
+    .select('id, user_id, plan, network, amount_usdt, wallet, status, expires_at, created_at', { count: 'exact' })
     .eq('status', 'review')
     .order('created_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
@@ -1345,12 +1366,23 @@ export async function listPendingPayments(
     throw new Error(`Failed to list pending payments: ${error.message}`);
   }
 
+  // invoices.user_id references auth.users, not profiles. Fetch emails separately.
+  const userIds = (data ?? []).map((r) => r.user_id).filter(Boolean);
+  let userEmailMap: Record<string, string> = {};
+  if (userIds.length > 0) {
+    const { data: profiles } = await deps.supabase
+      .from('profiles')
+      .select('id, email')
+      .in('id', userIds);
+    userEmailMap = Object.fromEntries((profiles ?? []).map((p: { id: string; email: string }) => [p.id, p.email]));
+  }
+
   const payments = (data ?? []).map((row: unknown) => {
-    const r = row as { id: string; user_id: string; plan: string; network: string; amount_usdt: number; wallet: string; status: string; expires_at: string; created_at: string; profiles: { email: string }[] };
+    const r = row as { id: string; user_id: string; plan: string; network: string; amount_usdt: number; wallet: string; status: string; expires_at: string; created_at: string };
     return {
       id: r.id,
       user_id: r.user_id,
-      user_email: r.profiles?.[0]?.email ?? '',
+      user_email: userEmailMap[r.user_id] ?? '',
       plan: r.plan,
       network: r.network,
       amount_usdt: r.amount_usdt,

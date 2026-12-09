@@ -144,7 +144,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
       const result = await listAdminUsers(svc, callerId, options);
 
       adminUsersCache.set(key, result);
-      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
+      res.set('Cache-Control', 'no-store');
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to list users';
@@ -673,7 +673,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
         pageSize: typeof req.query.pageSize === 'string' ? Number(req.query.pageSize) : undefined,
       };
       const result = await listAdmins(svc, callerId, options);
-      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
+      res.set('Cache-Control', 'no-store');
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to list admins';
