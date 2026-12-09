@@ -342,61 +342,11 @@ export async function pollNews(
   let skipped = 0;
   const errors: string[] = [];
 
-  // 1. Economic calendar events — batched dedup
-  try {
-    const calendarEvents = generateEconomicCalendar();
-
-    // Fetch all existing calendar-event keys in one query
-    const existingKeys: Set<string> = new Set();
-    if (calendarEvents.length > 0) {
-      const sources = Array.from(new Set(calendarEvents.map((e) => e.source)));
-      const { data: existingRows, error: readErr } = await supabase
-        .from('news_items')
-        .select('source, title, event_time')
-        .in('source', sources)
-        .not('event_time', 'is', null);
-
-      if (readErr) {
-        errors.push(`Economic calendar dedup read failed: ${readErr.message}`);
-      } else {
-        for (const row of existingRows ?? []) {
-          existingKeys.add(`${row.source}|||${row.title}|||${row.event_time}`);
-        }
-      }
-    }
-
-    const newEvents: NewsItemInsert[] = [];
-    for (const ev of calendarEvents) {
-      const key = `${ev.source}|||${ev.title}|||${ev.event_time}`;
-      if (existingKeys.has(key)) {
-        skipped += 1;
-        continue;
-      }
-      newEvents.push({
-        source: ev.source,
-        title: ev.title,
-        url: ev.url,
-        summary: ev.summary,
-        markets: ev.markets,
-        lean: ev.lean,
-        importance: ev.importance,
-        published_at: ev.published_at,
-        event_time: ev.event_time,
-      });
-    }
-
-    // Batch insert new calendar events
-    if (newEvents.length > 0) {
-      const { error } = await supabase.from('news_items').insert(newEvents);
-      if (error) {
-        errors.push(`Economic calendar batch insert failed: ${error.message}`);
-      } else {
-        inserted += newEvents.length;
-      }
-    }
-  } catch (err) {
-    errors.push(`Economic calendar poll failed: ${err instanceof Error ? err.message : 'Unknown'}`);
-  }
+  // NOTE: Synthetic calendar events are no longer inserted by the news poller.
+  // Economic calendar data comes exclusively from the calendar service
+  // (ForexFactory weekly feed + FRED actuals) via /api/calendar.
+  // The generateEconomicCalendar() function is retained for reference but
+  // no longer called here.
 
   // 2. RSS feeds (free, no API key)
   const rssFeeds = [
