@@ -126,7 +126,7 @@ test('normalizeEvents: invalid rows are dropped', () => {
   assert.equal(dupes.length, 1, 'duplicate should be deduped');
 });
 
-test('normalizeEvents: events older than 24h are dropped', () => {
+test('normalizeEvents: old events are kept (no 24h filter)', () => {
   const oldFeed: Array<Record<string, unknown>> = [
     {
       title: 'Old Event',
@@ -138,7 +138,7 @@ test('normalizeEvents: events older than 24h are dropped', () => {
     },
   ];
   const events = normalizeEvents(oldFeed, NOW);
-  assert.equal(events.length, 0, 'old events should be dropped');
+  assert.equal(events.length, 1, 'old events should be kept (no 24h filter)');
 });
 
 test('normalizeEvents: events are sorted by timestamp ascending', () => {

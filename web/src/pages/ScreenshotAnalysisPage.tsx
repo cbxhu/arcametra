@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Image as ImageIcon } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { CandleItem, ScreenshotAnalysisResponse } from '../lib/api';
+import type { ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot } from '../lib/api';
 import {
   summarizeScreenshotResult,
   validateScreenshotResponse,
 } from '../lib/screenshotValidation';
 import { useAuthContext } from '../App';
-import { AnalysisChart } from '../components/AnalysisChart';
+import { ScreenshotMarkerOverlay } from '../components/ScreenshotAnalyzer';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import {
   Button,
@@ -268,19 +268,39 @@ export function ScreenshotAnalysisPage() {
               )}
 
               {engineOutput ? (
-                <ErrorBoundary onReset={handleReset}>
-                  <AnalysisChart
-                    symbol={result.analysis.symbol}
-                    timeframe={result.analysis.timeframe}
-                    candles={[] as CandleItem[]}
-                    engineOutput={engineOutput}
-                    loading={false}
-                    cached={false}
-                    delayed={false}
-                    error={null}
-                    onRefresh={handleUpload}
+                <div className="relative max-w-full" style={{ maxWidth: 900, aspectRatio: '16 / 9' }}>
+                  <img
+                    src={previewUrl ?? ''}
+                    alt="Chart screenshot with ICT/SMC analysis overlay"
+                    className="max-w-full h-auto block w-full bg-black"
                   />
-                </ErrorBoundary>
+                  <ScreenshotMarkerOverlay
+                    engineOutput={engineOutput}
+                    priceRange={{
+                      high: Math.max(
+                        ...engineOutput.levels.flatMap((l) => (l && Number.isFinite(l.price) ? [l.price] : [])),
+                        ...engineOutput.zones.flatMap((z) => (z ? [z.top, z.bottom].filter(Number.isFinite) : [])),
+                        ...engineOutput.liquidity.flatMap((l) => (l && Number.isFinite(l.price) ? [l.price] : [])),
+                        ...engineOutput.structure.flatMap((s) => (s && Number.isFinite(s.price) ? [s.price] : [])),
+                        ...engineOutput.setups.flatMap((s) => (s ? [s.entry, s.stop].filter(Number.isFinite) : [])),
+                        ...engineOutput.setups.flatMap((s) => (s && Array.isArray(s.targets) ? s.targets.filter(Number.isFinite) : [])),
+                      ),
+                      low: Math.min(
+                        ...engineOutput.levels.flatMap((l) => (l && Number.isFinite(l.price) ? [l.price] : [])),
+                        ...engineOutput.zones.flatMap((z) => (z ? [z.top, z.bottom].filter(Number.isFinite) : [])),
+                        ...engineOutput.liquidity.flatMap((l) => (l && Number.isFinite(l.price) ? [l.price] : [])),
+                        ...engineOutput.structure.flatMap((s) => (s && Number.isFinite(s.price) ? [s.price] : [])),
+                        ...engineOutput.setups.flatMap((s) => (s ? [s.entry, s.stop].filter(Number.isFinite) : [])),
+                        ...engineOutput.setups.flatMap((s) => (s && Array.isArray(s.targets) ? s.targets.filter(Number.isFinite) : [])),
+                      ),
+                      current: 0,
+                    }}
+                    priceToY={(price: number, range: { high: number; low: number }) => {
+                      if (range.high === range.low) return 50;
+                      return ((range.high - price) / (range.high - range.low)) * 100;
+                    }}
+                  />
+                </div>
               ) : (
                 <p className="muted-sm">
                   ICT/SMC analysis did not produce qualified setups from the extracted chart data. The screenshot was still processed ({result.source}).

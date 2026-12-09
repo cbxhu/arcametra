@@ -342,7 +342,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
  * Renders ICT/SMC markers directly on top of the uploaded screenshot image.
  * Markers are positioned using price-to-Y mapping: 0% Y = high price, 100% Y = low price.
  */
-function ScreenshotMarkerOverlay({
+export function ScreenshotMarkerOverlay({
   engineOutput,
   priceRange,
   priceToY,

@@ -195,10 +195,6 @@ export function normalizeEvents(
     const timestamp = toUtcIso(dateRaw);
     if (!timestamp) continue;
 
-    // Drop events older than 24h in the past (keep only upcoming + today).
-    const eventTime = new Date(timestamp);
-    if (eventTime.getTime() < now.getTime() - 24 * 60 * 60 * 1000) continue;
-
     const id = eventId(title, currency, timestamp);
     if (seen.has(id)) continue;
     seen.add(id);
