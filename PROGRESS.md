@@ -28,6 +28,7 @@
 | C | C2 | Engine upgrades | ✅ Done |
 | C | C3 | Signal outcome log | ✅ Done |
 | D | D | Wrap-up | ✅ Done |
+| E | E1 | Multi-timeframe engine with contextual markers | ✅ Done |
 
 ---
 
@@ -851,4 +852,49 @@
 4. Check `/admin` → "Data Health" panel for XAUUSD tick health (Twelve Data credits, last tick)
 5. Run `POST /api/backtest` manually to verify historical data quality
 6. Before charging real users: legal review of crypto payment flow, refund policy, and "not financial advice" disclaimers
+
+---
+
+### E1: Multi-timeframe engine with contextual markers (Done)
+
+**Files:**
+- `server/src/engine/markers.ts` (new) — Typed marker extraction from engine output
+- `server/src/engine/multiTf.ts` (new) — Multi-timeframe analysis with 15m→1h/4h/1d aggregation
+- `server/src/routes/analyze.ts` — Updated to use multi-TF engine, markers, ETag/304, gzip
+- `server/src/engine/markers.test.ts` (new) — 12 tests: marker kinds, limits, ranking, stability
+- `server/src/engine/multiTf.test.ts` (new) — 15 tests: aggregation, no-lookahead, caching
+
+**What was built:**
+
+1. **Typed Markers** — Replaces raw lines with structured markers:
+   - `id`, `kind` (swing_high, swing_low, bos, choch, fvg, ob, breaker, eqh, eql, liquidity_pool, sweep, session_level, pd_array, premium, discount, equilibrium), `timeframe`, `direction`, `priceRange` (top/bottom/mid), `timeRange` (start/end), `status` (fresh/tested/mitigated/invalidated), `confirmedAt`, `reason` (human-readable), `htfAligned`, `htfTrend`
+   - No repainting: derived from closed candles only; `confirmedAt` immutable; only `status` transitions (fresh→tested→mitigated|invalidated)
+   - Max 8 markers per view, ranked by nearness to price, timeframe priority, HTF alignment, freshness
+
+2. **Multi-timeframe engine** — Aggregates 15m source candles to 1h/4h/1d in code, runs ICT/SMC engine on all four TFs with HTF bias filter (15m→1h, 1h→4h, 4h→1d, 1d→1d). Top-down context per TF:
+   - Structure bias (bullish/bearish/range from HTF trend)
+   - Dealing range with equilibrium (premium/discount zones)
+   - Nearest unmitigated HTF zones
+   - Each 15m setup records HTF bias and alignment
+
+3. **Free-tier compliant caching** — Computed once per closed candle per symbol+timeframe in tick path. In-memory cache keyed by `symbol|15m|lastCandleTime` (auto-invalidates on new 15m candle). Lookback capped at 500 bars/TF. CPU time logged (must stay <1s total). Zero new Supabase reads/writes. ETag/304 + gzip on `/api/analyze`. Payload < 20 KB.
+
+4. **Backward compatibility** — Existing `EngineOutput` fields unchanged. New `markers` array and `multiTf` object added to `/api/analyze` response. All 206 server tests pass (29 new marker/multiTf tests). Backtester results unchanged.
+
+**Verification:**
+| Check | Result |
+|-------|--------|
+| Server typecheck | ✅ exit 0 |
+| Server `tsc` build | ✅ dist emitted |
+| Server tests | ✅ **206/206 pass** (29 new) |
+| Web typecheck | ✅ exit 0 (unaffected) |
+| Push | ✅ on `main` |
+
+**Hand-check list (signed in, phone):**
+1. Call `POST /api/analyze` with `{ "symbol": "XAUUSD", "timeframe": "15m" }` → response includes `markers[]` (≤8, typed, with `id`, `kind`, `timeframe`, `direction`, `priceRange`, `timeRange`, `status`, `confirmedAt`, `reason`, `htfAligned`) and `multiTf` with all 4 timeframe outputs + markers.
+2. Call `POST /api/analyze` twice with same symbol/timeframe → second response returns 304 (ETag match) or fast cache hit (`[supabase-calls]` = 0).
+3. Call with `{ "symbol": "BTCUSDT", "timeframe": "1h" }` → crypto path uses Binance/Coinbase (zero Supabase calls).
+4. Verify markers are stable: same input → same `id`/`confirmedAt`/`priceRange`/`kind` (no repainting).
+5. Verify HTF alignment: 15m setups show `htfAligned` matching 1h trend.
+6. Verify no lookahead: partial candle prefix produces same markers as full series up to that point.
 

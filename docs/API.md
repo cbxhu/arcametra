@@ -37,9 +37,77 @@ Returns candlestick OHLCV data for a symbol/timeframe. Requires Bearer auth.
 - Gzip compression is applied to all responses.
 - Client must never send candles to the server — `/api/analyze` and `/api/analyze-screenshot` fetch candles server-side.
 
-## POST /api/analyze — ICT/SMC analysis (unchanged)
+## POST /api/analyze — ICT/SMC analysis
 
 Quota-gated. Server fetches candles itself (from Supabase for gold, from exchange for crypto). Client candles are never trusted.
+
+### Request body
+| Field | Type | Required | Notes |
+|-------|------|----------|-------|
+| `symbol` | string | Yes | `XAUUSD`, `BTCUSDT`, or `ETHUSDT` |
+| `timeframe` | string | Yes | `15m`, `1h`, `4h`, or `1d` |
+
+### Response
+```json
+{
+  "analysis": { "id": "...", "symbol": "XAUUSD", "timeframe": "15m", "result_json": { ... }, "explanation": "...", "created_at": "..." },
+  "plan": "free",
+  "quota": { "monthlyLimit": 5, "used": 1, "remaining": 4 },
+  "liveSessionQuota": { "windowMinutes": 60, "limit": 3, "used": 1, "remaining": 2, "unlimited": false },
+  "disclaimer": "Not financial advice.",
+  "multiTf": {
+    "timeframes": {
+      "15m": { "symbol": "XAUUSD", "timeframe": "15m", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "bullish" },
+      "1h": { "symbol": "XAUUSD", "timeframe": "1h", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" },
+      "4h": { "symbol": "XAUUSD", "timeframe": "4h", "trend": "range", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" },
+      "1d": { "symbol": "XAUUSD", "timeframe": "1d", "trend": "range", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "range" }
+    },
+    "markers": {
+      "15m": [
+        { "id": "m_abc123", "kind": "fvg", "timeframe": "15m", "direction": "long", "priceRange": { "top": 2005.5, "bottom": 2002.1, "mid": 2003.8 }, "timeRange": { "start": "2024-01-15T12:00:00.000Z", "end": null }, "status": "fresh", "confirmedAt": "2024-01-15T12:00:00.000Z", "reason": "Bullish FVG: 2002.10–2005.50", "htfAligned": true, "htfTrend": "bullish" }
+      ],
+      "1h": [...],
+      "4h": [...],
+      "1d": [...]
+    },
+    "meta": { "lastCandleTime": { "15m": "2024-01-15T12:45:00.000Z", "1h": "2024-01-15T12:00:00.000Z", "4h": "2024-01-15T08:00:00.000Z", "1d": "2024-01-15T00:00:00.000Z" }, "cpuTimeMs": 42, "lookbackUsed": 500 }
+  }
+}
+```
+
+### New fields (E1: Multi-timeframe engine)
+| Field | Type | Description |
+|-------|------|-------------|
+| `multiTf.timeframes` | object | Map of timeframe → `EngineOutput` (trend, levels, zones, liquidity, structure, setups, htfTrend) |
+| `multiTf.markers` | object | Map of timeframe → `EngineMarker[]` (typed markers, max 8 per TF) |
+| `multiTf.meta` | object | `{ lastCandleTime, cpuTimeMs, lookbackUsed }` — performance and freshness metadata |
+
+### EngineMarker fields
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Stable hash-based ID (e.g., `m_abc123`) |
+| `kind` | string | One of: `swing_high`, `swing_low`, `bos`, `choch`, `fvg`, `ob`, `breaker`, `eqh`, `eql`, `liquidity_pool`, `sweep`, `session_level`, `pd_array`, `premium`, `discount`, `equilibrium` |
+| `timeframe` | string | Source timeframe (`15m`, `1h`, `4h`, `1d`) |
+| `direction` | string | `long`, `short`, or `neutral` |
+| `priceRange` | object | `{ top: number, bottom: number, mid: number }` |
+| `timeRange` | object | `{ start: ISO timestamp, end: ISO timestamp | null }` |
+| `status` | string | `fresh`, `tested`, `mitigated`, or `invalidated` |
+| `confirmedAt` | string | ISO timestamp when marker was confirmed (immutable) |
+| `reason` | string | Human-readable explanation |
+| `htfAligned` | boolean | Whether marker aligns with higher-timeframe bias |
+| `htfTrend` | string | HTF trend at confirmation (`bullish`, `bearish`, `range`) |
+
+### Caching & Performance
+- **ETag/304**: Response includes `ETag` header (SHA-256 of payload). Send `If-None-Match` to get 304 on cache hit.
+- **Gzip**: Compression applied automatically.
+- **Payload size**: < 20 KB typical.
+- **CPU time**: Logged as `multiTf.meta.cpuTimeMs` (target < 1000ms total).
+- **Lookback**: Capped at 500 bars per timeframe.
+
+### Data sources
+- **XAUUSD (gold)**: Aggregates 15m candles from Supabase (Twelve Data) → 1h/4h/1d.
+- **BTCUSDT, ETHUSDT (crypto)**: Fetches native Binance/Coinbase intervals (15m/1h/4h/1d) — zero Supabase calls.
+- **No new Supabase reads/writes** — all computation in-memory.
 
 ## POST /api/analyze-screenshot — Screenshot analysis
 
