@@ -2,6 +2,25 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 
 let cachedClient: SupabaseClient | null = null;
+let testClient: SupabaseClient | null = null;
+
+/**
+ * Sets a mock Supabase admin client for testing.
+ * Only works in test environment (when NODE_ENV=test or vitest/jest is running).
+ */
+export function setTestSupabaseAdmin(client: SupabaseClient | null): void {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST || process.env.JEST_WORKER_ID) {
+    testClient = client;
+    cachedClient = null; // Clear cached client so test client is used
+  }
+}
+
+/**
+ * Resets the test Supabase admin client.
+ */
+export function resetTestSupabaseAdmin(): void {
+  testClient = null;
+}
 
 export interface KeyInspection {
   valid: boolean;
@@ -47,8 +66,13 @@ export function inspectServiceRoleKey(key: string): KeyInspection {
 /**
  * Returns a server-side Supabase client authenticated with the service role key.
  * Returns null if SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is missing.
+ * In test environment, returns the test client if set via setTestSupabaseAdmin().
  */
 export function getSupabaseAdmin(): SupabaseClient | null {
+  // In tests, return the test client if set
+  if (testClient) {
+    return testClient;
+  }
   if (!env.supabaseUrl || !env.supabaseServiceRoleKey) {
     return null;
   }

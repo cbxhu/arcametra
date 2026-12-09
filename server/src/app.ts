@@ -152,7 +152,7 @@ export function createApp(options: AppOptions = {}) {
     createAnalyzeScreenshotRouter(options.analyzeScreenshotDeps),
   );
 
-  app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
+  app.use('/api/admin', authMiddleware, createAdminRouter(options.adminDeps));
 
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 

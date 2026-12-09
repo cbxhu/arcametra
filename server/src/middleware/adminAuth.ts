@@ -12,6 +12,10 @@ export interface AdminAuthenticatedRequest extends AuthenticatedRequest {
   admin?: { id: string; email: string; is_super_admin: boolean };
 }
 
+export interface AdminPermissionRequest extends AuthenticatedRequest {
+  admin?: { id: string; email: string; is_super_admin: boolean; permissions: string[] };
+}
+
 export interface RequireSuperAdminDeps {
   supabase?: SupabaseClient;
 }
