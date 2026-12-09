@@ -448,6 +448,8 @@ export function AnalysisChart({
   );
 
   const hasCandles = candles.length > 0;
+  // Normalize candles at top level (hooks rule: never inside useEffect)
+  const normalized = useMemo(() => normalizeCandles(candles), [candles]);
   const trend = engineOutput?.trend ?? 'range';
   const hasAnalysis = engineOutput !== null;
   const trendClass =
@@ -650,7 +652,6 @@ export function AnalysisChart({
     prevTimeframeRef.current = timeframe;
 
     // Normalize candles: sort, de-dupe, validate OHLC
-    const normalized = useMemo(() => normalizeCandles(candles), [candles]);
     const visible = normalized.slice(-VISIBLE_CANDLES);
     visibleCandlesRef.current = visible;
 

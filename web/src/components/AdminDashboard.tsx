@@ -1223,7 +1223,7 @@ export function AdminDashboard({
                     const perms = role === 'super_admin'
                       ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'payments.review', 'config.write', 'admins.manage']
                       : basePerms;
-                    await upsertAdmin(accessToken, { email, role, permissions: perms, reason: 'Added via admin dashboard' });
+                    await upsertAdmin(accessToken, { email, role, permissions: perms, reason: reason.trim() });
                     (document.getElementById('new-admin-email') as HTMLInputElement).value = '';
                     setActionError(null);
                     void loadAdmins();

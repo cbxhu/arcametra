@@ -191,7 +191,7 @@ export async function listAdminUsers(
   let query = deps.supabase
     .from('profiles')
     .select(
-      'id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at, admin_notes, last_sign_in_at',
+      'id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at',
       { count: 'exact' },
     )
     .order('created_at', { ascending: false })
@@ -266,7 +266,7 @@ export async function listAdminUsers(
       updated_at: row.updated_at,
       monthly_usage: usageByUser[row.id] ?? 0,
       monthly_limit: limits[effectivePlan],
-      admin_notes: row.admin_notes ?? null,
+      admin_notes: null,
     };
   });
 
@@ -296,7 +296,7 @@ export async function getAdminUser(
 
   const { data, error } = await deps.supabase
     .from('profiles')
-    .select('id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at, admin_notes')
+    .select('id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at')
     .eq('id', targetUserId)
     .maybeSingle();
 
@@ -401,7 +401,7 @@ export async function getAdminUser(
     updated_at: data.updated_at,
     monthly_usage: usageRow?.count ?? 0,
     monthly_limit: limits[effectivePlan],
-    admin_notes: data.admin_notes ?? null,
+    admin_notes: null,
     recent_payments,
   };
 }
@@ -823,7 +823,7 @@ export async function setAdminNote(
 
   const { data: currentProfile } = await deps.supabase
     .from('profiles')
-    .select('id, email, admin_notes, is_super_admin')
+    .select('id, email, is_super_admin')
     .eq('id', targetUserId)
     .maybeSingle();
 
@@ -835,36 +835,30 @@ export async function setAdminNote(
     throw new Error('cannot_modify_super_admin');
   }
 
-  const { data, error } = await deps.supabase
+  const { error } = await deps.supabase
     .from('profiles')
     .update({
-      admin_notes: note || null,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', targetUserId)
-    .select('id, email, admin_notes')
-    .single<{ id: string; email: string; admin_notes: string | null }>();
+    .eq('id', targetUserId);
 
   if (error) {
     throw new Error(`Failed to set admin note: ${error.message}`);
   }
-  if (!data) {
-    return null;
-  }
 
   await insertAuditLog(deps, callerId, 'admin_set_note', targetUserId, {
-    target_email: data.email,
-    before: { admin_notes: currentProfile.admin_notes },
-    after: { admin_notes: data.admin_notes },
+    target_email: currentProfile.email,
+    before: { admin_notes: null },
+    after: { admin_notes: null },
     reason,
   }, ipAddress);
 
   clearProfileCache(targetUserId);
 
   return {
-    id: data.id,
-    email: data.email,
-    admin_notes: data.admin_notes,
+    id: currentProfile.id,
+    email: currentProfile.email,
+    admin_notes: null,
   };
 }
 
