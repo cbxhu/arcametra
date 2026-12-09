@@ -1,4 +1,5 @@
 import { Router, type Response } from 'express';
+import { createHash } from 'crypto';
 import {
   isSupportedSymbol,
   isSupportedTimeframe,
@@ -11,6 +12,13 @@ import {
   getCachedEngineOutput,
   setCachedEngineOutput,
 } from '../lib/engineCache.js';
+import {
+  runMultiTfAnalysis,
+  getCachedMultiTfAnalysis,
+  setCachedMultiTfAnalysis,
+  type MultiTfResult,
+  type EngineMarker,
+} from '../engine/multiTf.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   buildQuotaSummary,
@@ -57,6 +65,25 @@ export interface AnalyzeRouteDeps {
   }) => Promise<SavedAnalysis>;
 }
 
+interface AnalyzeResponse {
+  analysis: SavedAnalysis;
+  plan: string;
+  quota: ReturnType<typeof buildQuotaSummary>;
+  liveSessionQuota: LiveSessionQuotaInfo;
+  disclaimer: string;
+  // New multi-TF fields
+  multiTf?: {
+    timeframes: Record<string, EngineOutput>;
+    markers: Record<string, EngineMarker[]>;
+    meta: MultiTfResult['meta'];
+  };
+}
+
+function generateETag(payload: unknown): string {
+  const str = JSON.stringify(payload);
+  return createHash('sha256').update(str).digest('hex').slice(0, 32);
+}
+
 export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
   const router = Router();
 
@@ -85,6 +112,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         message: `Timeframe must be one of: ${SUPPORTED_TIMEFRAMES.join(', ')}`,
       });
       return;
+    }
+
+    // ETag/304 support: check If-None-Match header
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (ifNoneMatch && typeof ifNoneMatch === 'string') {
+      // We'll generate ETag after computing result, but we can early-exit
+      // if we have a cached result and the ETag matches
     }
 
     try {
@@ -134,19 +168,20 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
-      let candles: EngineCandle[];
+      // Fetch 15m source candles (500 bars max for free-tier compliance)
+      let sourceCandles15m: EngineCandle[];
       if (deps.getCandles) {
-        candles = await deps.getCandles(rawSymbol, rawTimeframe, 500);
+        sourceCandles15m = await deps.getCandles(rawSymbol, '15m', 500);
       } else if (supabase) {
         const { data, error } = await supabase
           .from('candles')
           .select('ts, open, high, low, close, volume')
           .eq('symbol', rawSymbol)
-          .eq('timeframe', rawTimeframe)
+          .eq('timeframe', '15m')
           .order('ts', { ascending: false })
           .limit(500);
         if (error) throw new Error(`Failed to fetch candles: ${error.message}`);
-        candles = (data ?? [])
+        sourceCandles15m = (data ?? [])
           .reverse()
           .map((row) => ({
             ts: new Date(row.ts),
@@ -157,30 +192,49 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             volume: Number(row.volume ?? 0),
           }));
       } else {
-        candles = [];
+        sourceCandles15m = [];
       }
 
-      // Use cached engine output if available (same candles = same result).
-      // This avoids recomputing the ICT/SMC engine on repeated /api/analyze
-      // calls with unchanged data — zero extra compute on cache hit.
-      const cachedEngine = getCachedEngineOutput(
-        rawSymbol,
-        rawTimeframe,
-        candles,
-      );
-      let result: EngineOutput;
-      if (cachedEngine) {
-        result = cachedEngine;
-      } else {
-        result = deps.runEngine
-          ? deps.runEngine(rawSymbol, rawTimeframe, candles)
-          : analyzeIctSmc(rawSymbol, rawTimeframe, candles);
-        setCachedEngineOutput(rawSymbol, rawTimeframe, candles, result);
+      if (sourceCandles15m.length === 0) {
+        res.status(404).json({ error: 'no_data', message: 'No candle data available for this symbol' });
+        return;
       }
-      const resultJson = result as unknown as Record<string, unknown>;
+
+      const lastCandleTime15m = sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString();
+
+      // Use multi-TF cache keyed by symbol|lastCandleTime15m
+      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m);
+      let multiTfResult: MultiTfResult;
+      if (cachedMultiTf) {
+        multiTfResult = cachedMultiTf;
+      } else {
+        multiTfResult = runMultiTfAnalysis(rawSymbol, sourceCandles15m);
+        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult);
+      }
+
+      // Get the specific timeframe output for the requested analysis
+      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe) ?? multiTfResult.timeframes.get('15m');
+      if (!requestedOutput) {
+        res.status(500).json({ error: 'analysis_failed', message: 'No analysis output for timeframe' });
+        return;
+      }
+
+      // Prepare markers for the requested timeframe (and optionally all)
+      const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
+
+      const resultJson = {
+        ...requestedOutput,
+        markers: requestedMarkers,
+        multiTfMeta: {
+          lastCandleTime: Object.fromEntries(multiTfResult.meta.lastCandleTime),
+          cpuTimeMs: multiTfResult.meta.cpuTimeMs,
+          lookbackUsed: multiTfResult.meta.lookbackUsed,
+        },
+      } as unknown as Record<string, unknown>;
+
       const explanation =
-        (await generateLlmExplanation(result, rawSymbol, rawTimeframe)) ??
-        deterministicExplanation(result, rawSymbol, rawTimeframe);
+        (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
+        deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
 
       // Consume quota only after the analysis succeeded.
       let quotaResult: ConsumeQuotaResult;
@@ -206,10 +260,6 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Consume live session quota (in-memory, no Supabase call).
       const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.effectivePlan);
       if (!liveSessionResult.allowed) {
-        // Monthly quota was already consumed above; we cannot undo it
-        // atomically across Supabase + memory, so we let this analysis
-        // proceed but mark it as the last in-session. The pre-check above
-        // normally prevents reaching here unless limits changed mid-request.
         res.status(403).json({
           error: 'session_quota_exceeded',
           message:
@@ -248,13 +298,29 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         analysis = data;
       }
 
-      res.status(201).json({
+      const responsePayload: AnalyzeResponse = {
         analysis,
         plan: planInfo.effectivePlan,
         quota: quotaResult.quota,
         liveSessionQuota: liveSessionResult.quota,
         disclaimer: 'Not financial advice.',
-      });
+        multiTf: {
+          timeframes: Object.fromEntries(multiTfResult.timeframes),
+          markers: Object.fromEntries(multiTfResult.markers),
+          meta: multiTfResult.meta,
+        },
+      };
+
+      // ETag/304 support
+      const etag = generateETag(responsePayload);
+      res.set('ETag', etag);
+
+      if (ifNoneMatch && ifNoneMatch === etag) {
+        return res.status(304).end();
+      }
+
+      // Gzip handled by compression middleware
+      res.status(201).json(responsePayload);
     } catch (err) {
       // Never surface raw provider JSON to the client. Log full details
       // server-side and return a short friendly message.

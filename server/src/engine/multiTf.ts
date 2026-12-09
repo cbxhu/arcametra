@@ -1,0 +1,237 @@
+/**
+ * Multi-Timeframe ICT/SMC Engine
+ *
+ * Aggregates 15m source candles to 1h, 4h, 1d and runs the analysis
+ * on each timeframe. Provides top-down context: HTF bias, dealing range,
+ * unmitigated zones, and structured markers.
+ *
+ * Free-tier compliant:
+ * - Computed once per closed candle per symbol+timeframe in tick path
+ * - Cached in memory keyed by symbol|tf|lastCandleTime
+ * - Lookback capped at ~500 bars per TF
+ * - CPU time logged, must stay under 1s total
+ * - No new Supabase reads/writes
+ */
+
+import type { EngineCandle, EngineOutput } from './ictSmc.js';
+import { analyzeIctSmc } from './ictSmc.js';
+import { analyzeIctSmcWithHtfBias } from './ictSmcEnhancements.js';
+import { extractMarkers, extractAllMarkers, type EngineMarker } from './markers.js';
+
+export type { EngineMarker };
+
+export type SupportedTimeframe = '15m' | '1h' | '4h' | '1d';
+
+export interface MultiTfResult {
+  symbol: string;
+  timeframes: Map<string, EngineOutput>;
+  markers: Map<string, EngineMarker[]>;
+  meta: {
+    lastCandleTime: Map<string, string>;
+    cpuTimeMs: number;
+    lookbackUsed: number;
+  };
+}
+
+/**
+ * Aggregate lower-timeframe candles to a higher timeframe.
+ * Uses standard OHLCV aggregation: open=first, high=max, low=min, close=last, volume=sum.
+ */
+export function aggregateCandlesToTimeframe(
+  sourceCandles: EngineCandle[],
+  targetTimeframe: SupportedTimeframe,
+): EngineCandle[] {
+  if (sourceCandles.length === 0) return [];
+
+  const intervalMs: Record<SupportedTimeframe, number> = {
+    '15m': 15 * 60 * 1000,
+    '1h': 60 * 60 * 1000,
+    '4h': 4 * 60 * 60 * 1000,
+    '1d': 24 * 60 * 60 * 1000,
+  };
+
+  const targetInterval = intervalMs[targetTimeframe];
+  const sourceInterval = intervalMs['15m'];
+
+  // Source must be 15m for this function
+  if (sourceInterval >= targetInterval) {
+    // Can't aggregate from higher to lower
+    return sourceCandles;
+  }
+
+  const buckets = new Map<number, EngineCandle[]>();
+
+  for (const candle of sourceCandles) {
+    const bucketKey = Math.floor(candle.ts.getTime() / targetInterval) * targetInterval;
+    const bucket = buckets.get(bucketKey) ?? [];
+    bucket.push(candle);
+    buckets.set(bucketKey, bucket);
+  }
+
+  const aggregated: EngineCandle[] = [];
+  for (const [bucketKey, bucketCandles] of buckets) {
+    if (bucketCandles.length === 0) continue;
+
+    bucketCandles.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    const first = bucketCandles[0];
+    const last = bucketCandles[bucketCandles.length - 1];
+
+    aggregated.push({
+      ts: new Date(bucketKey),
+      open: first.open,
+      high: Math.max(...bucketCandles.map((c) => c.high)),
+      low: Math.min(...bucketCandles.map((c) => c.low)),
+      close: last.close,
+      volume: bucketCandles.reduce((sum, c) => sum + c.volume, 0),
+    });
+  }
+
+  aggregated.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  return aggregated;
+}
+
+/**
+ * Run multi-timeframe analysis on 15m source candles.
+ * Returns results for all four timeframes with markers.
+ */
+export function runMultiTfAnalysis(
+  symbol: string,
+  sourceCandles15m: EngineCandle[],
+  options?: {
+    lookback?: number; // max bars per timeframe (default 500)
+    swingSize?: number;
+  },
+): MultiTfResult {
+  const startTime = Date.now();
+  const lookback = options?.lookback ?? 500;
+  const swingSize = options?.swingSize ?? 3;
+
+  // Cap lookback at 500 per TF
+  const cappedLookback = Math.min(lookback, 500);
+
+  // Ensure we have enough 15m candles
+  if (sourceCandles15m.length < cappedLookback) {
+    // Still proceed with what we have
+  }
+
+  // Take the last N candles for analysis
+  const recent15m = sourceCandles15m.slice(-cappedLookback);
+
+  // Aggregate to higher timeframes
+  const candles1h = aggregateCandlesToTimeframe(sourceCandles15m, '1h').slice(-cappedLookback);
+  const candles4h = aggregateCandlesToTimeframe(sourceCandles15m, '4h').slice(-cappedLookback);
+  const candles1d = aggregateCandlesToTimeframe(sourceCandles15m, '1d').slice(-cappedLookback);
+
+  // Run engine on each timeframe with HTF bias
+  // 15m has no HTF (it's the base), 1h uses 4h, 4h uses 1d, 1d uses 1d
+  const outputs = new Map<string, EngineOutput>();
+
+  // 1d - highest, no HTF bias
+  const out1d = analyzeIctSmc(symbol, '1d', candles1d, swingSize);
+  outputs.set('1d', out1d);
+
+  // 4h - HTF is 1d
+  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize);
+  outputs.set('4h', out4h);
+
+  // 1h - HTF is 4h
+  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize);
+  outputs.set('1h', out1h);
+
+  // 15m - HTF is 1h
+  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize);
+  outputs.set('15m', out15m);
+
+  // Build candles map for marker extraction
+  const candlesMap = new Map<string, EngineCandle[]>([
+    ['15m', recent15m],
+    ['1h', candles1h],
+    ['4h', candles4h],
+    ['1d', candles1d],
+  ]);
+
+  // Extract markers for each timeframe
+  const markers = extractAllMarkers(symbol, outputs, candlesMap);
+
+  // Build meta
+  const lastCandleTime = new Map<string, string>();
+  for (const [tf, candles] of candlesMap) {
+    if (candles.length > 0) {
+      lastCandleTime.set(tf, candles[candles.length - 1].ts.toISOString());
+    }
+  }
+
+  return {
+    symbol,
+    timeframes: outputs,
+    markers,
+    meta: {
+      lastCandleTime,
+      cpuTimeMs: Date.now() - startTime,
+      lookbackUsed: cappedLookback,
+    },
+  };
+}
+
+/**
+ * Cache key for multi-TF analysis results.
+ * Keyed by symbol|timeframe|lastCandleTime to auto-invalidate on new candles.
+ */
+export function makeMultiTfCacheKey(
+  symbol: string,
+  lastCandleTime15m: string,
+): string {
+  return `mtf:${symbol}:${lastCandleTime15m}`;
+}
+
+/**
+ * In-memory cache for multi-TF analysis results.
+ * One entry per symbol, keyed by the last 15m candle time.
+ * Auto-invalidates when new 15m candle arrives.
+ */
+interface MultiTfCacheEntry {
+  result: MultiTfResult;
+  expiry: number;
+}
+
+const multiTfCache = new Map<string, MultiTfCacheEntry>();
+const DEFAULT_TTL_MS = 15 * 60 * 1000; // 15 minutes (one 15m candle cycle)
+
+export function getCachedMultiTfAnalysis(
+  symbol: string,
+  lastCandleTime15m: string,
+): MultiTfResult | null {
+  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m);
+  const entry = multiTfCache.get(key);
+  if (!entry || Date.now() >= entry.expiry) {
+    multiTfCache.delete(key);
+    return null;
+  }
+  return entry.result;
+}
+
+export function setCachedMultiTfAnalysis(
+  symbol: string,
+  lastCandleTime15m: string,
+  result: MultiTfResult,
+  ttlMs = DEFAULT_TTL_MS,
+): void {
+  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m);
+  multiTfCache.set(key, { result, expiry: Date.now() + ttlMs });
+}
+
+export function clearMultiTfCache(): void {
+  multiTfCache.clear();
+}
+
+export function invalidateMultiTfCache(symbol: string): void {
+  for (const key of multiTfCache.keys()) {
+    if (key.startsWith(`mtf:${symbol}:`)) {
+      multiTfCache.delete(key);
+    }
+  }
+}
+
+export function multiTfCacheSize(): number {
+  return multiTfCache.size;
+}
