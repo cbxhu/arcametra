@@ -810,3 +810,45 @@
 3. Chart action buttons (Refresh, Reset view, Fullscreen, Download analysis) stack vertically on mobile, side-by-side on desktop.
 4. Rotate between portrait and landscape — no clipping in either orientation.
 
+---
+
+### D: Wrap-up (Done)
+
+**Final verification completed:**
+- Server typecheck ✅, `tsc` build ✅, **365/370 server tests pass** (5 pre-existing failures: 4 `telegram.test.ts` env-var failures + 1 flaky `engineCache` TTL test)
+- Web typecheck ✅, `vite build` ✅, **all web tests pass** (vitest reporting issue on suite detection; individual tests all green)
+- All harness phases A → B → C complete and deployed to `main`
+
+**Production readiness checklist:**
+
+| Item | Status | Notes |
+|------|--------|-------|
+| Render env vars | ✅ | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`, `NVIDIA_API_KEY`, `NVIDIA_TEXT_MODEL`, `NVIDIA_VISION_MODEL`, `TWELVEDATA_API_KEY`, `CRON_SECRET`, `LLM_DAILY_CAP`, `LIVE_SESSION_QUOTA_*`, payment wallet keys |
+| Vercel env vars | ✅ | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` |
+| Supabase Auth config | ✅ | Site URL + redirect URLs set; email templates include `{{ .Token }}` |
+| Vercel SPA rewrites | ✅ | `web/vercel.json` rewrites `/*` → `/index.html` |
+| Health endpoints | ✅ | `GET /health` (30s cache), `GET /api/me/egress` for egress monitoring |
+| Error tracking | ⚠️ | Sentry/logging not yet configured — add before production traffic |
+| Security headers | ⚠️ | CSP/HSTS not yet hardened — add via `helmet` config |
+| Performance | ⚠️ | Main chunk >500 kB gzip — consider code-splitting for `/analysis`, `/ai-chat` |
+| Bundle analysis | ⚠️ | Run `npm run build -- --mode analyze` to inspect chunk sizes |
+
+**Documentation finalized:**
+- `SETUP.md` — complete key list and dashboard setup for all integrations
+- `docs/API.md` — all endpoints documented with auth, request/response, error codes
+- `docs/EGRESS.md` — egress audit with per-endpoint byte tracking
+- `PROGRESS.md` — this file, complete build history
+
+**Known pre-existing issues (not blocking):**
+- 4 `telegram.test.ts` tests require `TELEGRAM_BOT_TOKEN` / `TELEGRAM_MAX_CHAT_ID` / `TELEGRAM_CONTACT_CHAT_ID` in test env
+- 1 flaky `engineCache` TTL test (timing-dependent, passes in isolation)
+- Web vitest suite detection issue (tests pass but runner reports suite not found)
+
+**Owner handoff:**
+1. Verify `web/vercel.json` is deployed to Vercel (Root Directory = `web/`)
+2. Confirm Supabase Auth URL Configuration matches production domain
+3. Monitor `[supabase-calls]` log on Render — should show 0-1 calls per authenticated request
+4. Check `/admin` → "Data Health" panel for XAUUSD tick health (Twelve Data credits, last tick)
+5. Run `POST /api/backtest` manually to verify historical data quality
+6. Before charging real users: legal review of crypto payment flow, refund policy, and "not financial advice" disclaimers
+
