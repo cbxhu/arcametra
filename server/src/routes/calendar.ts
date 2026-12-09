@@ -34,7 +34,19 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
 
     const snapshot = getCalendarSnapshot();
 
-    const filtered = snapshot.events.filter((ev: CalendarEvent) => {
+    // If the snapshot is empty or stale (>2h old or never fetched), trigger a
+    // refresh so the first request after a deploy returns events immediately.
+    if (snapshot.events.length === 0 || snapshot.stale || snapshot.cacheAgeMs === null) {
+      try {
+        await refreshCalendar();
+      } catch {
+        // Ignore refresh errors — serve whatever we have (may be empty/stale).
+      }
+    }
+
+    const fresh = getCalendarSnapshot();
+
+    const filtered = fresh.events.filter((ev: CalendarEvent) => {
       if (impact && ev.impact !== impact) return false;
       if (currency && ev.currency !== currency.toUpperCase()) return false;
       return true;
@@ -43,11 +55,11 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
     res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=60');
     res.json({
       events: filtered,
-      total: snapshot.count,
+      total: fresh.count,
       count: filtered.length,
-      cacheAgeMs: snapshot.cacheAgeMs,
-      lastRefreshedAt: snapshot.lastRefreshedAt,
-      stale: snapshot.stale,
+      cacheAgeMs: fresh.cacheAgeMs,
+      lastRefreshedAt: fresh.lastRefreshedAt,
+      stale: fresh.stale,
       source: 'ForexFactory (weekly feed) + FRED actuals (US only)',
       disclaimer: 'Data from third-party sources, may be delayed or wrong. Not financial advice.',
     });

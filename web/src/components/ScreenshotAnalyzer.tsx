@@ -377,7 +377,7 @@ export function ScreenshotMarkerOverlay({
       className="absolute inset-0 pointer-events-none overflow-hidden"
       style={{ width: '100%', height: '100%' }}
     >
-      {/* Zones: horizontal bars spanning top→bottom price */}
+      {/* Zones: box bars spanning top→bottom price */}
       {(engineOutput.zones ?? []).map((zone, i) => {
         if (!zone || zone.top == null || zone.bottom == null) return null;
         const yTop = priceToY(zone.top, { high, low });
@@ -391,18 +391,18 @@ export function ScreenshotMarkerOverlay({
             className="absolute left-0 right-0"
             style={{
               top: `${top}%`,
-              height: `${Math.max(height, 2)}%`,
-              background: `${color}40`,
+              height: `${Math.max(height, 3)}%`,
+              background: `${color}20`,
               border: `1px solid ${color}`,
-              borderRadius: '2px',
-              boxShadow: `0 0 8px ${color}40`,
+              borderRadius: '1px',
+              boxShadow: `0 0 6px ${color}30`,
             }}
             title={`${zone.type ?? 'zone'} ${zone.top.toFixed(2)}–${zone.bottom.toFixed(2)}`}
           />
         );
       })}
 
-      {/* Levels: thin horizontal lines */}
+      {/* Key levels: thin horizontal lines */}
       {(engineOutput.levels ?? []).map((level, i) => {
         if (!level || level.price == null) return null;
         const y = priceToY(level.price, { high, low });
@@ -415,118 +415,10 @@ export function ScreenshotMarkerOverlay({
               top: `${y}%`,
               height: '1px',
               background: color,
-              boxShadow: `0 0 4px ${color}80`,
+              boxShadow: `0 0 3px ${color}60`,
             }}
             title={`${level.type ?? 'level'} ${level.price.toFixed(2)}`}
           />
-        );
-      })}
-
-      {/* Liquidity pools: small dots */}
-      {(engineOutput.liquidity ?? []).map((liq, i) => {
-        if (!liq || liq.price == null) return null;
-        const y = priceToY(liq.price, { high, low });
-        const color = liq.swept ? '#94a3b8' : impactColor('high');
-        return (
-          <div
-            key={`liq-${i}`}
-            className="absolute left-[48%]"
-            style={{
-              top: `${y}%`,
-              transform: 'translateX(-50%)',
-              width: '8px',
-              height: '8px',
-              borderRadius: '50%',
-              background: color,
-              boxShadow: `0 0 6px ${color}80`,
-              border: '1px solid #ffffff',
-            }}
-            title={`liquidity ${liq.price.toFixed(2)}`}
-          />
-        );
-      })}
-
-      {/* Structure (BOS/CHoCH): small triangles */}
-      {(engineOutput.structure ?? []).map((s, i) => {
-        if (!s || s.price == null) return null;
-        const y = priceToY(s.price, { high, low });
-        const color = impactColor(s.type);
-        const isBullish = (s.type ?? '').toLowerCase().includes('bull');
-        return (
-          <div
-            key={`struct-${i}`}
-            className="absolute left-[48%]"
-            style={{
-              top: `${y}%`,
-              transform: 'translateX(-50%)',
-              width: '0',
-              height: '0',
-              borderLeft: '6px solid transparent',
-              borderRight: '6px solid transparent',
-              borderBottom: isBullish ? '6px solid transparent' : '10px solid ' + color,
-              borderTop: isBullish ? '10px solid ' + color : '6px solid transparent',
-            }}
-            title={`${s.type ?? 'structure'} ${s.price.toFixed(2)}`}
-          />
-        );
-      })}
-
-      {/* Setups: entry dot, stop line, target dots */}
-      {(engineOutput.setups ?? []).map((setup, i) => {
-        if (!setup || setup.entry == null) return null;
-        const isLong = setup.direction?.toLowerCase() === 'long';
-        const entryColor = isLong ? '#10b981' : '#ef4444';
-        const yEntry = priceToY(setup.entry, { high, low });
-
-        return (
-          <div key={`setup-${i}`} className="absolute left-[48%]" style={{ transform: 'translateX(-50%)' }}>
-            {/* Entry dot */}
-            <div
-              style={{
-                top: `${yEntry}%`,
-                width: '10px',
-                height: '10px',
-                borderRadius: '50%',
-                background: entryColor,
-                border: '2px solid #ffffff',
-                boxShadow: `0 0 8px ${entryColor}80`,
-                position: 'absolute',
-              }}
-              title={`Entry ${setup.entry.toFixed(2)}`}
-            />
-            {/* Stop line */}
-            {setup.stop != null && (
-              <div
-                style={{
-                  top: `${priceToY(setup.stop, { high, low })}%`,
-                  left: '-20px',
-                  right: '-20px',
-                  height: '1px',
-                  background: '#64748b',
-                  position: 'absolute',
-                  borderStyle: 'dashed',
-                }}
-                title={`SL ${setup.stop.toFixed(2)}`}
-              />
-            )}
-            {/* Target dots */}
-            {Array.isArray(setup.targets) && setup.targets.map((t, ti) => (
-              <div
-                key={`tp-${ti}`}
-                style={{
-                  top: `${priceToY(t, { high, low })}%`,
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '50%',
-                  background: entryColor,
-                  border: '1px solid #ffffff',
-                  position: 'absolute',
-                  left: 'calc(50% - 3px)',
-                }}
-                title={`TP${ti + 1} ${t.toFixed(2)}`}
-              />
-            ))}
-          </div>
         );
       })}
     </div>
