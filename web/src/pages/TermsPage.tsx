@@ -67,7 +67,7 @@ export function TermsPage() {
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
                 <li>Analysis is rule-based code applied to candlestick data — not a person forecasting markets.</li>
                 <li>Screenshot analysis is approximate: an image is read once and turned into levels; it can be wrong.</li>
-                <li>Data can be delayed, missing, or wrong. Gold (XAUUSD) updates on candle close, not continuously.</li>
+                <li>Data can be delayed, missing, or wrong. Crypto prices update on candle close, not continuously.</li>
                 <li>Free-tier hosting (Render, Vercel) may sleep or be briefly unavailable; market data providers may be rate-limited or unreachable.</li>
                 <li>We make no guarantees about accuracy, availability, or any trading outcome.</li>
               </ul>

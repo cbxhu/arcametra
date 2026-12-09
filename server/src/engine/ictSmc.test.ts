@@ -42,9 +42,9 @@ test('detects fractal swings with default N=3 and clustered resistance', () => {
   ];
 
   const candles = bars.map(([o, h, l, c], i) => candle(i, o, h, l, c));
-  const result = analyzeIctSmc('XAUUSD', '15m', candles); // default swingSize = 3
+  const result = analyzeIctSmc('BTCUSDT', '15m', candles); // default swingSize = 3
 
-  assert.equal(result.symbol, 'XAUUSD');
+  assert.equal(result.symbol, 'BTCUSDT');
   assert.ok(result.levels.some((l) => l.type === 'swing_high' && l.price === 110));
   assert.ok(result.levels.some((l) => l.type === 'swing_low' && l.price === 95));
   assert.ok(result.levels.some((l) => l.type === 'resistance' && l.price >= 110));
@@ -133,7 +133,7 @@ test('detects PDH/PDL, PWH/PWL, and liquidity sweeps (wick beyond, close inside)
     { ts: new Date(week2Tue), open: 110, high: 116.5, low: 109, close: 114, volume: 10 },
   ];
 
-  const res = analyzeIctSmc('XAUUSD', '1d', candles, 1);
+  const res = analyzeIctSmc('BTCUSDT', '1d', candles, 1);
   assert.ok(res.levels.some((l) => l.type === 'pdh' && l.price === 115));
   assert.ok(res.levels.some((l) => l.type === 'pdl' && l.price === 95));
   assert.ok(res.levels.some((l) => l.type === 'pwh' && l.price === 120));
@@ -241,7 +241,7 @@ test('generates qualified short setup and rejects setups with RR < 2', () => {
 });
 
 test('returns stable empty output for insufficient candles', () => {
-  const result = analyzeIctSmc('XAUUSD', '4h', [], 3);
+  const result = analyzeIctSmc('BTCUSDT', '4h', [], 3);
   assert.equal(result.trend, 'range');
   assert.deepEqual(result.setups, []);
   assert.deepEqual(result.structure, []);

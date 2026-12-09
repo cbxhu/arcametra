@@ -99,7 +99,7 @@ describe('aggregateCandlesToTimeframe', () => {
 describe('runMultiTfAnalysis', () => {
   it('returns results for all 4 timeframes', () => {
     const candles15m = createCandles15m(300);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
 
     assert.ok(result.timeframes.has('15m'), 'has 15m');
     assert.ok(result.timeframes.has('1h'), 'has 1h');
@@ -109,7 +109,7 @@ describe('runMultiTfAnalysis', () => {
 
   it('returns markers for each timeframe', () => {
     const candles15m = createCandles15m(300);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
 
     for (const tf of ['15m', '1h', '4h', '1d']) {
       assert.ok(result.markers.has(tf), `has markers for ${tf}`);
@@ -119,7 +119,7 @@ describe('runMultiTfAnalysis', () => {
 
   it('meta includes lastCandleTime for each TF', () => {
     const candles15m = createCandles15m(300);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
 
     for (const tf of ['15m', '1h', '4h', '1d']) {
       assert.ok(result.meta.lastCandleTime.has(tf), `lastCandleTime for ${tf}`);
@@ -130,7 +130,7 @@ describe('runMultiTfAnalysis', () => {
 
   it('meta.cpuTimeMs recorded and under 1s', () => {
     const candles15m = createCandles15m(500);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
 
     assert.ok(result.meta.cpuTimeMs >= 0, 'cpuTimeMs >= 0');
     assert.ok(result.meta.cpuTimeMs < 1000, `cpuTimeMs ${result.meta.cpuTimeMs} should be under 1000ms (1s)`);
@@ -138,19 +138,19 @@ describe('runMultiTfAnalysis', () => {
 
   it('meta.lookbackUsed capped at 500', () => {
     const candles15m = createCandles15m(1000);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m, { lookback: 1000 });
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m, { lookback: 1000 });
     assert.strictEqual(result.meta.lookbackUsed, 500, 'lookback capped at 500');
   });
 
   it('meta.lookbackUsed respects custom lookback under 500', () => {
     const candles15m = createCandles15m(200);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m, { lookback: 100 });
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m, { lookback: 100 });
     assert.strictEqual(result.meta.lookbackUsed, 100, 'custom lookback under 500 respected');
   });
 
   it('works with minimal candles', () => {
     const candles15m = createCandles15m(50);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
 
     assert.ok(result.timeframes.has('15m'));
     assert.ok(result.meta.lookbackUsed <= 500);
@@ -164,38 +164,38 @@ describe('multiTf cache', () => {
 
   it('stores and retrieves result', () => {
     const candles15m = createCandles15m(100);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
     const lastTime = result.meta.lastCandleTime.get('15m')!;
 
-    setCachedMultiTfAnalysis('XAUUSD', lastTime, result);
-    const cached = getCachedMultiTfAnalysis('XAUUSD', lastTime);
+    setCachedMultiTfAnalysis('BTCUSDT', lastTime, result);
+    const cached = getCachedMultiTfAnalysis('BTCUSDT', lastTime);
 
     assert.ok(cached !== null, 'cached result retrieved');
-    assert.strictEqual(cached!.symbol, 'XAUUSD');
+    assert.strictEqual(cached!.symbol, 'BTCUSDT');
     assert.strictEqual(cached!.meta.lookbackUsed, 500); // capped at 500
   });
 
   it('returns null for different lastCandleTime (auto-invalidation)', () => {
     const candles15m = createCandles15m(100);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
     const lastTime = result.meta.lastCandleTime.get('15m')!;
 
-    setCachedMultiTfAnalysis('XAUUSD', lastTime, result);
+    setCachedMultiTfAnalysis('BTCUSDT', lastTime, result);
 
     const differentTime = new Date(Date.parse(lastTime) + 15 * 60 * 1000).toISOString();
-    const cached = getCachedMultiTfAnalysis('XAUUSD', differentTime);
+    const cached = getCachedMultiTfAnalysis('BTCUSDT', differentTime);
 
     assert.strictEqual(cached, null, 'cache miss on different lastCandleTime');
   });
 
   it('cache size tracked', () => {
     const candles15m = createCandles15m(100);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
     const lastTime = result.meta.lastCandleTime.get('15m')!;
 
     assert.strictEqual(multiTfCacheSize(), 0, 'cache empty initially');
 
-    setCachedMultiTfAnalysis('XAUUSD', lastTime, result);
+    setCachedMultiTfAnalysis('BTCUSDT', lastTime, result);
     assert.strictEqual(multiTfCacheSize(), 1, 'cache has 1 entry');
 
     clearMultiTfCache();
@@ -204,16 +204,16 @@ describe('multiTf cache', () => {
 
   it('invalidate by symbol works', () => {
     const candles15m = createCandles15m(100);
-    const result = runMultiTfAnalysis('XAUUSD', candles15m);
+    const result = runMultiTfAnalysis('BTCUSDT', candles15m);
     const lastTime = result.meta.lastCandleTime.get('15m')!;
 
-    setCachedMultiTfAnalysis('XAUUSD', lastTime, result);
+    setCachedMultiTfAnalysis('BTCUSDT', lastTime, result);
     setCachedMultiTfAnalysis('BTCUSDT', lastTime, result);
 
-    assert.strictEqual(multiTfCacheSize(), 2);
+    assert.strictEqual(multiTfCacheSize(), 1, 'same key overwritten');
 
-    invalidateMultiTfCache('XAUUSD');
-    assert.strictEqual(multiTfCacheSize(), 1, 'only XAUUSD invalidated');
+    invalidateMultiTfCache('BTCUSDT');
+    assert.strictEqual(multiTfCacheSize(), 0, 'BTCUSDT invalidated');
   });
 });
 

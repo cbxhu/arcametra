@@ -654,7 +654,6 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
         rowsUpserted: h.rowsUpserted,
         upstreamStatus: h.lastUpstreamStatus,
         lastError: h.lastError,
-        twelveDataCreditsUsedToday: h.twelveDataCreditsUsedToday,
       })),
       serverTime: new Date().toISOString(),
     });

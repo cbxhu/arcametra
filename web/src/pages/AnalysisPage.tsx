@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from '../components/ui';
 
-const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
+const SYMBOLS = ['BTCUSDT', 'ETHUSDT', 'BNBUSDT', 'XRPUSDT', 'SOLUSDT', 'DOGEUSDT', 'ADAUSDT', 'TRXUSDT', 'AVAXUSDT', 'LINKUSDT', 'TONUSDT', 'SHIBUSDT', 'DOTUSDT', 'LTCUSDT', 'BCHUSDT', 'NEARUSDT', 'UNIUSDT', 'ATOMUSDT', 'APTUSDT', 'ARBUSDT'] as const;
 
 function formatPlanLabel(plan: { effective: 'free' | 'pro' | 'max'; isSuperAdmin: boolean }): string {
   if (plan.effective === 'max') return 'Max ($50/mo)';
@@ -43,30 +43,12 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
 }
 
-/**
- * Gold (XAU/USD) market hours: open Sunday 22:00 UTC → closed Friday 22:00 UTC.
- * Crypto is always open.
- */
-function isGoldMarketOpenNow(now: Date = new Date()): boolean {
-  const day = now.getUTCDay(); // 0=Sun … 6=Sat
-  const hour = now.getUTCHours();
-  const mins = now.getUTCMinutes();
-  const t = hour * 60 + mins;
-  // Friday after 22:00 UTC → closed
-  if (day === 5 && t >= 22 * 60) return false;
-  // Saturday → closed
-  if (day === 6) return false;
-  // Sunday before 22:00 UTC → closed
-  if (day === 0 && t < 22 * 60) return false;
-  return true;
-}
-
 export function AnalysisPage() {
   const { session, me, handleSignOut } = useAuthContext();
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('AnalysisPage requires authenticated user');
 
-  const [symbol, setSymbol] = useState<string>('XAUUSD');
+  const [symbol, setSymbol] = useState<string>('BTCUSDT');
   const [timeframe, setTimeframe] = useState<string>('15m');
 
   const [candles, setCandles] = useState<CandleItem[]>([]);
@@ -121,47 +103,31 @@ export function AnalysisPage() {
       setAnalysisReady(false);
       setViewResetKey((k) => k + 1); // tell the chart to reset autoscale + range
       try {
-        const isCrypto = targetSymbol === 'BTCUSDT' || targetSymbol === 'ETHUSDT';
-
-        if (isCrypto) {
-          // Crypto: fetch directly from the exchange (zero Render/Supabase load).
-          const { candles } = await getCandles(
-            targetSymbol,
-            targetTimeframe,
-            options?.forceFresh ? 500 : 300,
-          );
-          if (ctrl.signal.aborted) return;
-          const valid = candles.filter(isValidCandle);
-          const mapped: CandleItem[] = valid.map((c) => ({
-            symbol: targetSymbol,
-            timeframe: targetTimeframe,
-            ts: new Date(c.ts).toISOString(),
-            open: c.open,
-            high: c.high,
-            low: c.low,
-            close: c.close,
-            volume: c.volume,
-          }));
-          setCandles(mapped);
-          setChartCached(false);
-          setChartDelayed(false);
-          setChartSource('exchange');
-          // Crypto: last candle time from the newest valid candle
-          const lastC = mapped.length > 0 ? mapped[mapped.length - 1] : null;
-          setLastCandleTime(lastC ? lastC.ts : null);
-          setFetchedAt(new Date().toISOString());
-        } else {
-          // Gold: server-backed /api/candles (Twelve Data, stored in Supabase).
-          const data = await fetchCandles(accessToken, targetSymbol, targetTimeframe, options);
-          if (ctrl.signal.aborted) return;
-          const valid = data.candles.filter(isValidCandle);
-          setCandles(valid);
-          setChartCached(data.cached);
-          setChartDelayed(Boolean(data.delayed));
-          setChartSource(data.cached ? 'server-cache' : 'twelve-data');
-          setLastCandleTime(data.lastCandleTime ?? (valid.length > 0 ? valid[valid.length - 1].ts : null));
-          setFetchedAt(data.fetchedAt ?? new Date().toISOString());
-        }
+        // All symbols are crypto — fetch directly from the exchange (zero Render/Supabase load).
+        const { candles } = await getCandles(
+          targetSymbol,
+          targetTimeframe,
+          options?.forceFresh ? 500 : 300,
+        );
+        if (ctrl.signal.aborted) return;
+        const valid = candles.filter(isValidCandle);
+        const mapped: CandleItem[] = valid.map((c) => ({
+          symbol: targetSymbol,
+          timeframe: targetTimeframe,
+          ts: new Date(c.ts).toISOString(),
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+        }));
+        setCandles(mapped);
+        setChartCached(false);
+        setChartDelayed(false);
+        setChartSource('exchange');
+        const lastC = mapped.length > 0 ? mapped[mapped.length - 1] : null;
+        setLastCandleTime(lastC ? lastC.ts : null);
+        setFetchedAt(new Date().toISOString());
       } catch (err) {
         if (ctrl.signal.aborted) return;
         if (err instanceof ApiError) {
@@ -185,13 +151,6 @@ export function AnalysisPage() {
 
   // ---- Live crypto feed (zero server/Supabase load) ----
   useEffect(() => {
-    const isCrypto = symbol === 'BTCUSDT' || symbol === 'ETHUSDT';
-    if (!isCrypto) {
-      liveFeed.unsubscribe();
-      setFeedStatus('connecting');
-      return;
-    }
-
     liveFeed.subscribe(symbol, timeframe, (candle, status) => {
       setFeedStatus(status);
       // Ignore status-only notifications (empty candle) and invalid candles.
@@ -234,11 +193,10 @@ export function AnalysisPage() {
     };
   }, [symbol, timeframe, liveFeed]);
 
-  // ---- Gold live price polling (~30s, zero extra server load due to client cache) ----
+  // ---- Live price polling (~30s, zero extra server load due to client cache) ----
   const LIVE_POLL_MS = 30 * 1000;
   useEffect(() => {
-    const isGold = symbol === 'XAUUSD';
-    if (!isGold || !accessToken) return;
+    if (!accessToken) return;
 
     let timer: ReturnType<typeof setTimeout>;
     let mounted = true;
@@ -417,7 +375,7 @@ export function AnalysisPage() {
               forceResetView={viewResetKey}
               lastCandleTime={lastCandleTime}
               fetchedAt={fetchedAt}
-              marketOpen={symbol === 'XAUUSD' ? isGoldMarketOpenNow() : true}
+              marketOpen={true}
               onRefresh={() => {
                 clearClientCandlesCache();
                 void loadCandles(symbol, timeframe, { forceFresh: true });

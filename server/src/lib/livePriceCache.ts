@@ -16,7 +16,7 @@ export interface LivePriceEntry {
   price: number;      // latest close
   ts: string;         // ISO timestamp of the candle
   timeframe: string;  // timeframe the price came from
-  source: 'binance' | 'coinbase' | 'twelve-data' | 'supabase' | 'stale';
+  source: 'binance' | 'coinbase' | 'supabase' | 'stale';
 }
 
 export class LivePriceCache {

@@ -738,7 +738,7 @@ const AGGTRADE_WS_HOSTS = [
 /**
  * Order Flow Feed — connects to Binance aggTrade stream for per-trade delta/CVD.
  * Aggregates trades into per-candle delta and CVD, throttled to max 2 UI updates/sec.
- * Only for crypto (BTCUSDT, ETHUSDT). Hidden for gold and if stream unavailable.
+ * Only for crypto (BTCUSDT, ETHUSDT). Hidden if stream unavailable.
  */
 export class OrderFlowFeed {
   private ws: WebSocket | null = null;

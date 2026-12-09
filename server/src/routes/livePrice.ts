@@ -1,9 +1,8 @@
 import { Router, type Response } from 'express';
-import { getSupabaseAdmin } from '../lib/supabase.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import type { SupportedSymbol } from '../config/markets.js';
+import { SUPPORTED_SYMBOLS } from '../config/markets.js';
 import { isSupportedSymbol } from '../config/markets.js';
-import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
 import {
   fetch15mCandles,
   type RawCandle,
@@ -35,7 +34,7 @@ function toLivePriceEntry(
 /**
  * Builds a live price entry from a supported symbol.
  * Tries the in-memory cache first (zero Supabase calls on hit).
- * On miss, fetches from the provider (crypto) or Supabase (gold).
+ * On miss, fetches from the exchange provider (Binance/Coinbase).
  */
 async function getLivePrice(
   symbol: SupportedSymbol,
@@ -47,36 +46,7 @@ async function getLivePrice(
     return { ...cached, source: 'stale' }; // mark as potentially stale
   }
 
-  // 2. Cache miss — fetch from provider.
-  if (symbol === 'XAUUSD') {
-    // Gold: read from Supabase (15m stored candles).
-    const supabase = getSupabaseAdmin();
-    if (!supabase) return null;
-
-    incrementSupabaseCalls('candles');
-    const { data, error } = await supabase
-      .from('candles')
-      .select('ts, close')
-      .eq('symbol', symbol)
-      .eq('timeframe', '15m')
-      .order('ts', { ascending: false })
-      .limit(1);
-
-    if (error) return null;
-    if (!data || data.length === 0) return null;
-
-    const entry: LivePriceEntry = {
-      symbol,
-      price: Number(data[0].close),
-      ts: data[0].ts,
-      timeframe: DEFAULT_TIMEFRAME,
-      source: 'supabase',
-    };
-    livePriceCache.set(symbol, entry);
-    return entry;
-  }
-
-  // Crypto: fetch from exchange provider directly.
+  // 2. Cache miss — fetch from exchange provider directly.
   const result = await fetch15mCandles(symbol, 2);
   if (result.candles.length === 0) return null;
 
@@ -103,7 +73,7 @@ export function createLivePriceRouter(deps: LivePriceRouteDeps = {}) {
     if (!isSupportedSymbol(rawSymbol)) {
       res.status(400).json({
         error: 'invalid_symbol',
-        message: `Symbol must be one of: ${['XAUUSD', 'BTCUSDT', 'ETHUSDT'].join(', ')}`,
+        message: `Symbol must be one of: ${SUPPORTED_SYMBOLS.join(', ')}`,
       });
       return;
     }

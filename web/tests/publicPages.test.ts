@@ -15,7 +15,6 @@ describe('public pages exist, route correctly, and make no network calls', () =>
     assert.ok(src.includes('Rule-based ICT/SMC chart analysis'), 'hero line present');
     assert.ok(src.includes('Get started'), 'get-started CTA present');
     assert.ok(src.includes('Sign in'), 'sign-in CTA present');
-    assert.ok(src.includes('XAUUSD'), 'markets mentioned');
     assert.ok(src.includes('BTCUSDT'), 'markets mentioned');
     assert.ok(src.includes('ETHUSDT'), 'markets mentioned');
     assert.ok(src.includes('5 analyses'), 'free quota mentioned');
@@ -27,7 +26,6 @@ describe('public pages exist, route correctly, and make no network calls', () =>
     assert.ok(src.includes('Not financial advice'), 'disclaimer present');
     assert.ok(src.includes('Privacy Policy'), 'privacy link present');
     assert.ok(src.includes('Terms of Service'), 'terms link present');
-    assert.ok(src.includes('candle close'), 'gold limit noted');
   });
 
   test('PrivacyPage exists with accurate sections', () => {

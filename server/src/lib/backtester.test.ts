@@ -48,13 +48,13 @@ function makeTrendingCandles(
 test('runBacktest returns valid metrics structure with no setups', () => {
   // A flat/ranging market should produce no setups (engine requires trend ≠ range).
   const candles = makeTrendingCandles(200, 100, 0);
-  const metrics = runBacktest(candles, 'XAUUSD', '15m', {
+  const metrics = runBacktest(candles, 'BTCUSDT', '15m', {
     minLookback: 50,
     initialCapital: 10_000,
     riskPerTradePct: 0.01,
   });
 
-  assert.equal(metrics.symbol, 'XAUUSD');
+  assert.equal(metrics.symbol, 'BTCUSDT');
   assert.equal(metrics.timeframe, '15m');
   assert.equal(metrics.totalCandles, 200);
   assert.equal(metrics.totalTrades, 0);
@@ -105,7 +105,7 @@ test('runBacktest preserves trade fields for open trades at end of data', () => 
 
 test('runBacktest default options work', () => {
   const candles = makeTrendingCandles(200, 100, 0);
-  const metrics = runBacktest(candles, 'XAUUSD', '15m');
+  const metrics = runBacktest(candles, 'BTCUSDT', '15m');
 
   assert.equal(metrics.initialCapital, 10_000);
   assert.equal(metrics.totalCandles, 200);

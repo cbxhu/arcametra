@@ -26,7 +26,7 @@ const RECURRING_EVENTS: Array<{
   {
     title: 'Non-Farm Payrolls (NFP)',
     source: 'US Bureau of Labor Statistics',
-    markets: ['gold', 'crypto', 'crude'],
+    markets: ['crypto', 'crude'],
     importance: 3,
     nextOccurrence: (now: Date) => {
       // NFP: first Friday of each month
@@ -50,7 +50,7 @@ const RECURRING_EVENTS: Array<{
   {
     title: 'Consumer Price Index (CPI)',
     source: 'US Bureau of Labor Statistics',
-    markets: ['gold', 'crude', 'crypto'],
+    markets: ['crude', 'crypto'],
     importance: 3,
     nextOccurrence: (now: Date) => {
       // CPI: typically mid-month (around 10th-15th)
@@ -65,7 +65,7 @@ const RECURRING_EVENTS: Array<{
   {
     title: 'FOMC Meeting',
     source: 'Federal Reserve',
-    markets: ['gold', 'crypto', 'crude'],
+    markets: ['crypto', 'crude'],
     importance: 3,
     nextOccurrence: (now: Date) => {
       // FOMC: 8 scheduled meetings per year, roughly every 6 weeks
@@ -87,7 +87,7 @@ const RECURRING_EVENTS: Array<{
   {
     title: 'Fed Chair Speech',
     source: 'Federal Reserve',
-    markets: ['gold', 'crypto'],
+    markets: ['crypto'],
     importance: 2,
     nextOccurrence: (now: Date) => {
       // Generic: next Thursday at 13:30 UTC (common Fed speaker time)
@@ -263,10 +263,10 @@ export async function tagNewsBatch(
         parts: [{
           text: [
             'Tag each financial news item for a trading dashboard. Respond ONLY with JSON:',
-            `{ "tags": [ { "markets": ["gold"|"crude"|"crypto"], "lean": "bullish"|"bearish"|"neutral", "importance": 1|2|3 }, ... ] }`,
+            `{ "tags": [ { "markets": ["crypto"|"crude"], "lean": "bullish"|"bearish"|"neutral", "importance": 1|2|3 }, ... ] }`,
             '',
             'Rules:',
-            '- markets: which assets are affected (gold = XAUUSD, crude = oil, crypto = BTC/ETH)',
+            '- markets: which assets are affected (crypto = BTC/ETH/SOL, crude = oil)',
             '- lean: expected directional bias (bullish/bearish/neutral)',
             '- importance: 1=low, 2=medium, 3=high (market-moving)',
             '- Be conservative: if unsure, use ["neutral"] and importance 1',

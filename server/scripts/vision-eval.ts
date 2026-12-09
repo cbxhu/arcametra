@@ -36,7 +36,7 @@ async function analyzeImage(filePath: string): Promise<void> {
       parts: [
         {
           text: `Analyze this financial chart screenshot. Extract:
-1. The symbol/market (XAUUSD, BTCUSDT, ETHUSDT, or unknown)
+1. The symbol/market (BTCUSDT, ETHUSDT, or unknown)
 2. The approximate timeframe (15m, 1h, 4h, 1d, or unknown)
 3. The highest price visible (recentHigh, number or null)
 4. The lowest price visible (recentLow, number or null)
@@ -44,7 +44,7 @@ async function analyzeImage(filePath: string): Promise<void> {
 6. The overall trend (bullish, bearish, or range)
 
 Respond with ONLY a raw JSON object:
-{"symbol":"XAUUSD","timeframe":"15m","recentHigh":2650.50,"recentLow":2600.25,"currentPrice":2640.00,"trend":"bullish"}
+{"symbol":"BTCUSDT","timeframe":"15m","recentHigh":110000.50,"recentLow":108000.25,"currentPrice":109000.00,"trend":"bullish"}
 
 If a value cannot be determined, use null.`,
         },

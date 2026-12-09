@@ -57,79 +57,79 @@ function mockSupabase(signals: any[]) {
 function makeSignal(overrides: Partial<any> = {}): any {
   return {
     id: 'sig-' + Math.random().toString(36).slice(2, 8),
-    symbol: 'XAUUSD',
+    symbol: 'BTCUSDT',
     timeframe: '15m',
     direction: 'long',
-    entry: 2650,
-    stop_loss: 2640,
-    take_profit: 2670,
+    entry: 105000,
+    stop_loss: 104000,
+    take_profit: 107000,
     rr: 2,
     status: 'active',
     created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(), // 1 hour ago
     resolved_at: null,
     resolved_price: null,
-    targets: [2670],
+    targets: [107000],
     explanation: 'Test signal',
     ...overrides,
   };
 }
 
 test('checkOpenSignals marks long as hit_tp when price >= take_profit', async () => {
-  const sig = makeSignal({ direction: 'long', entry: 2650, stop_loss: 2640, take_profit: 2670 });
+  const sig = makeSignal({ direction: 'long', entry: 105000, stop_loss: 104000, take_profit: 107000 });
   const db = mockSupabase([sig]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2675]]);
+  const prices = new Map<string, number>([['BTCUSDT:15m', 107500]]);
   const results = await checkOpenSignals(db as any, prices);
 
   assert.equal(results.length, 1);
   assert.equal(results[0].newStatus, 'hit_tp');
-  assert.equal(results[0].resolvedPrice, 2670);
+  assert.equal(results[0].resolvedPrice, 107000);
   assert.equal(sig.status, 'hit_tp');
-  assert.equal(sig.resolved_price, 2670);
+  assert.equal(sig.resolved_price, 107000);
   assert.equal(db.updateCalls.length, 1);
 });
 
 test('checkOpenSignals marks long as hit_sl when price <= stop_loss', async () => {
-  const sig = makeSignal({ direction: 'long', entry: 2650, stop_loss: 2640, take_profit: 2670 });
+  const sig = makeSignal({ direction: 'long', entry: 105000, stop_loss: 104000, take_profit: 107000 });
   const db = mockSupabase([sig]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2635]]);
+  const prices = new Map<string, number>([['BTCUSDT:15m', 103500]]);
   const results = await checkOpenSignals(db as any, prices);
 
   assert.equal(results[0].newStatus, 'hit_sl');
-  assert.equal(results[0].resolvedPrice, 2640);
+  assert.equal(results[0].resolvedPrice, 104000);
   assert.equal(sig.status, 'hit_sl');
 });
 
 test('checkOpenSignals marks short as hit_tp when price <= take_profit', async () => {
-  const sig = makeSignal({ direction: 'short', entry: 2650, stop_loss: 2660, take_profit: 2630 });
+  const sig = makeSignal({ direction: 'short', entry: 105000, stop_loss: 106000, take_profit: 103000 });
   const db = mockSupabase([sig]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2625]]);
+  const prices = new Map<string, number>([['BTCUSDT:15m', 102500]]);
   const results = await checkOpenSignals(db as any, prices);
 
   assert.equal(results[0].newStatus, 'hit_tp');
-  assert.equal(results[0].resolvedPrice, 2630);
+  assert.equal(results[0].resolvedPrice, 103000);
   assert.equal(sig.status, 'hit_tp');
 });
 
 test('checkOpenSignals marks short as hit_sl when price >= stop_loss', async () => {
-  const sig = makeSignal({ direction: 'short', entry: 2650, stop_loss: 2660, take_profit: 2630 });
+  const sig = makeSignal({ direction: 'short', entry: 105000, stop_loss: 106000, take_profit: 103000 });
   const db = mockSupabase([sig]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2665]]);
+  const prices = new Map<string, number>([['BTCUSDT:15m', 106500]]);
   const results = await checkOpenSignals(db as any, prices);
 
   assert.equal(results[0].newStatus, 'hit_sl');
-  assert.equal(results[0].resolvedPrice, 2660);
+  assert.equal(results[0].resolvedPrice, 106000);
   assert.equal(sig.status, 'hit_sl');
 });
 
 test('checkOpenSignals leaves signal unchanged when price is between SL and TP', async () => {
-  const sig = makeSignal({ direction: 'long', entry: 2650, stop_loss: 2640, take_profit: 2670 });
+  const sig = makeSignal({ direction: 'long', entry: 105000, stop_loss: 104000, take_profit: 107000 });
   const db = mockSupabase([sig]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2655]]);
+  const prices = new Map<string, number>([['BTCUSDT:15m', 105500]]);
   const results = await checkOpenSignals(db as any, prices);
 
   assert.equal(results[0].newStatus, 'unchanged');
@@ -141,7 +141,7 @@ test('checkOpenSignals skips signals with no price data', async () => {
   const sig = makeSignal({ symbol: 'BTCUSDT', timeframe: '1h' });
   const db = mockSupabase([sig]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2655]]); // wrong symbol
+  const prices = new Map<string, number>([['ETHUSDT:1h', 105500]]); // wrong symbol
   const results = await checkOpenSignals(db as any, prices);
 
   assert.equal(results.length, 0);
@@ -155,7 +155,7 @@ test('checkOpenSignals expires old active signals', async () => {
   });
   const db = mockSupabase([oldSignal]);
 
-  const prices = new Map<string, number>([['XAUUSD:15m', 2655]]); // between SL and TP
+  const prices = new Map<string, number>([['BTCUSDT:15m', 105500]]); // between SL and TP
   const results = await checkOpenSignals(db as any, prices, 168); // 7 days max age
 
   assert.equal(results[0].newStatus, 'expired');
@@ -164,23 +164,23 @@ test('checkOpenSignals expires old active signals', async () => {
 
 test('checkOpenSignals returns empty array when no open signals', async () => {
   const db = mockSupabase([]);
-  const prices = new Map<string, number>([['XAUUSD:15m', 2655]]);
+  const prices = new Map<string, number>([['BTCUSDT:15m', 105500]]);
   const results = await checkOpenSignals(db as any, prices);
   assert.equal(results.length, 0);
 });
 
 test('getSignalOutcomes maps status to outcome labels', () => {
   const winRow = {
-    id: '1', symbol: 'XAUUSD', timeframe: '15m', direction: 'long',
-    entry: 2650, stop_loss: 2640, take_profit: 2670, rr: 2,
+    id: '1', symbol: 'BTCUSDT', timeframe: '15m', direction: 'long',
+    entry: 105000, stop_loss: 104000, take_profit: 107000, rr: 2,
     status: 'hit_tp', created_at: new Date().toISOString(),
-    resolved_at: new Date().toISOString(), resolved_price: 2670,
-    targets: [2670], explanation: null,
+    resolved_at: new Date().toISOString(), resolved_price: 107000,
+    targets: [107000], explanation: null,
   } as any;
 
-  const lossRow = { ...winRow, id: '2', status: 'hit_sl', resolved_price: 2640 };
+  const lossRow = { ...winRow, id: '2', status: 'hit_sl', resolved_price: 104000 };
   const openRow = { ...winRow, id: '3', status: 'active', resolved_at: null, resolved_price: null };
-  const expiredRow = { ...winRow, id: '4', status: 'expired', resolved_at: new Date().toISOString(), resolved_price: 2655 };
+  const expiredRow = { ...winRow, id: '4', status: 'expired', resolved_at: new Date().toISOString(), resolved_price: 105500 };
 
   const rows = [winRow, lossRow, openRow, expiredRow];
 
@@ -210,9 +210,9 @@ test('getSignalOutcomes maps status to outcome labels', () => {
 
 test('getSignalOutcomeStats computes correct win rate and profit factor', () => {
   const outcomes: SignalOutcomeRow[] = [
-    { id: '1', symbol: 'XAUUSD', timeframe: '15m', direction: 'long', entry: 100, stop_loss: 99, take_profit: 102, rr: 2, status: 'hit_tp', created_at: new Date().toISOString(), resolved_at: new Date().toISOString(), resolved_price: 102, targets: [102], explanation: null, outcome: 'win', r_multiple: 2 },
-    { id: '2', symbol: 'XAUUSD', timeframe: '15m', direction: 'long', entry: 100, stop_loss: 99, take_profit: 102, rr: 2, status: 'hit_sl', created_at: new Date().toISOString(), resolved_at: new Date().toISOString(), resolved_price: 99, targets: [102], explanation: null, outcome: 'loss', r_multiple: 2 },
-    { id: '3', symbol: 'XAUUSD', timeframe: '15m', direction: 'long', entry: 100, stop_loss: 99, take_profit: 102, rr: 2, status: 'active', created_at: new Date().toISOString(), resolved_at: null, resolved_price: null, targets: [102], explanation: null, outcome: 'open', r_multiple: 2 },
+    { id: '1', symbol: 'BTCUSDT', timeframe: '15m', direction: 'long', entry: 105000, stop_loss: 104000, take_profit: 107000, rr: 2, status: 'hit_tp', created_at: new Date().toISOString(), resolved_at: new Date().toISOString(), resolved_price: 107000, targets: [107000], explanation: null, outcome: 'win', r_multiple: 2 },
+    { id: '2', symbol: 'BTCUSDT', timeframe: '15m', direction: 'long', entry: 105000, stop_loss: 104000, take_profit: 107000, rr: 2, status: 'hit_sl', created_at: new Date().toISOString(), resolved_at: new Date().toISOString(), resolved_price: 104000, targets: [107000], explanation: null, outcome: 'loss', r_multiple: 2 },
+    { id: '3', symbol: 'BTCUSDT', timeframe: '15m', direction: 'long', entry: 105000, stop_loss: 104000, take_profit: 107000, rr: 2, status: 'active', created_at: new Date().toISOString(), resolved_at: null, resolved_price: null, targets: [107000], explanation: null, outcome: 'open', r_multiple: 2 },
   ];
 
   const total = outcomes.length;

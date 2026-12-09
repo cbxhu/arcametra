@@ -15,7 +15,7 @@ function makeCandles(count = 5, baseClose = 100) {
   }));
 }
 
-function makeOutput(symbol = 'XAUUSD', timeframe = '15m'): EngineOutput {
+function makeOutput(symbol = 'BTCUSDT', timeframe = '15m'): EngineOutput {
   return {
     symbol,
     timeframe,
