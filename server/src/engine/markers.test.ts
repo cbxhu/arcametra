@@ -65,10 +65,10 @@ function createMockCandles(count: number, basePrice = 1990): EngineCandle[] {
 }
 
 describe('extractMarkers', () => {
-  it('returns markers for all major kinds', () => {
+  it('returns markers for all major kinds on 1h (structure markers preserved)', () => {
     const output = createMockOutput();
     const candles = createMockCandles(50);
-    const markers = extractMarkers('XAUUSD', '15m', output, candles, 20);
+    const markers = extractMarkers('XAUUSD', '1h', output, candles, 20);
 
     const kinds = markers.map((m) => m.kind).sort();
     assert.ok(kinds.includes('swing_high'), 'has swing_high');
@@ -83,6 +83,28 @@ describe('extractMarkers', () => {
     assert.ok(kinds.includes('discount'), 'has discount');
     assert.ok(kinds.includes('equilibrium'), 'has equilibrium');
     assert.ok(kinds.some((k) => k === 'session_level' || k === 'pd_array'), 'has session_level/pd_array');
+  });
+
+  it('returns internal triggers instead of CHoCH/BOS on 15m', () => {
+    const output = createMockOutput();
+    const candles = createMockCandles(50);
+    const markers = extractMarkers('XAUUSD', '15m', output, candles, 20);
+
+    const kinds = markers.map((m) => m.kind);
+    // 15m should have internal_trigger instead of bos/choch
+    assert.ok(kinds.includes('internal_trigger'), 'has internal_trigger');
+    assert.ok(!kinds.includes('bos'), 'no bos on 15m');
+    assert.ok(!kinds.includes('choch'), 'no choch on 15m');
+    // Other markers should still be present
+    assert.ok(kinds.includes('swing_high'), 'has swing_high');
+    assert.ok(kinds.includes('swing_low'), 'has swing_low');
+    assert.ok(kinds.includes('fvg'), 'has fvg');
+    assert.ok(kinds.includes('ob'), 'has ob');
+    assert.ok(kinds.includes('sweep'), 'has sweep');
+    assert.ok(kinds.includes('liquidity_pool'), 'has liquidity_pool');
+    assert.ok(kinds.includes('premium'), 'has premium');
+    assert.ok(kinds.includes('discount'), 'has discount');
+    assert.ok(kinds.includes('equilibrium'), 'has equilibrium');
   });
 
   it('limits to maxMarkers (default 8)', () => {

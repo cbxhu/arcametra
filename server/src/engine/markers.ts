@@ -20,6 +20,7 @@ import type {
   EngineLiquidity,
   EngineStructure,
 } from './ictSmc.js';
+import type { LiquidityPool } from './liquidity.js';
 
 export type MarkerKind =
   | 'swing_high'
@@ -37,7 +38,11 @@ export type MarkerKind =
   | 'pd_array'
   | 'premium'
   | 'discount'
-  | 'equilibrium';
+  | 'equilibrium'
+  | 'liquidity_pool_1d'
+  | 'liquidity_pool_4h'
+  | 'liquidity_pool_1h'
+  | 'internal_trigger';
 
 export type MarkerStatus = 'fresh' | 'tested' | 'mitigated' | 'invalidated';
 
@@ -66,6 +71,11 @@ export interface EngineMarker {
   reason: string; // human-readable, short
   htfAligned?: boolean; // for LTF setups: does it align with HTF bias?
   htfTrend?: 'bullish' | 'bearish' | 'range'; // HTF trend at confirmation
+  // Liquidity pool fields (for pool markers)
+  poolWeight?: number; // liquidity weight (1D=4, 4H=3, 1H=2, internal=0.5)
+  poolStatus?: 'untouched' | 'swept' | 'taken'; // pool status
+  poolTouches?: number; // number of touches for equal highs/lows
+  poolSource?: string; // source: swing_high, equal_highs, pdh, session_high, etc.
 }
 
 /**
@@ -309,6 +319,107 @@ function extractLiquidityMarkers(
 }
 
 /**
+ * Extract liquidity pool markers from top-down analysis pools.
+ * These are the high-weight pools from 1D, 4H, 1H timeframes.
+ * 15m pools are NOT created here (they're internal triggers only).
+ */
+export function extractLiquidityPoolMarkers(
+  symbol: string,
+  pools: LiquidityPool[],
+  currentPrice: number,
+): EngineMarker[] {
+  const markers: EngineMarker[] = [];
+
+  for (const pool of pools) {
+    // Skip 15m internal pools (weight = 0.5 or less)
+    if (pool.timeframe === '15m') continue;
+
+    // Map timeframe to marker kind
+    let kind: MarkerKind;
+    if (pool.timeframe === '1d') kind = 'liquidity_pool_1d';
+    else if (pool.timeframe === '4h') kind = 'liquidity_pool_4h';
+    else if (pool.timeframe === '1h') kind = 'liquidity_pool_1h';
+    else kind = 'liquidity_pool';
+
+    // Determine marker status from pool status
+    let status: MarkerStatus;
+    if (pool.status === 'untouched') status = 'fresh';
+    else if (pool.status === 'swept') status = 'tested';
+    else status = 'mitigated'; // taken = mitigated
+
+    // Direction: high = short (resistance), low = long (support)
+    const direction = pool.source.includes('high') ? 'short' : 'long';
+
+    // Reason string with weight and status
+    const reason = `${pool.timeframe} ${pool.source.replace('_', ' ')} pool (${pool.touches} touch${pool.touches > 1 ? 'es' : ''}), ${pool.status}, ${pool.price.toFixed(2)}`;
+
+    markers.push({
+      id: `pool_${symbol}_${pool.timeframe}_${pool.source}_${pool.price.toFixed(5)}`.replace('.', ''),
+      kind,
+      timeframe: pool.timeframe,
+      direction,
+      priceRange: { top: pool.price, bottom: pool.price, mid: pool.price },
+      timeRange: { start: pool.formedAt, end: pool.takenAt ?? pool.sweptAt ?? null },
+      status,
+      confirmedAt: pool.formedAt,
+      reason,
+      htfTrend: 'range', // will be overridden by caller
+      poolWeight: pool.weight,
+      poolStatus: pool.status,
+      poolTouches: pool.touches,
+      poolSource: pool.source,
+    });
+  }
+
+  return markers;
+}
+
+/**
+ * Extract 15m internal trigger markers (CHoCH/BOS confirmations).
+ * These are NOT liquidity pools — weight = 0.5, marked as internal.
+ */
+export function extractInternalTriggerMarkers(
+  symbol: string,
+  timeframe: string,
+  output: EngineOutput,
+  candles: EngineCandle[],
+  currentPrice: number,
+): EngineMarker[] {
+  if (timeframe !== '15m') return [];
+
+  const markers: EngineMarker[] = [];
+  const lastCandleTs = candles[candles.length - 1]?.ts.toISOString() ?? new Date().toISOString();
+
+  // CHoCH and BOS on 15m as internal triggers
+  for (const struct of output.structure) {
+    const isChoch = struct.type === 'CHoCH';
+    const kind: MarkerKind = isChoch ? 'choch' : 'bos';
+    const direction: MarkerDirection = isChoch ? 'long' : 'short';
+
+    markers.push({
+      id: generateMarkerId(symbol, timeframe, kind, struct.price, struct.ts),
+      kind: 'internal_trigger',
+      timeframe,
+      direction,
+      priceRange: { top: struct.price, bottom: struct.price, mid: struct.price },
+      timeRange: { start: struct.ts, end: null },
+      status: 'fresh',
+      confirmedAt: struct.ts,
+      reason: isChoch
+        ? `15m CHoCH at ${struct.price.toFixed(2)} — entry trigger`
+        : `15m BOS at ${struct.price.toFixed(2)} — continuation`,
+      htfTrend: output.htfTrend ?? 'range',
+      poolWeight: 0.5,
+      poolStatus: 'untouched',
+      poolTouches: 1,
+      poolSource: isChoch ? 'choch' : 'bos',
+    });
+  }
+
+  return markers;
+}
+
+/**
  * Extract dealing range markers (premium/discount/equilibrium).
  */
 function extractDealingRangeMarkers(
@@ -469,6 +580,7 @@ function rankMarkers(
 /**
  * Main entry: extract all markers from engine output for a symbol/timeframe.
  * Returns at most 8 markers per view, ranked by relevance.
+ * Optionally accepts top-down liquidity pools and HTF context for enhanced markers.
  */
 export function extractMarkers(
   symbol: string,
@@ -476,6 +588,10 @@ export function extractMarkers(
   output: EngineOutput,
   candles: EngineCandle[],
   maxMarkers = 8,
+  options?: {
+    liquidityPools?: LiquidityPool[];
+    htfContexts?: Map<string, { bias: string; dealingRange: { high: number; low: number; equilibrium: number } | null }>;
+  },
 ): EngineMarker[] {
   const currentPrice = candles[candles.length - 1]?.close ?? 0;
 
@@ -492,12 +608,23 @@ export function extractMarkers(
 
   const allMarkers: EngineMarker[] = [
     ...extractSwingMarkers(symbol, timeframe, output, candles, dealingRange, dr),
-    ...extractStructureMarkers(symbol, timeframe, output, candles),
+    // Skip structure markers (CHoCH/BOS) on 15m - they're extracted as internal triggers
+    ...(timeframe !== '15m' ? extractStructureMarkers(symbol, timeframe, output, candles) : []),
     ...extractZoneMarkers(symbol, timeframe, output, candles),
     ...extractLiquidityMarkers(symbol, timeframe, output, candles),
     ...extractDealingRangeMarkers(symbol, timeframe, output, candles),
     ...extractBreakerMarkers(symbol, timeframe, output, candles),
   ];
+
+  // Add liquidity pool markers from top-down analysis (if provided)
+  if (options?.liquidityPools && options.liquidityPools.length > 0) {
+    allMarkers.push(...extractLiquidityPoolMarkers(symbol, options.liquidityPools, currentPrice));
+  }
+
+  // Add 15m internal trigger markers (CHoCH/BOS as entry triggers)
+  if (timeframe === '15m') {
+    allMarkers.push(...extractInternalTriggerMarkers(symbol, timeframe, output, candles, currentPrice));
+  }
 
   // Rank and limit
   const ranked = rankMarkers(allMarkers, currentPrice, timeframePriority);
@@ -507,17 +634,22 @@ export function extractMarkers(
 /**
  * Extract markers for all timeframes from a multi-TF analysis.
  * Returns a map of timeframe -> markers.
+ * Enhanced version that accepts top-down liquidity result for pool markers.
  */
 export function extractAllMarkers(
   symbol: string,
   outputs: Map<string, EngineOutput>,
   candlesMap: Map<string, EngineCandle[]>,
+  topDownResult?: { liquidityPools: LiquidityPool[]; contexts: Map<string, any> },
 ): Map<string, EngineMarker[]> {
   const result = new Map<string, EngineMarker[]>();
   for (const [tf, output] of outputs) {
     const tfCandles = candlesMap.get(tf);
     if (tfCandles && tfCandles.length > 0) {
-      result.set(tf, extractMarkers(symbol, tf, output, tfCandles));
+      result.set(tf, extractMarkers(symbol, tf, output, tfCandles, 8, {
+        liquidityPools: topDownResult?.liquidityPools,
+        htfContexts: topDownResult?.contexts,
+      }));
     }
   }
   return result;

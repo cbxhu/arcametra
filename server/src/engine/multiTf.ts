@@ -17,8 +17,17 @@ import type { EngineCandle, EngineOutput } from './ictSmc.js';
 import { analyzeIctSmc } from './ictSmc.js';
 import { analyzeIctSmcWithHtfBias } from './ictSmcEnhancements.js';
 import { extractMarkers, extractAllMarkers, type EngineMarker } from './markers.js';
+import {
+  runTopDownAnalysis,
+  type TopDownResult,
+  type LiquidityPool,
+  type HTFContext,
+} from './liquidity.js';
 
 export type { EngineMarker };
+export type { TopDownResult, LiquidityPool, HTFContext } from './liquidity.js';
+export type { LiquidityConfig } from './liquidityConfig.js';
+export type { MarkerKind, MarkerStatus } from './markers.js';
 
 export type SupportedTimeframe = '15m' | '1h' | '4h' | '1d';
 
@@ -31,6 +40,8 @@ export interface MultiTfResult {
     cpuTimeMs: number;
     lookbackUsed: number;
   };
+  // Top-down liquidity model
+  liquidity: TopDownResult;
 }
 
 /**
@@ -150,8 +161,11 @@ export function runMultiTfAnalysis(
     ['1d', candles1d],
   ]);
 
-  // Extract markers for each timeframe
-  const markers = extractAllMarkers(symbol, outputs, candlesMap);
+  // Run top-down liquidity analysis (1D → 4H → 1H → 15m)
+  const liquidity = runTopDownAnalysis(symbol, recent15m, candles1h, candles4h, candles1d);
+
+  // Extract markers for each timeframe with top-down context
+  const markers = extractAllMarkers(symbol, outputs, candlesMap, liquidity);
 
   // Build meta
   const lastCandleTime = new Map<string, string>();
@@ -170,6 +184,7 @@ export function runMultiTfAnalysis(
       cpuTimeMs: Date.now() - startTime,
       lookbackUsed: cappedLookback,
     },
+    liquidity,
   };
 }
 
