@@ -686,6 +686,95 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
   });
 
   /**
+   * POST /api/admin/admins
+   * Add a new admin by email (looks up user_id, then upserts admin role).
+   * Body: { email: string, role: 'super_admin'|'admin', permissions: string[], reason: string }
+   * Requires: admins.manage, reason (min 5 chars)
+   */
+  router.post(
+    '/admins',
+    requireAdminsManage,
+    async (req: AdminPermissionRequest, res: Response) => {
+      try {
+        const callerId = req.admin!.id;
+        const { email, role, permissions, reason } = req.body as {
+          email?: string;
+          role?: 'super_admin' | 'admin';
+          permissions?: string[];
+          reason?: string;
+        };
+
+        const validation = validateReason(req, res);
+        if (!validation.valid) return;
+
+        const reasonStr = validation.reason;
+
+        if (!email || typeof email !== 'string') {
+          res.status(400).json({ error: 'invalid_email', message: 'Email is required' });
+          return;
+        }
+
+        if (!role || !['super_admin', 'admin'].includes(role)) {
+          res.status(400).json({ error: 'invalid_role', message: "Role must be 'super_admin' or 'admin'" });
+          return;
+        }
+
+        const permArray = Array.isArray(permissions)
+          ? permissions.filter((p): p is AdminPermission => ALL_ADMIN_PERMISSIONS.includes(p as AdminPermission))
+          : [];
+
+        // Look up user_id by email
+        const adminSupabase = getSupabaseAdmin();
+        if (!adminSupabase) {
+          res.status(503).json({ error: 'supabase_not_configured', message: 'Supabase admin not configured' });
+          return;
+        }
+        const { data: profile, error: profileError } = await adminSupabase
+          .from('profiles')
+          .select('id')
+          .eq('email', email)
+          .maybeSingle<{ id: string }>();
+
+        if (profileError || !profile) {
+          res.status(404).json({ error: 'user_not_found', message: `No user found with email: ${email}` });
+          return;
+        }
+
+        const ipAddress = getClientIp(req);
+        const updated = await upsertAdmin(
+          svc,
+          callerId,
+          profile.id,
+          role,
+          permArray,
+          reasonStr,
+          ipAddress,
+        );
+
+        if (!updated) {
+          res.status(404).json({ error: 'not_found', message: 'User not found' });
+          return;
+        }
+
+        res.json(updated);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Failed to create admin';
+        if (message.startsWith('permission_denied')) {
+          res.status(403).json({ error: 'forbidden', message: message.replace('permission_denied: ', '') });
+        } else if (message === 'cannot_modify_own_admin_role') {
+          res.status(400).json({ error: 'bad_request', message: 'Cannot modify your own admin role' });
+        } else if (message === 'cannot_modify_super_admin') {
+          res.status(403).json({ error: 'forbidden', message: 'Cannot modify super admin' });
+        } else if (message === 'user_not_found') {
+          res.status(404).json({ error: 'not_found', message: 'User not found' });
+        } else {
+          res.status(500).json({ error: 'admin_create_failed', message });
+        }
+      }
+    },
+  );
+
+  /**
    * PUT /api/admin/admins/:userId
    * Add or update an admin's role and permissions.
    * Body: { role: 'super_admin'|'admin', permissions: string[], reason: string }
