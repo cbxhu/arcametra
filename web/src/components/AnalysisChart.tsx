@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CandleItem, EngineOutput } from '../lib/api';
 import { LocalExplanation } from './LocalExplanation';
 import { overlayFilter, type OverlayFilterOutput } from '../lib/overlayFilter';
+import { getOrderFlowFeed } from '../lib/cryptoFeed';
 import {
   createChart,
   CandlestickSeries,
@@ -15,11 +16,14 @@ import {
   type LineWidth,
 } from 'lightweight-charts';
 
+import type { MultiTfResult } from '../lib/api';
+
 interface AnalysisChartProps {
   symbol: string;
   timeframe: string;
   candles: CandleItem[];
   engineOutput: EngineOutput | null;
+  multiTf?: MultiTfResult | null;
   serverExplanation?: string | null;
   loading: boolean;
   cached: boolean;
@@ -42,11 +46,7 @@ interface AnalysisChartProps {
 }
 
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
-
-/** Show at most this many recent candles so autoscale focuses on the current window. */
 const VISIBLE_CANDLES = 100;
-
-/** Max price-axis labels (last price + entry/SL/TP only). */
 const MAX_AXIS_LABELS = 3;
 
 function formatPrice(price: number): string {
@@ -62,7 +62,6 @@ function candleTime(ts: string): number {
   return Math.floor(Date.parse(ts) / 1000);
 }
 
-/** Minutes per timeframe, used for staleness threshold (2 candle periods). */
 const TIMEFRAME_MINUTES: Record<string, number> = {
   '15m': 15,
   '1h': 60,
@@ -70,7 +69,6 @@ const TIMEFRAME_MINUTES: Record<string, number> = {
   '1d': 1440,
 };
 
-/** Format a timestamp as HH:MM in the user's local time. */
 function formatLocalTime(isoTs: string | null): string {
   if (!isoTs) return '—';
   const d = new Date(isoTs);
@@ -78,7 +76,6 @@ function formatLocalTime(isoTs: string | null): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-/** Compute how many minutes ago the last candle closed. Returns null if unknown. */
 function lastCandleAgeMinutes(lastCandleTime: string | null): number | null {
   if (!lastCandleTime) return null;
   const d = new Date(lastCandleTime);
@@ -86,7 +83,6 @@ function lastCandleAgeMinutes(lastCandleTime: string | null): number | null {
   return Math.max(0, (Date.now() - d.getTime()) / 60000);
 }
 
-/** True when the newest candle is older than 2 candle periods while market is open. */
 function isDataStale(
   lastCandleTime: string | null,
   timeframe: string,
@@ -99,13 +95,11 @@ function isDataStale(
   return age > minutesPerCandle * 2;
 }
 
-/** Format risk-reward to one decimal. */
 function formatRR(rr: number): string {
   if (!Number.isFinite(rr)) return '—';
   return rr.toFixed(1);
 }
 
-/** Debug info shown under the chart when ?debug=1 is in the URL. */
 function debugInfo(candles: CandleItem[], source: string, lastError: string | null): string {
   if (!candles.length) return 'debug: no candles';
   const closes = candles.map((c) => c.close).filter(Number.isFinite);
@@ -114,7 +108,6 @@ function debugInfo(candles: CandleItem[], source: string, lastError: string | nu
   return `debug: source=${source} candles=${candles.length} first=${candles[0].ts} last=${candles[candles.length - 1].ts} min=${min.toFixed(2)} max=${max.toFixed(2)}${lastError ? ' lastError=' + lastError : ''}`;
 }
 
-/** Simple 14-period ATR from OHLC candles (fallback 0 when not enough data). */
 function computeATR(candles: CandleItem[], period = 14): number {
   if (candles.length < 2) return 0;
   let trSum = 0;
@@ -149,11 +142,202 @@ function addPriceLine(
   });
 }
 
+// ============================================================================
+// Worker Types (mirrored from worker)
+// ============================================================================
+
+interface WorkerMarker {
+  id: string;
+  kind: string;
+  timeframe: string;
+  direction: 'long' | 'short' | 'neutral';
+  priceRange: { top: number; bottom: number; mid: number };
+  timeRange: { start: number; end: number | null };
+  status: 'fresh' | 'tested' | 'mitigated' | 'invalidated' | 'provisional';
+  confirmedAt: number;
+  reason: string;
+  htfAligned?: boolean;
+  htfTrend?: 'bullish' | 'bearish' | 'range';
+  poolWeight?: number;
+  poolStatus?: 'untouched' | 'swept' | 'taken';
+  poolTouches?: number;
+  poolSource?: string;
+  provisionalAt?: number;
+}
+
+interface WorkerSetupState {
+  model: string;
+  stage: 'idle' | 'swept' | 'mss' | 'awaiting_retrace' | 'zone_touched' | 'triggered' | 'invalidated';
+  direction: 'long' | 'short' | 'neutral';
+  // ... other fields
+  [key: string]: any;
+}
+
+interface WorkerStatePayload {
+  confirmedMarkers: WorkerMarker[];
+  provisionalMarkers: WorkerMarker[];
+  setupStates: WorkerSetupState[];
+  topDown: any;
+  lastUpdateMs: number;
+  candlesCount: number;
+  lastCandleTs: number | undefined;
+}
+
+type WorkerMessage =
+  | { type: 'init'; payload: { symbol: string; timeframe: string; candles: { ts: number; open: number; high: number; low: number; close: number; volume: number }[]; config?: any; topDown?: any } }
+  | { type: 'update'; payload: { closedCandle: { ts: number; open: number; high: number; low: number; close: number; volume: number } } }
+  | { type: 'preview'; payload: { formingCandle: { ts: number; open: number; high: number; low: number; close: number; volume: number } } }
+  | { type: 'topDown'; payload: { topDown: any } }
+  | { type: 'setConfig'; payload: { config: any } }
+  | { type: 'getState' }
+  | { type: 'cleanProvisional' };
+
+type WorkerResponse =
+  | { type: 'ready' }
+  | { type: 'state'; payload: WorkerStatePayload }
+  | { type: 'error'; payload: { message: string } };
+
+// ============================================================================
+// Hook for Engine Worker
+// ============================================================================
+
+function useEngineWorker(
+  symbol: string,
+  timeframe: string,
+  candles: CandleItem[],
+  engineOutput: EngineOutput | null,
+  topDown: any,
+) {
+  const workerRef = useRef<Worker | null>(null);
+  const [workerState, setWorkerState] = useState<WorkerStatePayload | null>(null);
+  const [workerReady, setWorkerReady] = useState(false);
+  const candlesRef = useRef(candles);
+  const symbolRef = useRef(symbol);
+  const timeframeRef = useRef(timeframe);
+  const engineOutputRef = useRef(engineOutput);
+  const topDownRef = useRef(topDown);
+
+  candlesRef.current = candles;
+  symbolRef.current = symbol;
+  timeframeRef.current = timeframe;
+  engineOutputRef.current = engineOutput;
+  topDownRef.current = topDown;
+
+  // Initialize worker
+  useEffect(() => {
+    if (typeof Worker === 'undefined') {
+      // No worker support, fallback to main thread (handled elsewhere)
+      return;
+    }
+
+    const worker = new Worker(new URL('../workers/engineWorker.ts', import.meta.url), { type: 'module' });
+    workerRef.current = worker;
+
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const msg = event.data;
+      switch (msg.type) {
+        case 'ready':
+          setWorkerReady(true);
+          // Send initial data
+          const validCandles = candlesRef.current.map(c => ({
+            ts: Date.parse(c.ts),
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume,
+          })).slice(-500);
+          worker.postMessage({
+            type: 'init',
+            payload: {
+              symbol: symbolRef.current,
+              timeframe: timeframeRef.current,
+              candles: validCandles,
+              config: { lookback: 500, swingSize: 3, atrPeriod: 14 },
+              topDown: topDownRef.current,
+            },
+          } as WorkerMessage);
+          break;
+        case 'state':
+          setWorkerState(msg.payload);
+          break;
+        case 'error':
+          console.error('Engine worker error:', msg.payload.message);
+          break;
+      }
+    };
+
+    return () => {
+      worker.terminate();
+      workerRef.current = null;
+      setWorkerReady(false);
+    };
+  }, []);
+
+  // Send updates when candles change (new closed candle)
+  useEffect(() => {
+    if (!workerReady || !workerRef.current) return;
+    if (candlesRef.current.length === 0) return;
+
+    // Find the last closed candle
+    const lastCandle = candlesRef.current[candlesRef.current.length - 1];
+    if (!lastCandle) return;
+
+    workerRef.current.postMessage({
+      type: 'update',
+      payload: {
+        closedCandle: {
+          ts: Date.parse(lastCandle.ts),
+          open: lastCandle.open,
+          high: lastCandle.high,
+          low: lastCandle.low,
+          close: lastCandle.close,
+          volume: lastCandle.volume,
+        },
+      },
+    } as WorkerMessage);
+  }, [candles, workerReady, engineOutput]); // Re-send when engineOutput updates (new confirmed analysis)
+
+  // Send preview updates for forming candle (from live feed)
+  // This would be called from the parent when live feed updates
+  const previewFormingCandle = useCallback((formingCandle: CandleItem) => {
+    if (!workerReady || !workerRef.current) return;
+    workerRef.current.postMessage({
+      type: 'preview',
+      payload: {
+        formingCandle: {
+          ts: Date.parse(formingCandle.ts),
+          open: formingCandle.open,
+          high: formingCandle.high,
+          low: formingCandle.low,
+          close: formingCandle.close,
+          volume: formingCandle.volume,
+        },
+      },
+    } as WorkerMessage);
+  }, [workerReady]);
+
+  const updateTopDown = useCallback((newTopDown: any) => {
+    if (!workerReady || !workerRef.current) return;
+    workerRef.current.postMessage({
+      type: 'topDown',
+      payload: { topDown: newTopDown },
+    } as WorkerMessage);
+  }, [workerReady]);
+
+  return { workerState, workerReady, previewFormingCandle, updateTopDown };
+}
+
+// ============================================================================
+// Component
+// ============================================================================
+
 export function AnalysisChart({
   symbol,
   timeframe,
   candles,
   engineOutput,
+  multiTf,
   serverExplanation,
   loading,
   cached,
@@ -176,6 +360,8 @@ export function AnalysisChart({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [orderFlowData, setOrderFlowData] = useState<{ delta: number; cvd: number; buyVol: number; sellVol: number } | null>(null);
+  const [showOrderFlow, setShowOrderFlow] = useState(false);
 
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<'Candlestick', Time> | null>(null);
@@ -186,13 +372,56 @@ export function AnalysisChart({
   const prevTimeframeRef = useRef(timeframe);
   const visibleCandlesRef = useRef<CandleItem[]>([]);
 
+  // Worker for live engine
+  const { workerState, workerReady, previewFormingCandle, updateTopDown } = useEngineWorker(
+    symbol,
+    timeframe,
+    candles,
+    engineOutput,
+    multiTf?.liquidity, // Top-down liquidity from server
+  );
+
   const hasCandles = candles.length > 0;
   const trend = engineOutput?.trend ?? 'range';
   const hasAnalysis = engineOutput !== null;
   const trendClass =
     trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
 
-  // ---- Fullscreen ----
+  // Order flow for crypto (BTCUSDT, ETHUSDT only)
+  useEffect(() => {
+    const isCrypto = ['BTCUSDT', 'ETHUSDT'].includes(symbol);
+    if (!isCrypto) {
+      setShowOrderFlow(false);
+      return;
+    }
+    setShowOrderFlow(true);
+
+    const feed = getOrderFlowFeed();
+    feed.subscribe(symbol, timeframe, {
+      onDeltaUpdate: (deltaCandles) => {
+        const last = deltaCandles[deltaCandles.length - 1];
+        if (last) {
+          setOrderFlowData({
+            delta: last.delta,
+            cvd: last.cvd,
+            buyVol: last.buyVolume,
+            sellVol: last.sellVolume,
+          });
+        }
+      },
+    });
+
+    return () => feed.unsubscribe();
+  }, [symbol, timeframe]);
+
+  // Update worker with top-down liquidity from server
+  useEffect(() => {
+    if (multiTf?.liquidity) {
+      updateTopDown(multiTf.liquidity);
+    }
+  }, [multiTf?.liquidity, updateTopDown]);
+
+  // Fullscreen
   const toggleFullscreen = useCallback(() => {
     const el = hostRef.current;
     if (!el) return;
@@ -209,7 +438,7 @@ export function AnalysisChart({
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  // ---- Chart init, data, overlays ----
+  // Chart init
   useEffect(() => {
     const el = chartWrapRef.current;
     if (!el) return;
@@ -237,7 +466,6 @@ export function AnalysisChart({
           secondsVisible: false,
           borderColor: '#2d3748',
           rightOffset: 20,
-          /** Show time axis labels in the user's LOCAL time (not UTC). */
           tickMarkFormatter: (time: Time) => {
             const d = new Date((time as unknown as number) * 1000);
             if (!Number.isFinite(d.getTime())) return '';
@@ -270,8 +498,6 @@ export function AnalysisChart({
       chartRef.current = chart;
       seriesRef.current = series;
 
-      // Reset view helper: restores autoscale + default visible range for current data.
-      // Used when symbol/timeframe changes or user taps "Reset view".
       resetViewRef.current = () => {
         const c = chartRef.current;
         const s = seriesRef.current;
@@ -283,18 +509,13 @@ export function AnalysisChart({
     }
 
     const series = seriesRef.current!;
-
-    // Auto-resize to container (no black side bars)
     chart.applyOptions({ width: el.clientWidth, height: el.clientHeight });
 
-    // Detect symbol/timeframe change so we can reset price scale + visible range.
     const symbolChanged = symbol !== prevSymbolRef.current;
     const timeframeChanged = timeframe !== prevTimeframeRef.current;
     prevSymbolRef.current = symbol;
     prevTimeframeRef.current = timeframe;
 
-    // Set candlestick data (empty array clears the chart on timeframe switch).
-    // Slice to the last VISIBLE_CANDLES so autoscale focuses on the current window.
     const visible = candles.slice(-VISIBLE_CANDLES);
     visibleCandlesRef.current = visible;
     series.setData(
@@ -307,15 +528,13 @@ export function AnalysisChart({
       })),
     );
 
-    // After data lands on a symbol/timeframe change, reset price scale autoscale
-    // and visible range so the new symbol's price levels fit the screen.
     if ((symbolChanged || timeframeChanged) && candles.length > 0) {
       chart.priceScale('right').applyOptions({ autoScale: true });
       chart.priceScale('left').applyOptions({ autoScale: true });
       chart.timeScale().scrollToRealTime();
     }
 
-    // Rebuild engine overlays as price lines (decluttered via overlayFilter)
+    // Clear old overlays
     priceLinesRef.current.forEach((pl) => series.removePriceLine(pl));
     priceLinesRef.current = [];
 
@@ -418,15 +637,29 @@ export function AnalysisChart({
       overlayResult.items.forEach(renderItem);
       overlayResultRef.current = overlayResult;
     }
-  }, [candles, engineOutput, symbol, timeframe, isFullscreen]);
 
-  // Reset chart view (autoscale + visible range) when forceResetView changes
-  // (symbol/timeframe switch or manual Refresh from the parent).
+    // Render worker provisional markers as dashed lines with "forming" label
+    if (workerState?.provisionalMarkers) {
+      for (const marker of workerState.provisionalMarkers) {
+        if (marker.timeframe !== timeframe) continue;
+        const color = marker.direction === 'long' ? '#22c55e' : marker.direction === 'short' ? '#ef4444' : '#94a3b8';
+        priceLinesRef.current.push(addPriceLine(series, marker.priceRange.mid, {
+          color,
+          dashed: true,
+          width: 1,
+          axisLabel: false,
+          title: `${marker.reason} (forming)`,
+        }));
+      }
+    }
+  }, [candles, engineOutput, symbol, timeframe, isFullscreen, workerState]);
+
+  // Reset view on forceResetView change
   useEffect(() => {
     resetViewRef.current?.();
   }, [forceResetView]);
 
-  // Resize observer (auto-resize)
+  // Resize observer
   useEffect(() => {
     const el = chartWrapRef.current;
     if (!el) return;
@@ -474,6 +707,11 @@ export function AnalysisChart({
     }
   };
 
+  // Get current setup stage from worker state
+  const activeSetup = workerState?.setupStates?.find(
+    (s: WorkerSetupState) => s.stage !== 'idle' && s.stage !== 'invalidated',
+  );
+
   return (
     <div ref={hostRef} className={`status-box ${isFullscreen ? 'fullscreen' : ''}`}>
       <div className="chart-header flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
@@ -500,6 +738,7 @@ export function AnalysisChart({
                 {feedStatus === 'delayed' && <span className="pill pill-warn">Delayed</span>}
                 {feedStatus === 'error' && <span className="pill pill-warn">Feed error</span>}
                 {livePriceError && <span className="pill pill-warn">Price error</span>}
+                {workerReady && <span className="pill pill-info">Worker: Active</span>}
               </>
             ) : (
               <span className="pill pill-warn">No analysis run yet</span>
@@ -538,6 +777,15 @@ export function AnalysisChart({
           >
             Download analysis
           </button>
+          {showOrderFlow && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              title="Order flow (delta/CVD)"
+            >
+              Δ {orderFlowData?.delta.toFixed(2) ?? '—'} | CVD {orderFlowData?.cvd.toFixed(2) ?? '—'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -560,7 +808,33 @@ export function AnalysisChart({
         return null;
       })()}
 
-      {/* Timeframe bar (inline buttons above the chart) */}
+      {/* Setup Stage Card */}
+      {workerReady && activeSetup && (
+        <div className="setup-stage-card">
+          <div className="setup-stage-header">
+            <span className="setup-model-badge">{activeSetup.model.toUpperCase()}</span>
+            <span className="setup-stage-label">{activeSetup.stage.toUpperCase()}</span>
+          </div>
+          <div className="setup-stage-progress">
+            <div
+              className="setup-stage-bar"
+              style={{ width: `${((getStageProgress(activeSetup.stage) / 4) * 100)}%` }}
+            />
+            <span className="setup-stage-steps">{getStageProgress(activeSetup.stage)}/4</span>
+          </div>
+          <div className="setup-stage-details">
+            {activeSetup.direction !== 'neutral' && (
+              <span className={`setup-dir ${activeSetup.direction}`}>{activeSetup.direction.toUpperCase()}</span>
+            )}
+            {activeSetup.entryPrice && <span>Entry: {formatPrice(activeSetup.entryPrice)}</span>}
+            {activeSetup.stopPrice && <span>SL: {formatPrice(activeSetup.stopPrice)}</span>}
+            {activeSetup.targetPrice && <span>TP: {formatPrice(activeSetup.targetPrice)}</span>}
+            {activeSetup.sweptPool && <span>Swept: {activeSetup.sweptPool.price.toFixed(2)} ({activeSetup.sweptPool.timeframe})</span>}
+          </div>
+        </div>
+      )}
+
+      {/* Timeframe bar */}
       {onTimeframeChange && (
         <div className="timeframe-bar">
           <span className="muted-sm">Timeframe</span>
@@ -578,7 +852,7 @@ export function AnalysisChart({
         </div>
       )}
 
-      {/* Overlay chips — decluttered legend of what's drawn on the chart */}
+      {/* Overlay chips */}
       {hasAnalysis && overlayResultRef.current && (
         <div className="overlay-chips">
           <span className="muted-sm">Overlays</span>
@@ -611,7 +885,7 @@ export function AnalysisChart({
         )}
         {!loading && !hasCandles && (
           <div className="empty-overlay">
-            No candles available yet. Click “Save & Run Analysis” to fetch market data.
+            No candles available yet. Click "Save & Run Analysis" to fetch market data.
           </div>
         )}
       </div>
@@ -623,7 +897,6 @@ export function AnalysisChart({
         </p>
       ) : engineOutput.setups.length > 0 ? (
         <>
-          {/* Featured entry setup (from decluttered filter) + explainability */}
           {overlayResultRef.current?.entrySetup && (
             <div className="setup-callout">
               <span className="chip chip-outline" style={{ borderColor: '#38bdf8', color: '#38bdf8' }}>
@@ -673,4 +946,18 @@ export function AnalysisChart({
       </p>
     </div>
   );
+}
+
+// Stage progress helper
+function getStageProgress(stage: WorkerSetupState['stage']): number {
+  const progress: Record<WorkerSetupState['stage'], number> = {
+    idle: 0,
+    swept: 1,
+    mss: 2,
+    awaiting_retrace: 3,
+    zone_touched: 3,
+    triggered: 4,
+    invalidated: 0,
+  };
+  return progress[stage] ?? 0;
 }

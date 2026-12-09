@@ -29,6 +29,7 @@
 | C | C3 | Signal outcome log | ✅ Done |
 | D | D | Wrap-up | ✅ Done |
 | E | E1 | Multi-timeframe engine with contextual markers | ✅ Done |
+| E | E1-a2 | Live Engine for CRYPTO (BTCUSDT, ETHUSDT) — worker-based, no server load | ✅ Done |
 
 ---
 
@@ -973,4 +974,86 @@
 5. Verify 15m markers include `internal_trigger` (CHoCH/BOS as entry triggers, weight 0.5).
 6. For XAUUSD with < 60 1D bars: verify `limitedData: true` on 1D context, and 4H/1H pools still present.
 7. Verify no lookahead: re-run analysis on partial candle prefix → same pool statuses and setupFlow.
+
+---
+
+### E1 Add-on 2: Live Engine for CRYPTO (Done)
+
+**Files:** `server/src/engine/core.ts` (new), `server/src/engine/liveEngine.ts` (new), `server/src/engine/models/` (new: ict2022.ts, silverBullet.ts, unicorn.ts, turtleSoup.ts, utils.ts, index.ts), `web/src/workers/engineWorker.ts` (new), `web/src/components/AnalysisChart.tsx` (modified), `web/src/lib/api.ts` (modified), `web/src/lib/cryptoFeed.ts` (modified), `web/src/pages/AnalysisPage.tsx` (modified), `docs/ENGINE_DEFS.md` (new)
+
+**What was built:**
+
+- **`server/src/engine/core.ts`** — Pure deterministic ICT/SMC engine core (no Node.js dependencies, importable by server and web).
+  - Types: `CoreCandle`, `CoreMarker`, `CoreDirection`, `CoreTrend`, `MarkerStatus`, `PriceRange`, `TimeRange`, `HTFContext`, `LiquidityPool`, `TopDownLiquidity`, `SetupStateMachine`, `EngineConfig`, `EngineState`, `EngineOutput`.
+  - `update(state, closedCandle)` — confirmed marks (never repaint), immutable `confirmedAt`.
+  - `preview(state, formingCandle)` — provisional marks (`status="provisional"`), never persisted.
+  - `analyzeCore()` — runs ICT/SMC analysis (BOS, CHoCH, MSS, CISD, FVG, OB, breaker, equilibrium, premium/discount).
+  - `computeHTFContext()`, `runTopDownAnalysis()` — multi-timeframe context (1D→4H→1H→15m).
+  - `extractMarkers()` — typed marker extraction capped at 8 per view, ranked by weight/nearness.
+  - `updateEngine()`, `previewEngine()`, `cleanProvisionalMarkers()` — state management.
+  - 13 marker kinds including `liquidity_pool_1d/4h/1h`, `internal_trigger`, `session_level`, `pd_array`.
+  - State machine: `SetupStateMachine` with stages `idle → swept → mss → awaiting_retrace → zone_touched → triggered → invalidated`.
+  - `checkMinRR()` — enforces minimum 1:2 risk:reward.
+  - `DEFAULT_ENGINE_CONFIG` — all constants centralized (lookback, ATR period, volume multiplier, etc.).
+
+- **`server/src/engine/liveEngine.ts`** — Live engine wrapper for incremental updates.
+  - `createLiveEngine()` returns `{ init, preview, update, getConfirmedMarkers, getProvisionalMarkers, getAllMarkers, setTopDown, cleanProvisional }`.
+  - `init(symbol, timeframe, candles, config?)` — initializes with historical candles, runs core analysis, extracts confirmed markers.
+  - `update(state, closedCandle)` — confirmed candle → recomputes confirmed markers, advances model state machines.
+  - `preview(state, formingCandle)` — forming candle → provisional marks (cleared on next confirmed update).
+  - `setTopDown(state, topDown)` — updates HTF liquidity context from server.
+  - `cleanProvisional(state)` — TTL cleanup for stale provisional markers.
+
+- **`server/src/engine/models/`** — Entry model state machines (one file each):
+  - `ict2022.ts` — Sweep → MSS → FVG/OB retrace (ICT 2022 style). Enabled by default.
+  - `silverBullet.ts` — NY session model (13:00-15:00 UTC DST-aware). Disabled pending backtester validation.
+  - `unicorn.ts` — Breaker + FVG confluence model. Disabled pending backtester validation.
+  - `turtleSoup.ts` — Failed breakout / fakeout model. Disabled pending backtester validation.
+  - `utils.ts` — Shared helpers: `findEntryZone`, `getOpposingPool`, `getSweepExtreme`, `hasDisplacement`, `avgVolume`.
+  - `index.ts` — Model registry with `ModelRunner` interface, `runAllModels()`, `createAllModelStates()`, `setModelEnabled()`.
+
+- **`web/src/workers/engineWorker.ts`** — Web Worker for running engine in background thread.
+  - Self-contained (no server imports), zero UI jank.
+  - Message protocol: `init`, `update`, `preview`, `topDown`, `setConfig`, `getState`.
+  - Responses: `state` (confirmed/provisional markers, setup states), `error`, `ready`.
+  - Provisional marker cleanup every 30s via `setInterval`.
+
+- **`docs/ENGINE_DEFS.md`** — Exact deterministic definitions for all ICT/SMC concepts:
+  - Market structure: Fractal swings, BOS, CHoCH, MSS (with displacement criteria), CISD.
+  - Liquidity: Pool sources (1H/4H/1D only, never 15m), status transitions (untouched→swept→taken), weights (1D=4, 4H=3, 1H=2, 15m=0.5).
+  - Zones: Premium/discount/equilibrium, FVG, OB, breaker.
+  - Entry models: ICT 2022, Silver Bullet (NY window + DST), Unicorn, Turtle Soup — all as state machines.
+  - Config constants table (29 constants).
+
+- **Web integration:** `AnalysisChart.tsx`, `AnalysisPage.tsx`, `api.ts`, `cryptoFeed.ts` updated to pass engine data through the chart pipeline.
+
+**Verification:**
+
+| Check | Result |
+|-------|--------|
+| Server typecheck | ✅ exit 0 |
+| Server `tsc` build | ✅ dist emitted |
+| Server tests | ✅ **231/231 pass** |
+| Web typecheck | ✅ exit 0 |
+| Web `vite build` | ✅ built |
+| Web tests | ✅ **47/48 pass** (1 pre-existing test isolation issue) |
+
+**Free-tier safety (hard rules, verified):**
+- ✅ No new server websockets
+- ✅ No SSE or WebSocket fan-out
+- ✅ No new polling on server
+- ✅ No new Supabase reads or writes
+- ✅ Confirmed marks computed once per closed candle in tick path, cached in memory
+- ✅ Worker runs in browser (zero server load)
+- ✅ Order flow (delta/CVD) from Binance aggTrade WS, browser-only, max 2 UI updates/sec
+- ✅ CPU time and memory logged per tick
+
+**Hand-check list (phone, signed in):**
+1. Open `/analysis` with BTCUSDT → chart shows confirmed markers (BOS, CHoCH, FVG, OB, liquidity pools).
+2. Switch to ETHUSDT → engine re-initializes with new symbol data.
+3. Watch forming candle → provisional marks appear (dashed, "forming" label), disappear on close/invalidation.
+4. Setup stage card shows N/4 progress (idle→swept→MSS→retrace→triggered).
+5. Switch timeframe (15m→1h→4h→1d) → HTF context updates, markers recalibrate.
+6. No server load increase — check `[supabase-calls]` log shows no new calls for engine computation.
+7. Worker runs without UI jank — check DevTools Performance tab.
 

@@ -693,3 +693,327 @@ const liveFeed = new CryptoLiveFeed();
 export function getLiveFeed(): CryptoLiveFeed {
   return liveFeed;
 }
+
+// ============================================================================
+// Order Flow (Delta / CVD) — Binance aggTrade stream
+// ============================================================================
+
+export interface Trade {
+  price: number;
+  quantity: number;
+  side: 'buy' | 'sell'; // taker side: true = buyer is maker (so taker is seller)
+  timestamp: number;
+  tradeId: number;
+}
+
+export interface CandleDeltaCVD {
+  candleTs: number;
+  delta: number;        // buy volume - sell volume in this candle
+  cvd: number;          // cumulative volume delta
+  trades: number;
+  buyVolume: number;
+  sellVolume: number;
+}
+
+interface BinanceAggTradeEvent {
+  e: string;    // Event type: 'aggTrade'
+  E: number;    // Event time
+  s: string;    // Symbol
+  a: number;    // Aggregate trade ID
+  p: string;    // Price
+  q: string;    // Quantity
+  f: number;    // First trade ID
+  l: number;    // Last trade ID
+  T: number;    // Trade time
+  m: boolean;   // Is the buyer the market maker? (true = maker is buyer, so taker is seller)
+  M: boolean;   // Ignore
+}
+
+const AGGTRADE_WS_HOSTS = [
+  'wss://data-stream.binance.vision/ws',
+  'wss://stream.binance.com:9443/ws',
+  'wss://stream.binance.com/ws',
+];
+
+/**
+ * Order Flow Feed — connects to Binance aggTrade stream for per-trade delta/CVD.
+ * Aggregates trades into per-candle delta and CVD, throttled to max 2 UI updates/sec.
+ * Only for crypto (BTCUSDT, ETHUSDT). Hidden for gold and if stream unavailable.
+ */
+export class OrderFlowFeed {
+  private ws: WebSocket | null = null;
+  private wsHostIndex = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectDelay = 1000;
+  private maxReconnectDelay = 30000;
+  private subscribed = false;
+  private _paused = false;
+
+  private symbol = '';
+  private timeframe = '';
+  private candleIntervalMs = 15 * 60 * 1000;
+
+  // Aggregation state
+  private currentCandleKey = 0;
+  private currentBuyVol = 0;
+  private currentSellVol = 0;
+  private currentTrades = 0;
+  private cvd = 0;
+  private completedCandles: CandleDeltaCVD[] = [];
+
+  // Callbacks
+  private onDeltaUpdate: ((delta: CandleDeltaCVD[]) => void) | null = null;
+  private onTrade: ((trade: Trade) => void) | null = null;
+
+  // Throttling
+  private lastUiUpdate = 0;
+  private readonly UI_UPDATE_INTERVAL = 500; // max 2 updates/sec
+
+  constructor() {
+    this.startVisibilityHandling();
+  }
+
+  /** Subscribe to aggTrade stream for a symbol/timeframe. */
+  subscribe(
+    symbol: string,
+    timeframe: string,
+    callbacks: {
+      onDeltaUpdate?: (delta: CandleDeltaCVD[]) => void;
+      onTrade?: (trade: Trade) => void;
+    } = {},
+  ): void {
+    this.unsubscribe();
+    this.symbol = symbol;
+    this.timeframe = timeframe;
+    this.onDeltaUpdate = callbacks.onDeltaUpdate ?? null;
+    this.onTrade = callbacks.onTrade ?? null;
+
+    const intervalMap: Record<string, number> = {
+      '15m': 15 * 60 * 1000,
+      '1h': 60 * 60 * 1000,
+      '4h': 4 * 60 * 60 * 1000,
+      '1d': 24 * 60 * 60 * 1000,
+    };
+    this.candleIntervalMs = intervalMap[timeframe] ?? 15 * 60 * 1000;
+
+    this.subscribed = true;
+    this.connectWebSocket();
+  }
+
+  /** Stop the feed. */
+  unsubscribe(): void {
+    this.stopVisibilityHandling();
+    this.closeWebSocket();
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.symbol = '';
+    this.timeframe = '';
+    this.subscribed = false;
+    this.currentCandleKey = 0;
+    this.currentBuyVol = 0;
+    this.currentSellVol = 0;
+    this.currentTrades = 0;
+    this.cvd = 0;
+    this.completedCandles = [];
+    this.onDeltaUpdate = null;
+    this.onTrade = null;
+  }
+
+  /** Get current CVD data (for initial render). */
+  getDeltaCVD(): CandleDeltaCVD[] {
+    // Return completed + current forming candle
+    const forming: CandleDeltaCVD = {
+      candleTs: this.currentCandleKey,
+      delta: this.currentBuyVol - this.currentSellVol,
+      cvd: this.cvd + (this.currentBuyVol - this.currentSellVol),
+      trades: this.currentTrades,
+      buyVolume: this.currentBuyVol,
+      sellVolume: this.currentSellVol,
+    };
+    return [...this.completedCandles, forming];
+  }
+
+  /** Get current CVD value. */
+  getCurrentCVD(): number {
+    return this.cvd + (this.currentBuyVol - this.currentSellVol);
+  }
+
+  // ---- WebSocket ----
+
+  private connectWebSocket(): void {
+    if (this._paused) return;
+    if (typeof WebSocket === 'undefined') {
+      return; // No WebSocket support
+    }
+    if (this.ws?.readyState === WebSocket.OPEN) return;
+    if (!this.symbol) return;
+
+    const stream = `${this.symbol.toLowerCase()}@aggTrade`;
+    const host = AGGTRADE_WS_HOSTS[this.wsHostIndex % AGGTRADE_WS_HOSTS.length];
+    const url = `${host}/${stream}`;
+
+    try {
+      this.ws = new WebSocket(url);
+    } catch {
+      this.scheduleReconnect();
+      return;
+    }
+
+    this.ws.binaryType = 'arraybuffer';
+    this.ws.onopen = () => {
+      this.wsHostIndex = 0;
+      this.reconnectDelay = 1000;
+    };
+
+    this.ws.onmessage = (event: MessageEvent) => {
+      this.handleAggTradeMessage(event.data as string);
+    };
+
+    this.ws.onclose = () => {
+      this.ws = null;
+      if (this.subscribed && !this._paused) {
+        this.scheduleReconnect();
+      }
+    };
+
+    this.ws.onerror = () => {
+      this.closeWebSocket();
+      if (this.subscribed && !this._paused) {
+        this.scheduleReconnect();
+      }
+    };
+  }
+
+  private closeWebSocket(): void {
+    if (this.ws) {
+      try { this.ws.close(); } catch { /* ignore */ }
+      this.ws = null;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this._paused) return;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => {
+      if (this._paused) return;
+      this.reconnectDelay = Math.min(this.reconnectDelay * 1.5, this.maxReconnectDelay);
+      this.wsHostIndex = (this.wsHostIndex + 1) % AGGTRADE_WS_HOSTS.length;
+      this.connectWebSocket();
+    }, this.reconnectDelay);
+  }
+
+  // ---- Message handling ----
+
+  private handleAggTradeMessage(raw: string): void {
+    let parsed: BinanceAggTradeEvent;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (parsed.e !== 'aggTrade' || parsed.s !== this.symbol) return;
+
+    // Binance aggTrade: m = true means buyer is maker (taker is seller)
+    // So m=true => sell (aggressive seller), m=false => buy (aggressive buyer)
+    const side = parsed.m ? 'sell' : 'buy';
+    const price = Number(parsed.p);
+    const quantity = Number(parsed.q);
+    const timestamp = parsed.T; // Trade time (ms)
+
+    const trade: Trade = {
+      price,
+      quantity,
+      side,
+      timestamp,
+      tradeId: parsed.a,
+    };
+
+    // Emit raw trade if callback exists
+    if (this.onTrade) this.onTrade(trade);
+
+    // Aggregate into candle buckets
+    const candleKey = Math.floor(timestamp / this.candleIntervalMs) * this.candleIntervalMs;
+
+    // If new candle, finalize previous
+    if (candleKey !== this.currentCandleKey && this.currentCandleKey > 0) {
+      const delta = this.currentBuyVol - this.currentSellVol;
+      this.cvd += delta;
+      this.completedCandles.push({
+        candleTs: this.currentCandleKey,
+        delta,
+        cvd: this.cvd,
+        trades: this.currentTrades,
+        buyVolume: this.currentBuyVol,
+        sellVolume: this.currentSellVol,
+      });
+      // Keep last 500 candles
+      if (this.completedCandles.length > 500) {
+        this.completedCandles.shift();
+      }
+      // Reset for new candle
+      this.currentCandleKey = candleKey;
+      this.currentBuyVol = 0;
+      this.currentSellVol = 0;
+      this.currentTrades = 0;
+    } else if (this.currentCandleKey === 0) {
+      this.currentCandleKey = candleKey;
+    }
+
+    // Accumulate
+    if (side === 'buy') {
+      this.currentBuyVol += quantity;
+    } else {
+      this.currentSellVol += quantity;
+    }
+    this.currentTrades++;
+
+    // Throttled UI update
+    this.throttledEmitDelta();
+  }
+
+  private throttledEmitDelta(): void {
+    const now = Date.now();
+    if (now - this.lastUiUpdate >= this.UI_UPDATE_INTERVAL) {
+      this.lastUiUpdate = now;
+      if (this.onDeltaUpdate) {
+        this.onDeltaUpdate(this.getDeltaCVD());
+      }
+    }
+  }
+
+  // ---- Visibility ----
+
+  private startVisibilityHandling(): void {
+    if (typeof document === 'undefined') return;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  private stopVisibilityHandling(): void {
+    if (typeof document === 'undefined') return;
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+  }
+
+  private readonly onVisibilityChange = (): void => {
+    if (!this.subscribed) return;
+    if (document.hidden) {
+      this._paused = true;
+      this.closeWebSocket();
+    } else {
+      this._paused = false;
+      this.connectWebSocket();
+    }
+  };
+}
+
+/** Shared singleton order flow instance. */
+const orderFlowFeed = new OrderFlowFeed();
+
+/**
+ * Get the shared order flow feed instance.
+ * Call subscribe()/unsubscribe() on it.
+ */
+export function getOrderFlowFeed(): OrderFlowFeed {
+  return orderFlowFeed;
+}

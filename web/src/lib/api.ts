@@ -153,6 +153,90 @@ export interface LivePriceEntry {
   source: string;
 }
 
+export interface MultiTfTimeframeOutput {
+  symbol: string;
+  timeframe: string;
+  trend: 'bullish' | 'bearish' | 'range';
+  htfTrend: 'bullish' | 'bearish' | 'range';
+  levels: EngineLevel[];
+  zones: EngineZone[];
+  liquidity: EngineLiquidity[];
+  structure: EngineStructure[];
+  setups: EngineSetup[];
+}
+
+export interface EngineMarker {
+  id: string;
+  kind: string;
+  timeframe: string;
+  direction: 'long' | 'short' | 'neutral';
+  priceRange: { top: number; bottom: number; mid: number };
+  timeRange: { start: string; end: string | null };
+  status: 'fresh' | 'tested' | 'mitigated' | 'invalidated';
+  confirmedAt: string;
+  reason: string;
+  htfAligned?: boolean;
+  htfTrend?: 'bullish' | 'bearish' | 'range';
+  poolWeight?: number;
+  poolStatus?: 'untouched' | 'swept' | 'taken';
+  poolTouches?: number;
+  poolSource?: string;
+}
+
+export interface MultiTfMeta {
+  lastCandleTime: Record<string, string>;
+  cpuTimeMs: number;
+  lookbackUsed: number;
+}
+
+export interface MultiTfLiquidityPool {
+  id: string;
+  price: number;
+  timeframe: string;
+  source: string;
+  weight: number;
+  status: 'untouched' | 'swept' | 'taken';
+  touches: number;
+  formedAt: string;
+  sweptAt?: string;
+  takenAt?: string;
+  reason: string;
+}
+
+export interface MultiTfContext {
+  timeframe: string;
+  bias: 'bullish' | 'bearish' | 'range' | 'limited';
+  dealingRange: { high: number; low: number; equilibrium: number } | null;
+  limitedData: boolean;
+}
+
+export interface MultiTfSetupFlow {
+  symbol: string;
+  timeframe: string;
+  direction: 'long' | 'short';
+  entry: number;
+  stop: number;
+  target: number;
+  rr: number;
+  confidence: number;
+  htfAlignment: { '1d': boolean; '4h': boolean; '1h': boolean };
+  sweptPool: MultiTfLiquidityPool | null;
+  entryPOI: { type: 'ob' | 'fvg'; priceRange: { top: number; bottom: number }; startTs: string } | null;
+}
+
+export interface MultiTfLiquidity {
+  pools: MultiTfLiquidityPool[];
+  contexts: Record<string, MultiTfContext>;
+  setupFlow: MultiTfSetupFlow | null;
+}
+
+export interface MultiTfResult {
+  timeframes: Record<string, MultiTfTimeframeOutput>;
+  markers: Record<string, EngineMarker[]>;
+  meta: MultiTfMeta;
+  liquidity: MultiTfLiquidity;
+}
+
 export interface AnalyzeSuccessResponse {
   analysis: {
     id: string;
@@ -165,6 +249,8 @@ export interface AnalyzeSuccessResponse {
   plan: PlanTier;
   quota: MeResponse['quota'];
   disclaimer: string;
+  multiTf?: MultiTfResult;
+  liveSessionQuota?: MeResponse['liveSessionQuota'];
 }
 
 export interface ScreenshotAnalysisResponse {

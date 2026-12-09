@@ -10,6 +10,7 @@ import {
   type CandleItem,
   type EngineOutput,
   type LivePriceEntry,
+  type MultiTfResult,
 } from '../lib/api';
 import { getCandles, getLiveFeed, isValidCandle, type Candle as CryptoCandle, type LiveCandle, type FeedStatus } from '../lib/cryptoFeed';
 import { useAuthContext } from '../App';
@@ -70,6 +71,7 @@ export function AnalysisPage() {
 
   const [candles, setCandles] = useState<CandleItem[]>([]);
   const [engineOutput, setEngineOutput] = useState<EngineOutput | null>(null);
+  const [multiTf, setMultiTf] = useState<MultiTfResult | null>(null);
   const [serverExplanation, setServerExplanation] = useState<string | null>(null);
   const [chartCached, setChartCached] = useState(false);
   const [chartDelayed, setChartDelayed] = useState(false);
@@ -114,6 +116,7 @@ export function AnalysisPage() {
       setChartSource(null);
       setCandles([]); // clear old candles when switching timeframe/symbol
       setEngineOutput(null);
+      setMultiTf(null);
       setServerExplanation(null);
       setAnalysisReady(false);
       setViewResetKey((k) => k + 1); // tell the chart to reset autoscale + range
@@ -279,6 +282,9 @@ export function AnalysisPage() {
         setEngineOutput(res.analysis.result_json as EngineOutput);
         setAnalysisReady(true);
       }
+      if (res.multiTf) {
+        setMultiTf(res.multiTf);
+      }
       setServerExplanation(res.analysis.explanation ?? null);
       const explanation = res.analysis.explanation ? ` ${res.analysis.explanation}` : '';
       setResultMsg(
@@ -397,6 +403,7 @@ export function AnalysisPage() {
               timeframe={timeframe}
               candles={candles}
               engineOutput={analysisReady ? engineOutput : null}
+              multiTf={multiTf}
               serverExplanation={serverExplanation}
               loading={chartLoading}
               cached={chartCached}
