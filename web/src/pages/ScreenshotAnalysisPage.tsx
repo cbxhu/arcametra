@@ -1,10 +1,15 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, Image as ImageIcon } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { CandleItem, EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
+import type { CandleItem, ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot } from '../lib/api';
+import {
+  summarizeScreenshotResult,
+  validateScreenshotResponse,
+} from '../lib/screenshotValidation';
 import { useAuthContext } from '../App';
 import { AnalysisChart } from '../components/AnalysisChart';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import {
   Button,
   Card,
@@ -18,6 +23,7 @@ import {
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_IMAGE_MB = 8;
+const STORAGE_KEY = 'arcametra-screenshot-result';
 
 export function ScreenshotAnalysisPage() {
   const { session, handleSignOut } = useAuthContext();
@@ -35,6 +41,7 @@ export function ScreenshotAnalysisPage() {
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<ScreenshotAnalysisResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [renderedSuccessfully, setRenderedSuccessfully] = useState(false);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0] ?? null;
@@ -59,11 +66,33 @@ export function ScreenshotAnalysisPage() {
     setPreviewUrl(URL.createObjectURL(selected));
   };
 
+  // On mount, load any previously stored result from sessionStorage and
+  // validate it before rendering. Never auto-render a stored result that
+  // fails validation — this stops the "blank page on refresh" loop.
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const stored = JSON.parse(raw) as ScreenshotAnalysisResponse;
+      const validation = validateScreenshotResponse(stored);
+      if (!validation.ok) {
+        console.warn('[screenshot] stored result invalid, clearing:', validation.errors[0]);
+        sessionStorage.removeItem(STORAGE_KEY);
+        return;
+      }
+      setResult(stored);
+      setRenderedSuccessfully(true);
+    } catch {
+      sessionStorage.removeItem(STORAGE_KEY);
+    }
+  }, []);
+
   const handleUpload = async () => {
     if (!file) return;
     setUploading(true);
     setError(null);
     setResult(null);
+    setRenderedSuccessfully(false);
 
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -77,7 +106,30 @@ export function ScreenshotAnalysisPage() {
       });
 
       const res = await uploadScreenshot(accessToken, base64, file.type);
+
+      // Log the response shape (types/counts/nulls only, never image data)
+      console.debug('[screenshot] response shape:', summarizeScreenshotResult(res));
+
+      // Validate BEFORE storing/rendering. If the server result is malformed
+      // or has no renderable data, show "Could not read this chart" with the
+      // reason instead of letting the chart crash on bad input.
+      const validation = validateScreenshotResponse(res);
+      if (!validation.ok) {
+        console.warn('[screenshot] invalid result, not rendering:', validation.errors);
+        setResult(null);
+        sessionStorage.removeItem(STORAGE_KEY);
+        setError(`Could not read this chart: ${validation.errors[0] ?? 'no valid data extracted'}`);
+        return;
+      }
       setResult(res);
+      setRenderedSuccessfully(true);
+      // Persist only after validation passes — quota was consumed server-side
+      // but we only keep the result if it is renderable.
+      try {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res));
+      } catch {
+        // sessionStorage may be disabled; not fatal.
+      }
     } catch (err) {
       if (err instanceof Error) {
         setError(err.message);
@@ -89,32 +141,15 @@ export function ScreenshotAnalysisPage() {
     }
   };
 
-  const isValidEngineOutput = (value: unknown): value is EngineOutput => {
-    if (!value || typeof value !== 'object') return false;
-    const obj = value as Record<string, unknown>;
-    return (
-      typeof obj.symbol === 'string' &&
-      typeof obj.timeframe === 'string' &&
-      typeof obj.trend === 'string' &&
-      Array.isArray(obj.levels) &&
-      Array.isArray(obj.zones) &&
-      Array.isArray(obj.liquidity) &&
-      Array.isArray(obj.structure) &&
-      Array.isArray(obj.setups)
-    );
-  };
-
-  const engineOutput = result?.analysis?.result_json
-    ? (isValidEngineOutput(result.analysis.result_json)
-        ? result.analysis.result_json
-        : null)
-    : null;
+  const engineOutput = result?.analysis?.result_json ?? null;
 
   const handleReset = () => {
     setFile(null);
     setPreviewUrl(null);
     setResult(null);
     setError(null);
+    setRenderedSuccessfully(false);
+    sessionStorage.removeItem(STORAGE_KEY);
   };
 
   return (
@@ -225,18 +260,27 @@ export function ScreenshotAnalysisPage() {
                 </CardFooter>
               </Card>
 
+              {/* Show the uploaded screenshot above the extracted ladder */}
+              {previewUrl && (
+                <div className="rounded-xl overflow-hidden border border-border">
+                  <img src={previewUrl} alt="Uploaded chart screenshot" className="w-full max-h-80 object-contain bg-black" />
+                </div>
+              )}
+
               {engineOutput ? (
-                <AnalysisChart
-                  symbol={result.analysis.symbol}
-                  timeframe={result.analysis.timeframe}
-                  candles={[] as CandleItem[]}
-                  engineOutput={engineOutput}
-                  loading={false}
-                  cached={false}
-                  delayed={false}
-                  error={null}
-                  onRefresh={handleUpload}
-                />
+                <ErrorBoundary onReset={handleReset}>
+                  <AnalysisChart
+                    symbol={result.analysis.symbol}
+                    timeframe={result.analysis.timeframe}
+                    candles={[] as CandleItem[]}
+                    engineOutput={engineOutput}
+                    loading={false}
+                    cached={false}
+                    delayed={false}
+                    error={null}
+                    onRefresh={handleUpload}
+                  />
+                </ErrorBoundary>
               ) : (
                 <p className="muted-sm">
                   ICT/SMC analysis did not produce qualified setups from the extracted chart data. The screenshot was still processed ({result.source}).

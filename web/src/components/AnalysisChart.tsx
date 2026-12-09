@@ -421,6 +421,7 @@ export function AnalysisChart({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [chartError, setChartError] = useState<string | null>(null);
   const [orderFlowData, setOrderFlowData] = useState<{ delta: number; cvd: number; buyVol: number; sellVol: number } | null>(null);
   const [showOrderFlow, setShowOrderFlow] = useState(false);
 
@@ -551,19 +552,39 @@ export function AnalysisChart({
     const el = chartWrapRef.current;
     if (!el) return;
 
-    // Debug logging for screenshot analysis
+    try {
+    setChartError(null);
+
+    // Debug logging for screenshot analysis: what the chart actually receives
     const isScreenshotAnalysis = !hasCandles && engineOutput !== null;
     if (isScreenshotAnalysis) {
+      const countInvalid = (arr: unknown[] | undefined, field: string) =>
+        (arr ?? []).filter((x) => {
+          if (!x || typeof x !== 'object') return true;
+          const v = (x as Record<string, unknown>)[field];
+          return typeof v !== 'number' || !Number.isFinite(v);
+        }).length;
+      const zones = engineOutput?.zones;
+      const badZones = (zones ?? []).filter(
+        (z) => !z || !Number.isFinite((z as { top?: number }).top) || !Number.isFinite((z as { bottom?: number }).bottom),
+      ).length;
       console.debug('[AnalysisChart] Screenshot analysis mode', {
         hasCandles,
         hasEngineOutput: !!engineOutput,
-        engineOutputKeys: engineOutput ? Object.keys(engineOutput) : [],
         trend: engineOutput?.trend,
         levelsCount: engineOutput?.levels?.length,
         zonesCount: engineOutput?.zones?.length,
         liquidityCount: engineOutput?.liquidity?.length,
         structureCount: engineOutput?.structure?.length,
         setupsCount: engineOutput?.setups?.length,
+        invalidLevels: countInvalid(engineOutput?.levels as unknown[] | undefined, 'price'),
+        invalidZones: badZones,
+        invalidLiquidity: countInvalid(engineOutput?.liquidity as unknown[] | undefined, 'price'),
+        invalidStructure: countInvalid(engineOutput?.structure as unknown[] | undefined, 'price'),
+        invalidSetups: countInvalid(engineOutput?.setups as unknown[] | undefined, 'entry'),
+        candlesCount: candles.length,
+        candleMin: candles.length ? Math.min(...candles.map((c) => c.low)) : null,
+        candleMax: candles.length ? Math.max(...candles.map((c) => c.high)) : null,
       });
     }
 
@@ -665,19 +686,29 @@ export function AnalysisChart({
         },
       });
 
-      // Compute price range from engine output levels/zones
+      // Compute price range from engine output levels/zones (null-safe)
       const allPrices: number[] = [];
-      engineOutput.levels?.forEach((l) => Number.isFinite(l.price) && allPrices.push(l.price));
-      engineOutput.zones?.forEach((z) => {
-        Number.isFinite(z.top) && allPrices.push(z.top);
-        Number.isFinite(z.bottom) && allPrices.push(z.bottom);
+      engineOutput.levels?.forEach((l) => {
+        if (l && Number.isFinite(l.price)) allPrices.push(l.price);
       });
-      engineOutput.liquidity?.forEach((l) => Number.isFinite(l.price) && allPrices.push(l.price));
-      engineOutput.structure?.forEach((s) => Number.isFinite(s.price) && allPrices.push(s.price));
+      engineOutput.zones?.forEach((z) => {
+        if (!z) return;
+        if (Number.isFinite(z.top)) allPrices.push(z.top);
+        if (Number.isFinite(z.bottom)) allPrices.push(z.bottom);
+      });
+      engineOutput.liquidity?.forEach((l) => {
+        if (l && Number.isFinite(l.price)) allPrices.push(l.price);
+      });
+      engineOutput.structure?.forEach((s) => {
+        if (s && Number.isFinite(s.price)) allPrices.push(s.price);
+      });
       engineOutput.setups?.forEach((s) => {
-        Number.isFinite(s.entry) && allPrices.push(s.entry);
-        Number.isFinite(s.stop) && allPrices.push(s.stop);
-        s.targets.forEach((t) => Number.isFinite(t) && allPrices.push(t));
+        if (!s) return;
+        if (Number.isFinite(s.entry)) allPrices.push(s.entry);
+        if (Number.isFinite(s.stop)) allPrices.push(s.stop);
+        if (Array.isArray(s.targets)) {
+          s.targets.forEach((t) => Number.isFinite(t) && allPrices.push(t));
+        }
       });
 
       // Clean up previous range series
@@ -701,10 +732,12 @@ export function AnalysisChart({
           lastValueVisible: false,
           priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
         });
-        // Add two invisible points at min and max to set the scale
+        // Add two invisible points at min and max to set the scale.
+        // Use numeric UTC timestamps — string times must be YYYY-MM-DD in
+        // lightweight-charts v5, and bare '0'/'1' throw inside setData.
         rangeSeries.setData([
-          { time: '0' as Time, value: rangeMin },
-          { time: '1' as Time, value: rangeMax },
+          { time: 0 as unknown as Time, value: rangeMin },
+          { time: 60 as unknown as Time, value: rangeMax },
         ]);
         rangeSeriesRef.current = rangeSeries;
         chart.priceScale('right').applyOptions({ autoScale: false });
@@ -724,7 +757,8 @@ export function AnalysisChart({
       };
 
       engineOutput.zones?.forEach((zone) => {
-        if (!Number.isFinite(zone.top) || !Number.isFinite(zone.bottom)) return;
+        if (!zone || !Number.isFinite(zone.top) || !Number.isFinite(zone.bottom)) return;
+        if (zone.top <= zone.bottom) return; // invalid box, skip
         const mid = (zone.top + zone.bottom) / 2;
         const color = zoneColors[zone.type] ?? '#94a3b8';
         const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
@@ -753,7 +787,7 @@ export function AnalysisChart({
       };
 
       engineOutput.levels?.forEach((level) => {
-        if (!Number.isFinite(level.price)) return;
+        if (!level || !Number.isFinite(level.price)) return;
         const style = levelStyles[level.type] ?? { color: '#94a3b8', dashed: false };
         const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
         priceLinesRef.current.push(addPriceLine(series, level.price, {
@@ -768,7 +802,7 @@ export function AnalysisChart({
 
       // Render liquidity pools
       engineOutput.liquidity?.forEach((liq) => {
-        if (!Number.isFinite(liq.price)) return;
+        if (!liq || !Number.isFinite(liq.price)) return;
         const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
         priceLinesRef.current.push(addPriceLine(series, liq.price, {
           color: liq.swept ? '#94a3b8' : '#fbbf24',
@@ -782,7 +816,7 @@ export function AnalysisChart({
 
       // Render structure points
       engineOutput.structure?.forEach((struct) => {
-        if (!Number.isFinite(struct.price)) return;
+        if (!struct || !Number.isFinite(struct.price)) return;
         const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
         priceLinesRef.current.push(addPriceLine(series, struct.price, {
           color: struct.type === 'CHoCH' ? '#f472b6' : '#38bdf8',
@@ -796,14 +830,16 @@ export function AnalysisChart({
 
       // Render setup entry/sl/tp
       engineOutput.setups?.forEach((setup) => {
+        if (!setup) return;
         const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
+        const dirLabel = typeof setup.direction === 'string' ? setup.direction.toUpperCase() : 'SETUP';
         if (Number.isFinite(setup.entry)) {
           priceLinesRef.current.push(addPriceLine(series, setup.entry, {
             color: '#38bdf8',
             dashed: false,
             width: 2,
             axisLabel: isAxisLabel,
-            title: `${setup.direction.toUpperCase()} ENTRY`,
+            title: `${dirLabel} ENTRY`,
           }));
           if (isAxisLabel) axisLabelCount++;
         }
@@ -816,6 +852,7 @@ export function AnalysisChart({
             title: 'STOP LOSS',
           }));
         }
+        if (!Array.isArray(setup.targets)) return;
         setup.targets.forEach((tp, idx) => {
           if (Number.isFinite(tp)) {
             priceLinesRef.current.push(addPriceLine(series, tp, {
@@ -840,8 +877,18 @@ export function AnalysisChart({
       return; // Skip normal candlestick rendering
     }
 
-    // Normal candlestick mode
-    const visible = candles.slice(-VISIBLE_CANDLES);
+    // Normal candlestick mode (drop candles with non-finite OHLC or unparseable time)
+    const visible = candles
+      .filter(
+        (c) =>
+          c &&
+          Number.isFinite(c.open) &&
+          Number.isFinite(c.high) &&
+          Number.isFinite(c.low) &&
+          Number.isFinite(c.close) &&
+          Number.isFinite(candleTime(c.ts)),
+      )
+      .slice(-VISIBLE_CANDLES);
     visibleCandlesRef.current = visible;
     series.setData(
       visible.map((c) => ({
@@ -885,6 +932,7 @@ export function AnalysisChart({
     }
 
     const renderItem = (item: OverlayFilterOutput['items'][number]) => {
+      if (!item || !Number.isFinite(item.price)) return;
       const add = (price: number, opts: Parameters<typeof addPriceLine>[2]) =>
         priceLinesRef.current.push(addPriceLine(series, price, opts));
 
@@ -970,7 +1018,8 @@ export function AnalysisChart({
     let axisLabelCount = 0;
 
     for (const marker of confirmedMarkers) {
-      if (marker.timeframe !== timeframe) continue;
+      if (!marker || marker.timeframe !== timeframe) continue;
+      if (!marker.priceRange || !Number.isFinite(marker.priceRange.mid)) continue;
       const style = markerStyle(marker.kind, marker.status as MarkerStatusWeb);
       const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
       const { top, bottom, mid } = marker.priceRange;
@@ -1010,7 +1059,8 @@ export function AnalysisChart({
     // Render worker provisional markers as dashed lines with arrow indicators
     if (workerState?.provisionalMarkers) {
       for (const marker of workerState.provisionalMarkers) {
-        if (marker.timeframe !== timeframe) continue;
+        if (!marker || marker.timeframe !== timeframe) continue;
+        if (!marker.priceRange || !Number.isFinite(marker.priceRange.mid)) continue;
         const color = marker.direction === 'long' ? '#22c55e' : marker.direction === 'short' ? '#ef4444' : '#94a3b8';
         const dir = marker.direction;
         const arrowChar = dir === 'long' ? '▲' : dir === 'short' ? '▼' : '–';
@@ -1022,6 +1072,13 @@ export function AnalysisChart({
           title: `${arrowChar} ${marker.reason} (forming)`,
         }));
       }
+    }
+    } catch (err) {
+      // Never let a Lightweight Charts call (bad time, bad price, null entry)
+      // crash the whole app — show a readable message instead of a blank page.
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('[AnalysisChart] chart effect failed:', err);
+      setChartError(msg);
     }
   }, [candles, engineOutput, symbol, timeframe, isFullscreen, workerState]);
 
@@ -1164,6 +1221,11 @@ export function AnalysisChart({
 
       {error && <p className="error-text">{error}</p>}
       {exportError && <p className="error-text">{exportError}</p>}
+      {chartError && (
+        <p className="error-text" role="alert">
+          Chart failed to render: {chartError}
+        </p>
+      )}
 
       {/* Debug line behind ?debug=1 */}
       {(() => {
@@ -1202,7 +1264,9 @@ export function AnalysisChart({
             {activeSetup.entryPrice && <span>Entry: {formatPrice(activeSetup.entryPrice)}</span>}
             {activeSetup.stopPrice && <span>SL: {formatPrice(activeSetup.stopPrice)}</span>}
             {activeSetup.targetPrice && <span>TP: {formatPrice(activeSetup.targetPrice)}</span>}
-            {activeSetup.sweptPool && <span>Swept: {activeSetup.sweptPool.price.toFixed(2)} ({activeSetup.sweptPool.timeframe})</span>}
+            {activeSetup.sweptPool && Number.isFinite(activeSetup.sweptPool.price) && (
+              <span>Swept: {Number(activeSetup.sweptPool.price).toFixed(2)} ({String(activeSetup.sweptPool.timeframe ?? '')})</span>
+            )}
           </div>
         </div>
       )}
@@ -1259,6 +1323,7 @@ export function AnalysisChart({
           {confirmedMarkers
             .filter((m) => m.timeframe === timeframe)
             .slice(0, 8)
+            .filter((m) => m && m.priceRange && Number.isFinite(m.priceRange.mid))
             .map((marker) => {
               const style = markerStyle(marker.kind, marker.status as MarkerStatusWeb);
               return (
@@ -1280,10 +1345,10 @@ export function AnalysisChart({
       )}
 
       <div ref={chartWrapRef} className="chart-canvas-wrap">
-        {loading && !hasCandles && (
+        {loading && !hasCandles && !isScreenshotMode && (
           <div className="loading-overlay">Loading candles…</div>
         )}
-        {!loading && !hasCandles && (
+        {!loading && !hasCandles && !isScreenshotMode && (
           <div className="empty-overlay">
             No candles available yet. Click "Save & Run Analysis" to fetch market data.
           </div>
@@ -1295,12 +1360,12 @@ export function AnalysisChart({
           Click <strong>"Save &amp; Run Analysis"</strong> to generate ICT/SMC analysis (counts
           against your monthly quota).
         </p>
-      ) : engineOutput.setups.length > 0 ? (
+      ) : Array.isArray(engineOutput.setups) && engineOutput.setups.length > 0 ? (
         <>
           {overlayResultRef.current?.entrySetup && (
             <div className="setup-callout">
               <span className="chip chip-outline" style={{ borderColor: '#38bdf8', color: '#38bdf8' }}>
-                {overlayResultRef.current.entrySetup.direction!.toUpperCase()} ENTRY
+                {String(overlayResultRef.current.entrySetup.direction ?? 'setup').toUpperCase()} ENTRY
               </span>
               <span className="muted-sm">
                 Entry {formatPrice(overlayResultRef.current.entrySetup.price)} ·{' '}
@@ -1313,14 +1378,14 @@ export function AnalysisChart({
             </div>
           )}
           <div className="setup-list">
-            {engineOutput.setups.map((setup, idx) => (
+            {(Array.isArray(engineOutput.setups) ? engineOutput.setups : []).map((setup, idx) => (
               <div key={idx} className="setup-card">
                 <strong className={setup.direction === 'long' ? 'text-bull' : 'text-bear'}>
-                  {setup.direction.toUpperCase()} Setup ({formatRR(setup.rr)}R)
+                  {String(setup.direction ?? 'setup').toUpperCase()} Setup ({formatRR(setup.rr)}R)
                 </strong>
                 <span className="muted-sm">
                   Entry {formatPrice(setup.entry)} · SL {formatPrice(setup.stop)} · TP{' '}
-                  {setup.targets.map(formatPrice).join(', ')}
+                  {(Array.isArray(setup.targets) ? setup.targets : []).map(formatPrice).join(', ')}
                 </span>
               </div>
             ))}
