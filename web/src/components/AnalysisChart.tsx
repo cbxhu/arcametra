@@ -387,6 +387,47 @@ export function AnalysisChart({
   const trendClass =
     trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
 
+  // Confirmed markers: from live engine worker, or server multi-TF as fallback
+  const confirmedMarkers: Array<{ kind: string; status: string; priceRange: { top: number; bottom: number; mid: number }; timeframe: string; reason: string }> = [];
+  if (workerState?.confirmedMarkers?.length) {
+    confirmedMarkers.push(...workerState.confirmedMarkers as any);
+  } else if (multiTf?.markers?.[timeframe]) {
+    confirmedMarkers.push(...multiTf.markers[timeframe]);
+  }
+
+  const MARKER_COLOR: Record<string, { color: string; dashed: boolean }> = {
+    swing_high: { color: '#ef4444', dashed: false },
+    swing_low: { color: '#22c55e', dashed: false },
+    bos: { color: '#38bdf8', dashed: true },
+    choch: { color: '#f472b6', dashed: true },
+    fvg: { color: '#22c55e', dashed: false },
+    ob: { color: '#fb923c', dashed: false },
+    breaker: { color: '#a78bfa', dashed: true },
+    eqh: { color: '#fbbf24', dashed: true },
+    eql: { color: '#fbbf24', dashed: true },
+    liquidity_pool: { color: '#fbbf24', dashed: true },
+    liquidity_pool_1d: { color: '#ef4444', dashed: true },
+    liquidity_pool_4h: { color: '#f59e0b', dashed: true },
+    liquidity_pool_1h: { color: '#f97316', dashed: true },
+    sweep: { color: '#ef4444', dashed: true },
+    session_level: { color: '#60a5fa', dashed: true },
+    pd_array: { color: '#c084fc', dashed: true },
+    premium: { color: '#ef4444', dashed: true },
+    discount: { color: '#22c55e', dashed: true },
+    equilibrium: { color: '#a78bfa', dashed: true },
+    internal_trigger: { color: '#38bdf8', dashed: true },
+  } as const;
+
+  type MarkerStatusWeb = 'fresh' | 'tested' | 'mitigated' | 'invalidated' | 'provisional';
+
+  function markerStyle(kind: string, status: MarkerStatusWeb): { color: string; dashed: boolean } {
+    const base = MARKER_COLOR[kind] ?? { color: '#94a3b8', dashed: false };
+    if (status === 'mitigated' || status === 'invalidated') {
+      return { color: '#64748b', dashed: true };
+    }
+    return base;
+  }
+
   // Order flow for crypto (BTCUSDT, ETHUSDT only)
   useEffect(() => {
     const isCrypto = ['BTCUSDT', 'ETHUSDT'].includes(symbol);
@@ -633,6 +674,22 @@ export function AnalysisChart({
       }
     };
 
+    // Render confirmed markers (computed in component body)
+    let axisLabelCount = 0;
+    for (const marker of confirmedMarkers) {
+        if (marker.timeframe !== timeframe) continue;
+        const style = markerStyle(marker.kind, marker.status as MarkerStatusWeb);
+        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
+        priceLinesRef.current.push(addPriceLine(series, marker.priceRange.mid, {
+          color: style.color,
+          dashed: style.dashed,
+          width: 1,
+          axisLabel: isAxisLabel,
+          title: `${marker.reason} (${marker.kind})`,
+        }));
+        if (isAxisLabel) axisLabelCount++;
+      }
+
     if (overlayResult) {
       overlayResult.items.forEach(renderItem);
       overlayResultRef.current = overlayResult;
@@ -876,6 +933,33 @@ export function AnalysisChart({
               </span>
             ) : null;
           })}
+        </div>
+      )}
+
+      {/* Marker label legend */}
+      {hasAnalysis && confirmedMarkers.length > 0 && (
+        <div className="marker-legend">
+          <span className="muted-sm">Markers</span>
+          {confirmedMarkers
+            .filter((m) => m.timeframe === timeframe)
+            .slice(0, 8)
+            .map((marker) => {
+              const style = markerStyle(marker.kind, marker.status as MarkerStatusWeb);
+              return (
+                <span
+                  key={marker.reason + marker.priceRange.mid}
+                  className="chip chip-outline"
+                  style={{
+                    borderColor: style.color,
+                    color: style.color,
+                    background: style.color + '15',
+                  }}
+                  title={marker.reason}
+                >
+                  {marker.kind.replace('_', ' ').toUpperCase()}
+                </span>
+              );
+            })}
         </div>
       )}
 
