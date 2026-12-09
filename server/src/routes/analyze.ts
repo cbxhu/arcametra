@@ -18,6 +18,8 @@ import {
   setCachedMultiTfAnalysis,
   type MultiTfResult,
   type EngineMarker,
+  type LiquidityPool,
+  type TopDownResult,
 } from '../engine/multiTf.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
@@ -76,6 +78,17 @@ interface AnalyzeResponse {
     timeframes: Record<string, EngineOutput>;
     markers: Record<string, EngineMarker[]>;
     meta: MultiTfResult['meta'];
+    // Top-down liquidity model
+    liquidity: {
+      pools: LiquidityPool[];
+      contexts: Record<string, {
+        timeframe: string;
+        bias: string;
+        dealingRange: { high: number; low: number; equilibrium: number } | null;
+        limitedData: boolean;
+      }>;
+      setupFlow: TopDownResult['setupFlow'];
+    };
   };
 }
 
@@ -308,6 +321,21 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           timeframes: Object.fromEntries(multiTfResult.timeframes),
           markers: Object.fromEntries(multiTfResult.markers),
           meta: multiTfResult.meta,
+          liquidity: {
+            pools: multiTfResult.liquidity.liquidityPools,
+            contexts: Object.fromEntries(
+              Array.from(multiTfResult.liquidity.contexts.entries()).map(([tf, ctx]) => [
+                tf,
+                {
+                  timeframe: ctx.timeframe,
+                  bias: ctx.bias,
+                  dealingRange: ctx.dealingRange,
+                  limitedData: ctx.limitedData,
+                },
+              ]),
+            ),
+            setupFlow: multiTfResult.liquidity.setupFlow,
+          },
         },
       };
 
