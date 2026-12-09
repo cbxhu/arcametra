@@ -157,7 +157,7 @@ test('listAdminUsers requires super admin', async () => {
   };
   await assert.rejects(
     () => listAdminUsers({ supabase: chainableMock(handlers) }, 'caller-1', {}),
-    /super_admin_required/,
+    /permission_denied: users.read/,
   );
 });
 
@@ -168,11 +168,11 @@ test('listAdminUsers returns users with usage for super admin', async () => {
     {},
   );
   assert.equal(result.total, 1);
-  assert.equal(result.users.length, 1);
-  assert.equal(result.users[0].email, 'trader@example.com');
-  assert.equal(result.users[0].plan, 'free');
-  assert.equal(result.users[0].is_banned, false);
-  assert.equal(result.users[0].monthly_usage, 3);
+  assert.equal(result.items.length, 1);
+  assert.equal(result.items[0].email, 'trader@example.com');
+  assert.equal(result.items[0].plan, 'free');
+  assert.equal(result.items[0].is_banned, false);
+  assert.equal(result.items[0].monthly_usage, 3);
 });
 
 test('getAdminUser returns null for missing user', async () => {
@@ -237,8 +237,10 @@ test('updateUserPlan rejects non-super admin', async () => {
         'user-1',
         'pro',
         null,
+        'reason for testing',
+        '127.0.0.1',
       ),
-    /super_admin_required/,
+    /permission_denied: users.plan/,
   );
 });
 
@@ -263,6 +265,8 @@ test('updateUserPlan rejects modifying own plan', async () => {
         'caller-1',
         'pro',
         null,
+        'reason for testing',
+        '127.0.0.1',
       ),
     /cannot_modify_own_plan/,
   );
@@ -288,9 +292,10 @@ test('setUserBanStatus rejects non-super admin', async () => {
         'caller-1',
         'user-1',
         true,
-        'spam',
+        'spam reason',
+        '127.0.0.1',
       ),
-    /super_admin_required/,
+    /permission_denied: users.ban/,
   );
 });
 
@@ -330,6 +335,8 @@ test('insertAuditLog inserts entry', async () => {
     'test_action',
     'target-1',
     { foo: 'bar' },
+    '127.0.0.1',
+    'test reason',
   );
   assert.equal(insertCalled, true);
 });
@@ -349,6 +356,6 @@ test('listAuditLog requires super admin', async () => {
   };
   await assert.rejects(
     () => listAuditLog({ supabase: chainableMock(handlers) }, 'caller-1', {}),
-    /super_admin_required/,
+    /permission_denied: audit.read/,
   );
 });
