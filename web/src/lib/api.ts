@@ -797,3 +797,51 @@ export async function fetchDeleteMe(accessToken: string): Promise<{ ok: boolean;
   }
   return data as never;
 }
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  currency: string;
+  country: string;
+  timestamp: string;
+  impact: 'high' | 'medium' | 'low' | 'holiday';
+  previous: string | null;
+  forecast: string | null;
+  actual: string | null;
+  source: string;
+}
+
+export interface CalendarResponse {
+  events: CalendarEvent[];
+  from: string;
+  to: string;
+  cacheAgeMinutes: number;
+  cached: boolean;
+}
+
+export async function fetchCalendar(
+  accessToken: string,
+  params?: {
+    from?: string;
+    to?: string;
+    impact?: string;
+    currency?: string;
+  },
+): Promise<CalendarResponse> {
+  const searchParams = new URLSearchParams();
+  if (params?.from) searchParams.set('from', params.from);
+  if (params?.to) searchParams.set('to', params.to);
+  if (params?.impact) searchParams.set('impact', params.impact);
+  if (params?.currency) searchParams.set('currency', params.currency);
+
+  const res = await fetch(`${webEnv.apiUrl}/api/calendar?${searchParams.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as CalendarResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}

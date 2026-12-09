@@ -77,6 +77,7 @@ export const env = {
 
   superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   newsApiKey: process.env.NEWS_API_KEY?.trim() ?? '',
+  fredApiKey: normalizeSecret(process.env.FRED_API_KEY, 'FRED_API_KEY'),
 
   // LLM provider selection: 'groq' or 'nvidia'. Defaults to 'groq' when a
   // Groq API key is present, otherwise 'nvidia'.
