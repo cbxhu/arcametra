@@ -533,6 +533,7 @@ export async function fetchAdminUsers(
     banned?: string;
     trial?: string;
   },
+  forceRefresh = false,
 ): Promise<AdminListResponse> {
   const searchParams = new URLSearchParams();
   if (params?.page) searchParams.set('page', String(params.page));
@@ -552,8 +553,10 @@ export async function fetchAdminUsers(
     searchParams.get('banned') ?? 'null',
     searchParams.get('trial') ?? 'null',
   );
-  const cached = adminUsersCache.get(key);
-  if (cached) return cached;
+  if (!forceRefresh) {
+    const cached = adminUsersCache.get(key);
+    if (cached) return cached;
+  }
 
   const res = await fetch(`${webEnv.apiUrl}/api/admin/users?${searchParams.toString()}`, {
     headers: {
