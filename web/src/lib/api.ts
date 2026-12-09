@@ -451,6 +451,21 @@ export interface AdminUser {
   updated_at: string | null;
   monthly_usage: number;
   monthly_limit: number | null;
+  trial_ends_at: string | null;
+  last_sign_in_at: string | null;
+}
+
+export interface AdminUserDetail extends AdminUser {
+  admin_note: string | null;
+  recentPayments: Array<{
+    id: string;
+    plan: string;
+    network: string;
+    amount_usdt: number;
+    status: string;
+    created_at: string;
+    tx_hash: string | null;
+  }>;
 }
 
 export interface AdminListResponse {
@@ -463,11 +478,49 @@ export interface AdminListResponse {
 export interface UpdatePlanBody {
   plan: PlanTier;
   plan_expires_at: string | null;
+  reason: string;
 }
 
 export interface BanUserBody {
   is_banned: boolean;
   reason?: string | null;
+}
+
+export interface ExtendPlanBody {
+  days: number;
+  reason: string;
+}
+
+export interface ResetQuotaBody {
+  reason: string;
+}
+
+export interface RevokeSessionsBody {
+  reason: string;
+}
+
+export interface SetNoteBody {
+  note: string;
+}
+
+function transformAdminUser(data: Record<string, unknown>): AdminUser {
+  const camel = toCamelCase(data);
+  return {
+    id: (camel.id as string) ?? '',
+    email: (camel.email as string) ?? '',
+    plan: ((camel.plan as string) ?? 'free') as PlanTier,
+    plan_expires_at: (camel.planExpiresAt as string | null) ?? null,
+    is_super_admin: (camel.isSuperAdmin as boolean) ?? false,
+    is_banned: (camel.isBanned as boolean) ?? false,
+    banned_at: (camel.bannedAt as string | null) ?? null,
+    banned_reason: (camel.bannedReason as string | null) ?? null,
+    created_at: (camel.createdAt as string) ?? '',
+    updated_at: (camel.updatedAt as string | null) ?? null,
+    monthly_usage: (camel.monthlyUsage as number) ?? 0,
+    monthly_limit: (camel.monthlyLimit as number | null) ?? null,
+    trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
+    last_sign_in_at: (camel.lastSignInAt as string | null) ?? null,
+  };
 }
 
 export async function fetchAdminUsers(
@@ -478,6 +531,7 @@ export async function fetchAdminUsers(
     search?: string;
     plan?: string;
     banned?: string;
+    trial?: string;
   },
 ): Promise<AdminListResponse> {
   const searchParams = new URLSearchParams();
@@ -486,6 +540,7 @@ export async function fetchAdminUsers(
   if (params?.search) searchParams.set('search', params.search);
   if (params?.plan) searchParams.set('plan', params.plan);
   if (params?.banned !== undefined) searchParams.set('banned', params.banned);
+  if (params?.trial) searchParams.set('trial', params.trial);
 
   const key = clientCacheKey(
     'admin:users',
@@ -495,6 +550,7 @@ export async function fetchAdminUsers(
     searchParams.get('search') ?? 'null',
     searchParams.get('plan') ?? 'null',
     searchParams.get('banned') ?? 'null',
+    searchParams.get('trial') ?? 'null',
   );
   const cached = adminUsersCache.get(key);
   if (cached) return cached;
@@ -504,12 +560,18 @@ export async function fetchAdminUsers(
       Authorization: `Bearer ${accessToken}`,
     },
   });
-  const data = (await res.json()) as AdminListResponse & ApiErrorPayload;
+  const data = (await res.json()) as { items: Record<string, unknown>[]; total: number; page: number; pageSize: number } & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
-  adminUsersCache.set(key, data);
-  return data;
+  const result: AdminListResponse = {
+    users: (data.items || []).map(transformAdminUser),
+    total: (data.total as number) ?? 0,
+    page: (data.page as number) ?? 1,
+    pageSize: (data.pageSize as number) ?? 20,
+  };
+  adminUsersCache.set(key, result);
+  return result;
 }
 
 export async function fetchAdminUser(
@@ -521,11 +583,11 @@ export async function fetchAdminUser(
       Authorization: `Bearer ${accessToken}`,
     },
   });
-  const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
-  return data;
+  return transformAdminUser(data);
 }
 
 export async function updateAdminUserPlan(
@@ -541,11 +603,11 @@ export async function updateAdminUserPlan(
     },
     body: JSON.stringify(body),
   });
-  const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
-  return data;
+  return transformAdminUser(data);
 }
 
 export async function setAdminUserBan(
@@ -561,11 +623,11 @@ export async function setAdminUserBan(
     },
     body: JSON.stringify(body),
   });
-  const data = (await res.json()) as AdminUser & ApiErrorPayload;
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
-  return data;
+  return transformAdminUser(data);
 }
 
 export interface SymbolHealthEntry {
@@ -844,4 +906,451 @@ export async function fetchCalendar(
     throw new ApiError(res.status, data);
   }
   return data;
+}
+
+// Transform snake_case server responses to camelCase
+function toCamelCase<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    const camelKey = key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+    result[camelKey] = value;
+  }
+  return result;
+}
+
+export interface AdminOverview {
+  usersByPlan: { free: number; pro: number; max: number };
+  signups24h: number;
+  signups7d: number;
+  activeTrials: number;
+  trialsEndingIn7Days: number;
+  analysesThisMonth: number;
+  pendingPaymentReviews: number;
+  lastTickTime: string | null;
+  lastPaymentsCronTime: string | null;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  admin_id: string;
+  admin_email: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string;
+  ip: string | null;
+  created_at: string;
+}
+
+export interface AuditLogResponse {
+  items: AuditLogEntry[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface PendingPayment {
+  id: string;
+  user_id: string;
+  user_email: string;
+  plan: 'pro' | 'max';
+  network: string;
+  amount_usdt: number;
+  tx_hash: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface PendingPaymentsResponse {
+  items: PendingPayment[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+function transformAdminOverview(data: Record<string, unknown>): AdminOverview {
+  const camel = toCamelCase(data);
+  return {
+    usersByPlan: {
+      free: (camel.usersByPlan as { free: number; pro: number; max: number } | undefined)?.free ?? 0,
+      pro: (camel.usersByPlan as { free: number; pro: number; max: number } | undefined)?.pro ?? 0,
+      max: (camel.usersByPlan as { free: number; pro: number; max: number } | undefined)?.max ?? 0,
+    },
+    signups24h: (camel.signups24h as number) ?? 0,
+    signups7d: (camel.signups7d as number) ?? 0,
+    activeTrials: (camel.activeTrials as number) ?? 0,
+    trialsEndingIn7Days: (camel.trialsEndingIn7Days as number) ?? 0,
+    analysesThisMonth: (camel.analysesThisMonth as number) ?? 0,
+    pendingPaymentReviews: (camel.pendingPaymentReviews as number) ?? 0,
+    lastTickTime: (camel.lastTickTime as string | null) ?? null,
+    lastPaymentsCronTime: (camel.lastPaymentsCronTime as string | null) ?? null,
+  };
+}
+
+export async function fetchAdminOverview(
+  accessToken: string,
+): Promise<AdminOverview> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/overview`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return transformAdminOverview(data);
+}
+
+export interface AdminRow {
+  id: string;
+  email: string;
+  plan: PlanTier;
+  plan_expires_at: string | null;
+  is_banned: boolean;
+  is_super_admin: boolean;
+  monthly_usage: number;
+  monthly_limit: number | null;
+  created_at: string;
+  permissions?: string[];
+  created_by?: string;
+}
+
+function transformAdminRow(data: Record<string, unknown>): AdminRow {
+  const camel = toCamelCase(data);
+  return {
+    id: (camel.userId as string) ?? '',
+    email: (camel.email as string) ?? '',
+    plan: 'free' as PlanTier,
+    plan_expires_at: (camel.planExpiresAt as string | null) ?? null,
+    is_banned: (camel.isBanned as boolean) ?? false,
+    is_super_admin: (camel.role as string) === 'super_admin',
+    monthly_usage: 0,
+    monthly_limit: null,
+    created_at: (camel.createdAt as string) ?? '',
+    permissions: camel.permissions ? (camel.permissions as string[]) : undefined,
+    created_by: (camel.createdBy as string | undefined),
+  };
+}
+
+export async function fetchAdminAdmins(
+  accessToken: string,
+): Promise<AdminRow[]> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/admins`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as { items: Record<string, unknown>[]; total: number; page: number; pageSize: number } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return (data.items || []).map(transformAdminRow);
+}
+
+export async function upsertAdmin(
+  accessToken: string,
+  body: { email: string; is_super_admin: boolean; role?: string; permissions?: string[] },
+): Promise<AdminRow> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/admins`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return transformAdminRow(data);
+}
+
+export async function removeAdmin(
+  accessToken: string,
+  adminId: string,
+): Promise<{ ok: boolean }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/admins/${encodeURIComponent(adminId)}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as { ok: boolean } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return { ok: data.ok ?? true };
+}
+
+export async function fetchServerConfig(
+  accessToken: string,
+): Promise<Record<string, unknown>> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/config`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+function transformPendingPayment(data: Record<string, unknown>): PendingPayment {
+  const camel = toCamelCase(data);
+  return {
+    id: (camel.id as string) ?? '',
+    user_id: (camel.userId as string) ?? '',
+    user_email: (camel.userEmail as string) ?? '',
+    plan: ((camel.plan as string) ?? 'pro') as 'pro' | 'max',
+    network: (camel.network as string) ?? '',
+    amount_usdt: (camel.amountUsdt as number) ?? 0,
+    tx_hash: (camel.txHash as string | null) ?? null,
+    status: (camel.status as string) ?? '',
+    created_at: (camel.createdAt as string) ?? '',
+  };
+}
+
+export async function fetchPendingPayments(
+  accessToken: string,
+  params?: { page?: number; pageSize?: number },
+): Promise<PendingPaymentsResponse> {
+  const searchParams = new URLSearchParams();
+  if (params?.page) searchParams.set('page', String(params.page));
+  if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
+
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/pending-payments?${searchParams.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as { payments: Record<string, unknown>[]; total: number } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return {
+    items: (data.payments || []).map(transformPendingPayment),
+    total: (data.total as number) ?? 0,
+    page: 1,
+    pageSize: 20,
+  };
+}
+
+function transformAdminUserDetail(data: Record<string, unknown>): AdminUserDetail {
+  const camel = toCamelCase(data);
+  return {
+    id: (camel.id as string) ?? '',
+    email: (camel.email as string) ?? '',
+    plan: ((camel.plan as string) ?? 'free') as PlanTier,
+    plan_expires_at: (camel.planExpiresAt as string | null) ?? null,
+    is_super_admin: (camel.isSuperAdmin as boolean) ?? false,
+    is_banned: (camel.isBanned as boolean) ?? false,
+    banned_at: (camel.bannedAt as string | null) ?? null,
+    banned_reason: (camel.bannedReason as string | null) ?? null,
+    created_at: (camel.createdAt as string) ?? '',
+    updated_at: (camel.updatedAt as string | null) ?? null,
+    monthly_usage: (camel.monthlyUsage as number) ?? 0,
+    monthly_limit: (camel.monthlyLimit as number | null) ?? null,
+    trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
+    last_sign_in_at: (camel.lastSignInAt as string | null) ?? null,
+    admin_note: (camel.adminNotes as string | null) ?? null,
+    recentPayments: ((camel.recentPayments as Record<string, unknown>[]) ?? []).map(p => {
+      const cp = toCamelCase(p);
+      return {
+        id: (cp.id as string) ?? '',
+        plan: (cp.invoicePlan as string) ?? '',
+        network: (cp.network as string) ?? '',
+        amount_usdt: (cp.invoiceAmountUsdt as number) ?? 0,
+        status: (cp.invoiceStatus as string) ?? '',
+        created_at: (cp.detectedAt as string) ?? '',
+        tx_hash: (cp.txHash as string | null) ?? null,
+      };
+    }),
+  };
+}
+
+export async function fetchAdminUserDetail(
+  accessToken: string,
+  userId: string,
+): Promise<AdminUserDetail> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/detail`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return transformAdminUserDetail(data);
+}
+
+export async function extendAdminUserPlan(
+  accessToken: string,
+  userId: string,
+  body: { days: number; reason: string },
+): Promise<AdminUserDetail> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/extend`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return transformAdminUserDetail(data);
+}
+
+export async function resetAdminUserQuota(
+  accessToken: string,
+  userId: string,
+  body: { reason: string },
+): Promise<AdminUserDetail> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/reset-quota`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return transformAdminUserDetail(data);
+}
+
+export async function revokeAdminUserSessions(
+  accessToken: string,
+  userId: string,
+  body: { reason: string },
+): Promise<{ ok: boolean }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/revoke-sessions`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as { ok: boolean } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return { ok: data.ok ?? true };
+}
+
+export async function setAdminUserNote(
+  accessToken: string,
+  userId: string,
+  body: { note: string },
+): Promise<AdminUserDetail> {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/note`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return transformAdminUserDetail(data);
+}
+
+function transformAuditLogEntry(data: Record<string, unknown>): AuditLogEntry {
+  const camel = toCamelCase(data);
+  return {
+    id: (camel.id as string) ?? '',
+    admin_id: (camel.adminId as string) ?? '',
+    admin_email: (camel.adminEmail as string) ?? '',
+    action: (camel.action as string) ?? '',
+    target_type: (camel.targetType as string) ?? '',
+    target_id: (camel.targetId as string) ?? '',
+    before: (camel.before as Record<string, unknown> | null) ?? null,
+    after: (camel.after as Record<string, unknown> | null) ?? null,
+    reason: (camel.reason as string) ?? '',
+    ip: (camel.ip as string | null) ?? null,
+    created_at: (camel.createdAt as string) ?? '',
+  };
+}
+
+export async function fetchAuditLog(
+  accessToken: string,
+  params?: {
+    page?: number;
+    pageSize?: number;
+    adminId?: string;
+    action?: string;
+    from?: string;
+    to?: string;
+  },
+): Promise<AuditLogResponse> {
+  const searchParams = new URLSearchParams();
+  if (params?.page) searchParams.set('page', String(params.page));
+  if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
+  if (params?.adminId) searchParams.set('admin_id', params.adminId);
+  if (params?.action) searchParams.set('action', params.action);
+  if (params?.from) searchParams.set('from', params.from);
+  if (params?.to) searchParams.set('to', params.to);
+
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/audit-log?${searchParams.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as { entries: Record<string, unknown>[]; total: number; page: number; pageSize: number } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return {
+    items: (data.entries || []).map(transformAuditLogEntry),
+    total: (data.total as number) ?? 0,
+    page: (data.page as number) ?? 1,
+    pageSize: (data.pageSize as number) ?? 20,
+  };
+}
+
+export async function exportAuditLog(
+  accessToken: string,
+  params?: {
+    page?: number;
+    pageSize?: number;
+    adminId?: string;
+    action?: string;
+    from?: string;
+    to?: string;
+  },
+): Promise<string> {
+  const searchParams = new URLSearchParams();
+  if (params?.page) searchParams.set('page', String(params.page));
+  if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
+  if (params?.adminId) searchParams.set('admin_id', params.adminId);
+  if (params?.action) searchParams.set('action', params.action);
+  if (params?.from) searchParams.set('from', params.from);
+  if (params?.to) searchParams.set('to', params.to);
+  searchParams.set('format', 'csv');
+
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/audit-log?${searchParams.toString()}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  if (!res.ok) {
+    const data = (await res.json()) as ApiErrorPayload;
+    throw new ApiError(res.status, data);
+  }
+  return res.text();
 }
