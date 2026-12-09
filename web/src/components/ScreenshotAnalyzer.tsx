@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { AnalysisChart } from './AnalysisChart';
 import type { CandleItem, EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
-import { uploadScreenshot } from '../lib/api';
+import { uploadScreenshot, ApiError } from '../lib/api';
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_IMAGE_MB = 8;
@@ -17,6 +17,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<ScreenshotAnalysisResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [remainingQuota, setRemainingQuota] = useState<{ used: number; limit: number | null; remaining: number | null } | null>(null);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -68,8 +69,26 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const res = await uploadScreenshot(accessToken, base64, file.type);
 
       setResult(res);
+      // Update shared remaining quota from response
+      if (res.quota) {
+        setRemainingQuota({
+          used: res.quota.used ?? 0,
+          limit: res.quota.limit ?? null,
+          remaining: res.quota.remaining ?? null,
+        });
+      }
     } catch (err) {
-      if (err instanceof Error) {
+      if (err instanceof ApiError) {
+        if (err.status === 402) {
+          setError('Payment required: upgrade your plan to continue analyzing screenshots.');
+        } else if (err.status === 429) {
+          setError('Rate limited: please wait a moment before analyzing another screenshot.');
+        } else if (err.status === 403) {
+          setError('Monthly analysis quota reached. Upgrade to Pro or Max for more analyses.');
+        } else {
+          setError(err.message || 'Screenshot analysis failed');
+        }
+      } else if (err instanceof Error) {
         setError(err.message);
       } else {
         setError('Screenshot analysis failed');
@@ -288,6 +307,15 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             <div className="status-row">
               <span>Current Price</span>
               <strong>{result.extractedLevels.currentPrice.toFixed(2)}</strong>
+            </div>
+          )}
+          {remainingQuota && (
+            <div className="status-row">
+              <span>Quota Remaining</span>
+              <strong>
+                {remainingQuota.limit === null ? '∞' : remainingQuota.remaining ?? 0}
+                {remainingQuota.limit !== null ? ` / ${remainingQuota.limit}` : ''}
+              </strong>
             </div>
           )}
           <p className="muted-sm">
