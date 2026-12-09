@@ -104,9 +104,6 @@ test('ensureProfile retries reading briefly when trigger-created profile is not 
     plan: 'free' as const,
     plan_expires_at: null,
     telegram_user_id: null,
-    telegram_channel_link: null,
-    telegram_channel_link_created_at: null,
-    telegram_channel_link_expires_at: null,
     is_super_admin: false,
     created_at: NOW.toISOString(),
   };

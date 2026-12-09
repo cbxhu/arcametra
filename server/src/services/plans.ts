@@ -18,9 +18,6 @@ export interface ProfileRow {
   plan: PlanTier;
   plan_expires_at: string | null;
   telegram_user_id: number | null;
-  telegram_channel_link: string | null;
-  telegram_channel_link_created_at: string | null;
-  telegram_channel_link_expires_at: string | null;
   is_super_admin: boolean;
   created_at: string;
 }
@@ -97,10 +94,10 @@ export function buildQuotaSummary(month: string, limit: number | null, used: num
 }
 
 const PROFILE_COLUMNS_WITH_SUPER_ADMIN =
-  'id, email, plan, plan_expires_at, telegram_user_id, telegram_channel_link, telegram_channel_link_created_at, telegram_channel_link_expires_at, is_super_admin, created_at';
+  'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, created_at';
 
 const PROFILE_COLUMNS_WITHOUT_SUPER_ADMIN =
-  'id, email, plan, plan_expires_at, telegram_user_id, telegram_channel_link, telegram_channel_link_created_at, telegram_channel_link_expires_at, created_at';
+  'id, email, plan, plan_expires_at, telegram_user_id, created_at';
 
 let profilesHasSuperAdminColumn: boolean | null = null;
 
@@ -151,10 +148,7 @@ export async function ensureProfile(
       email: cached.email,
       plan: cached.plan,
       plan_expires_at: cached.planExpiresAt,
-      telegram_user_id: null, // cache doesn't store telegram fields; read again if needed
-      telegram_channel_link: null,
-      telegram_channel_link_created_at: null,
-      telegram_channel_link_expires_at: null,
+      telegram_user_id: null,
       is_super_admin: cached.isSuperAdmin,
       created_at: cached.updatedAt ?? '',
     } as ProfileRow;
