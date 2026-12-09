@@ -294,6 +294,8 @@ export function AdminDashboard({
         void loadOverview();
         break;
       case 'users':
+        // Clear client-side cache so we always fetch fresh user data on tab switch
+        clearAdminUsersCache();
         void loadUsers();
         break;
       case 'audit':
@@ -312,7 +314,7 @@ export function AdminDashboard({
         void loadPendingPayments();
         break;
     }
-  }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadHealth, loadAdmins, loadConfig, loadPendingPayments]);
+  }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadHealth, loadAdmins, loadConfig, loadPendingPayments, clearAdminUsersCache]);
 
   // Auto-refresh health every 30s when on health tab
   useEffect(() => {
@@ -1205,23 +1207,36 @@ export function AdminDashboard({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
-                  const email = (document.getElementById('new-admin-email') as HTMLInputElement)?.value;
+                onClick={async () => {
+                  const email = (document.getElementById('new-admin-email') as HTMLInputElement)?.value.trim();
                   const role = (document.getElementById('new-admin-role') as HTMLSelectElement)?.value as 'admin' | 'super_admin';
                   const reason = prompt('Reason for adding admin (min 5 chars):') ?? '';
-                  if (email && reason.trim().length >= 5) {
-                    // We need to find user_id by email - for now we'll need a different approach
-                    // This is a simplified version; in practice we'd need to look up the user_id
-                    alert('Please use the API directly or implement user lookup by email');
-                  } else if (reason.trim().length < 5) {
+                  if (!email) {
+                    setActionError('Email is required');
+                    return;
+                  }
+                  if (reason.trim().length < 5) {
                     setActionError('Reason must be at least 5 characters');
+                    return;
+                  }
+                  try {
+                    const basePerms: string[] = ['users.read', 'health.read', 'audit.read'];
+                    const perms = role === 'super_admin'
+                      ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'payments.review', 'config.write', 'admins.manage']
+                      : basePerms;
+                    await upsertAdmin(accessToken, { email, is_super_admin: role === 'super_admin', role, permissions: perms });
+                    (document.getElementById('new-admin-email') as HTMLInputElement).value = '';
+                    setActionError(null);
+                    void loadAdmins();
+                  } catch (err) {
+                    setActionError(err instanceof Error ? err.message : 'Failed to add admin');
                   }
                 }}
               >
                 <Plus className="w-4 h-4 mr-1" /> Add
               </button>
             </div>
-            <p className="text-xs text-base-content/60">Note: Adding admins by email requires user lookup. Use the API directly for full functionality.</p>
+            <p className="text-xs text-base-content/60">Super admin gets all permissions; admin gets read-only permissions by default.</p>
           </div>
 
           {/* Pagination */}
