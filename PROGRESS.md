@@ -1090,3 +1090,44 @@
 3. Mitigated/invalidated markers appear grayed out
 4. No more than 3 price axis labels from markers
 
+
+---
+
+## Admin Phase 1 — Foundation, Overview, Users, Audit (2026-12-09)
+
+### Security (hard rules enforced)
+- All admin checks on server. Super admin = verified email === `SUPER_ADMIN_EMAIL`. Nobody can edit/ban/demote/delete super admin via API.
+- Fixed permission list: `users.read`, `users.plan`, `users.ban`, `users.quota`, `payments.review`, `config.write`, `health.read`, `audit.read`, `admins.manage` (super only).
+- `requirePermission(x)` middleware on every route. Default deny.
+- Every write requires a `reason` (min 5 chars) and writes to `audit_log` (who, action, target, before/after, reason, time, ip). No secrets/tokens logged.
+- Dangerous actions (ban, plan change, quota reset, session revoke) need UI confirm. Plan grants capped at 365 days unless super admin. Admin writes rate-limited.
+- No impersonation.
+- Migration `009_admin_phase1.sql`: `admins` table + `audit_log` table with RLS (anon key cannot read/write).
+
+### Build
+1. **Mobile layout**: horizontally scrollable tab bar, card list for users on small screens, Sign out in header.
+2. **Overview tab**: users by plan, signups 24h/7d, active trials + trials ending in 7d, analyses this month, pending payment reviews, last /tick time, last payments-cron run. Cached 60s in memory.
+3. **Users tab**: search by email, filter by plan/banned, paginated (20/page). Detail: plan, trial end, plan expiry, quota used, ban state+reason, created/last seen, last 10 payments, admin notes (500 chars). Actions: change plan, extend N days, reset quota, ban/unban, revoke sessions, add note — all with reason + audit.
+4. **Audit tab**: filter by admin/action/date, paginated, CSV export of current page.
+
+### Free-tier rules
+- Server-side pagination 20, explicit columns, server-side filters, manual Refresh only (no auto-polling).
+- Overview aggregates cached 60s in memory, zero extra Supabase calls on hit.
+
+### Commits
+| Commit | Description |
+|--------|-------------|
+| `5dc08c6` (part of push) | Permissions config + middleware + migration 009 |
+| `4c571a8` (part of push) | Server routes + tests |
+| `315db02` | Web API + AdminDashboard + PROGRESS |
+
+### Verification
+| Check | Result |
+|-------|--------|
+| Server typecheck | ✅ clean |
+| Server build | ✅ dist emitted |
+| Server tests | ✅ **251/251 pass** |
+| Web typecheck | ✅ clean |
+| Web build | ✅ built |
+| Web tests | ✅ 47/48 pass (1 pre-existing isolation issue) |
+| Push | ✅ `315db02` on `main` |
