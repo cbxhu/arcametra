@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { useAuthContext } from '../App';
 import type { EngineOutput } from '../lib/api';
 import { useWebLLMChat, type ChatEngine } from '../lib/useWebLLMChat';
 import { X, Bot } from 'lucide-react';
@@ -20,6 +21,8 @@ export function ExplanationChat({
   engineOutput,
   serverExplanation,
 }: ExplanationChatProps) {
+  const { session } = useAuthContext();
+  const accessToken = session?.access_token ?? '';
   const {
     engine,
     engineReason,
@@ -33,7 +36,7 @@ export function ExplanationChat({
     retry,
     reset,
     debugInfo,
-  } = useWebLLMChat();
+  } = useWebLLMChat(accessToken);
 
   const [messages, setMessages] = useState<{ role: 'user' | 'assistant'; content: string; engine?: ChatEngine }[]>([]);
   const [input, setInput] = useState('');
@@ -52,6 +55,8 @@ Analysis data: ${JSON.stringify({
 
 Explain the chart clearly in plain language. Cover: trend direction, key zones (FVG/Order Blocks), liquidity levels, structure breaks (BOS/CHoCH), and any trade setups with entry/SL/TP. Keep answers concise. Do NOT give financial advice or tell the user what to trade. End with a disclaimer that this is not financial advice.`;
 
+  const [chatError, setChatError] = useState<string | null>(null);
+
   const handleSendMessage = useCallback(async () => {
     const trimmed = input.trim();
     if (!trimmed || sending) return;
@@ -60,16 +65,36 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setSending(true);
+    setChatError(null);
+
+    const chartSummary = JSON.stringify({
+      trend: engineOutput?.trend ?? 'range',
+      levels: engineOutput?.levels?.slice(0, 8) ?? [],
+      zones: engineOutput?.zones?.slice(0, 8) ?? [],
+      liquidity: engineOutput?.liquidity?.slice(0, 8) ?? [],
+      structure: engineOutput?.structure?.slice(-8) ?? [],
+      setups: engineOutput?.setups?.slice(0, 3) ?? [],
+    });
 
     try {
-      const { text, engine: usedEngine } = await sendMessage(SYSTEM_PROMPT, [...messages, userMsg]);
+      const { text, engine: usedEngine } = await sendMessage(SYSTEM_PROMPT, [...messages, userMsg], chartSummary);
       setMessages((prev) => [...prev, { role: 'assistant', content: text, engine: usedEngine }]);
     } catch (err) {
-      // Error is handled by the hook internally
+      const message = err instanceof Error ? err.message : 'Cloud chat failed.';
+      let displayError = message;
+      try {
+        const parsed = JSON.parse(message);
+        if (parsed.code) {
+          displayError = `${parsed.code}: ${parsed.message || message}`;
+        }
+      } catch {
+        // Not JSON, use message as-is
+      }
+      setChatError(displayError);
     } finally {
       setSending(false);
     }
-  }, [input, sending, messages, sendMessage]);
+  }, [input, sending, messages, sendMessage, engineOutput, symbol, timeframe]);
 
   const resetChat = useCallback(() => {
     setMessages([]);
@@ -218,6 +243,13 @@ Explain the chart clearly in plain language. Cover: trend direction, key zones (
               <p className="text-xs text-muted mt-3">
                 Cloud chat is still available — send a message to use it.
               </p>
+            </div>
+          )}
+
+          {chatError && (
+            <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/5 mb-4">
+              <p className="text-sm text-red-400 font-medium mb-1">Chat error</p>
+              <p className="text-xs text-red-300 break-words">{chatError}</p>
             </div>
           )}
 

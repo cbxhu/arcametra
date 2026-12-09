@@ -53,7 +53,7 @@ export function AboutPage() {
             </CardHeader>
             <CardContent className="pt-0 space-y-2">
               <ul className="text-sm text-muted space-y-1 list-disc list-inside">
-                <li>Live candlestick charts for XAUUSD, BTCUSDT, ETHUSDT</li>
+                <li>Live candlestick charts for BTCUSDT, ETHUSDT</li>
                 <li>15m / 1h / 4h / 1d timeframes</li>
                 <li>ICT/SMC overlays: FVG, OB, liquidity, BOS/CHoCH, equilibrium</li>
                 <li>Entry / stop / target setup detection with RR filtering</li>

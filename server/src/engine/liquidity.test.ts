@@ -159,14 +159,14 @@ describe('computeHTFContext', () => {
 
   it('marks 1D as limited when fewer than 60 bars', () => {
     const candles = createTestCandles(30, 100, '1d');
-    const ctx = computeHTFContext('XAUUSD', '1d', candles);
+    const ctx = computeHTFContext('BTCUSDT', '1d', candles);
     assert.strictEqual(ctx.limitedData, true);
     assert.strictEqual(ctx.bias, 'limited');
   });
 
   it('does not mark 1D as limited when 60+ bars', () => {
     const candles = createTrendingCandles('up', 80, 100, '1d');
-    const ctx = computeHTFContext('XAUUSD', '1d', candles);
+    const ctx = computeHTFContext('BTCUSDT', '1d', candles);
     assert.strictEqual(ctx.limitedData, false);
   });
 
@@ -427,7 +427,7 @@ describe('no-lookahead: result at bar N identical with/without later bars', () =
   });
 });
 
-describe('gold limited data handling', () => {
+describe('crypto limited data handling', () => {
   it('marks 1D context as limited when < 60 bars', () => {
     const candles15m = createTrendingCandles('up', 200, 2000, '15m'); // ~13 1D candles
     const candles1h = aggregateCandlesToTimeframe(candles15m, '1h');
@@ -436,7 +436,7 @@ describe('gold limited data handling', () => {
 
     assert.ok(candles1d.length < 60, 'Test setup: gold should have < 60 1D bars');
 
-    const result = runTopDownAnalysis('XAUUSD', candles15m, candles1h, candles4h, candles1d);
+    const result = runTopDownAnalysis('BTCUSDT', candles15m, candles1h, candles4h, candles1d);
     const ctx1d = result.contexts.get('1d')!;
 
     assert.strictEqual(ctx1d.limitedData, true);
@@ -449,7 +449,7 @@ describe('gold limited data handling', () => {
     const candles4h = aggregateCandlesToTimeframe(candles15m, '4h');
     const candles1d = aggregateCandlesToTimeframe(candles15m, '1d');
 
-    const result = runTopDownAnalysis('XAUUSD', candles15m, candles1h, candles4h, candles1d);
+    const result = runTopDownAnalysis('BTCUSDT', candles15m, candles1h, candles4h, candles1d);
 
     const has4hPools = result.liquidityPools.some((p) => p.timeframe === '4h');
     const has1hPools = result.liquidityPools.some((p) => p.timeframe === '1h');

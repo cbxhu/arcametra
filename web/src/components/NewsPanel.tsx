@@ -116,7 +116,6 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
   });
 
   const MARKET_LABELS: Record<string, { label: string; icon: React.FC<{ className?: string }> }> = {
-    gold: { label: 'Gold', icon: DollarSign },
     crude: { label: 'Oil', icon: AlertCircle },
     crypto: { label: 'Crypto', icon: DollarSign },
   };
@@ -139,7 +138,7 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
             <h2 className="text-xl font-bold text-gradient">Market News</h2>
           </div>
           <p className="text-muted text-sm">
-            Economic calendar events and headlines affecting gold, crypto, and crude oil.
+            Economic calendar events and headlines affecting crypto and crude oil.
           </p>
         </div>
         <button
@@ -179,7 +178,6 @@ export function NewsPanel({ accessToken }: NewsPanelProps) {
             className="w-full px-4 py-3 rounded-xl bg-surface border border-border text-sm focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all duration-200"
           >
             <option value="all">All Markets</option>
-            <option value="gold">Gold (XAUUSD)</option>
             <option value="crude">Crude Oil</option>
             <option value="crypto">Crypto (BTC/ETH)</option>
           </select>

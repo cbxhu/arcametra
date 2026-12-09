@@ -3,14 +3,9 @@ import test from 'node:test';
 import {
   parseBinanceKlines,
   parseCoinbaseCandles,
-  parseTwelveDataResponse,
   aggregateCandles,
-  fetchTwelveData15m,
-  isGoldMarketClosed,
-  toTwelveDataSymbol,
   type RawCandle,
 } from './marketData.js';
-import { env } from '../config/env.js';
 
 function createRawCandle(
   ts: Date,
@@ -55,39 +50,6 @@ test('parseCoinbaseCandles converts descending [time, low, high, open, close, vo
   assert.equal(result[0].close, 42050);
   assert.equal(result[0].volume, 10.25);
   assert.equal(result[1].ts.getTime(), 1704068100000);
-  assert.equal(toTwelveDataSymbol('XAUUSD'), 'XAU/USD');
-});
-
-test('parseTwelveDataResponse converts Twelve Data values to RawCandle array', () => {
-  const data = {
-    values: [
-      { datetime: '2024-01-01 00:15:00', open: '2000.00', high: '2010.00', low: '1990.00', close: '2005.00', volume: '500' },
-      { datetime: '2024-01-01 00:30:00', open: '2005.00', high: '2020.00', low: '2000.00', close: '2015.00', volume: '600' },
-    ],
-  };
-
-  const result = parseTwelveDataResponse(data);
-
-  assert.equal(result.length, 2);
-  assert.equal(result[0].ts.getTime(), new Date('2024-01-01 00:15:00').getTime());
-  assert.equal(result[0].open, 2000.0);
-  assert.equal(result[0].high, 2010.0);
-  assert.equal(result[0].low, 1990.0);
-  assert.equal(result[0].close, 2005.0);
-  assert.equal(result[0].volume, 500);
-  // Verify sorted by timestamp ascending
-  assert.ok(result[0].ts <= result[1].ts);
-});
-
-test('parseTwelveDataResponse handles missing volume', () => {
-  const data = {
-    values: [
-      { datetime: '2024-01-01 00:15:00', open: '2000.00', high: '2010.00', low: '1990.00', close: '2005.00' },
-    ],
-  };
-
-  const result = parseTwelveDataResponse(data);
-  assert.equal(result[0].volume, 0);
 });
 
 test('aggregateCandles 15m to 1h (4 candles per hour)', () => {
@@ -235,124 +197,13 @@ test('aggregateCandles handles partial final bucket (live candle)', () => {
   assert.equal(result[0].volume, 25);
 });
 
-test('isGoldMarketClosed returns true on Saturday (UTC)', () => {
-  const saturday = new Date('2024-01-06T12:00:00Z'); // Saturday
-  assert.equal(isGoldMarketClosed(saturday), true);
-});
-
-test('isGoldMarketClosed returns true on Sunday (UTC)', () => {
-  const sunday = new Date('2024-01-07T12:00:00Z'); // Sunday
-  assert.equal(isGoldMarketClosed(sunday), true);
-});
-
-test('isGoldMarketClosed returns false on weekday (UTC)', () => {
-  const monday = new Date('2024-01-08T12:00:00Z'); // Monday
-  const wednesday = new Date('2024-01-10T12:00:00Z'); // Wednesday
-  const friday = new Date('2024-01-12T12:00:00Z'); // Friday
-
-  assert.equal(isGoldMarketClosed(monday), false);
-  assert.equal(isGoldMarketClosed(wednesday), false);
-  assert.equal(isGoldMarketClosed(friday), false);
-});
-
-test('fetchTwelveData15m caps output at limit and sorts ascending', async () => {
-  const originalFetch = globalThis.fetch as typeof globalThis.fetch;
-  const envAny = env as { twelveDataApiKey: string };
-  const originalKey = envAny.twelveDataApiKey;
-  envAny.twelveDataApiKey = 'test-key';
-
-  try {
-    let callCount = 0;
-    globalThis.fetch = async () => {
-      callCount++;
-      // Return 5 candles; fetchTwelveData15m must cap at the requested limit.
-      return new Response(
-        JSON.stringify({
-          status: 'ok',
-          values: [
-            { datetime: '2024-01-01 00:00:00', open: '100', high: '105', low: '99', close: '102', volume: '10' },
-            { datetime: '2024-01-01 00:15:00', open: '102', high: '108', low: '101', close: '106', volume: '15' },
-            { datetime: '2024-01-01 00:30:00', open: '106', high: '110', low: '104', close: '108', volume: '20' },
-            { datetime: '2024-01-01 00:45:00', open: '108', high: '112', low: '107', close: '110', volume: '25' },
-            { datetime: '2024-01-01 01:00:00', open: '110', high: '115', low: '109', close: '113', volume: '30' },
-          ],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
-    };
-
-    const result = await fetchTwelveData15m('XAUUSD', 3);
-
-    // One batch call (limit 3 <= batchSize 1000)
-    assert.equal(callCount, 1);
-    // Capped at requested limit
-    assert.equal(result.candles.length, 3);
-    // Sorted ascending
-    assert.ok(result.candles[0].ts <= result.candles[1].ts);
-    assert.ok(result.candles[1].ts <= result.candles[2].ts);
-  } finally {
-    globalThis.fetch = originalFetch;
-    envAny.twelveDataApiKey = originalKey;
-  }
-});
-
-test('fetchTwelveData15m makes multiple batch calls when limit exceeds batch size', async () => {
-  const originalFetch = globalThis.fetch as typeof globalThis.fetch;
-  const envAny = env as { twelveDataApiKey: string };
-  const originalKey = envAny.twelveDataApiKey;
-  envAny.twelveDataApiKey = 'test-key';
-
-  try {
-    let callCount = 0;
-    // First call returns batchSize worth; second returns fewer (end of history).
-    globalThis.fetch = async () => {
-      callCount++;
-      if (callCount === 1) {
-        // 1000 candles at 15-minute intervals starting 2024-01-01 00:00 UTC
-        const values = Array.from({ length: 1000 }, (_, i) => {
-          const totalMinutes = i * 15;
-          const h = Math.floor(totalMinutes / 60);
-          const m = totalMinutes % 60;
-          const day = 1 + Math.floor(h / 24);
-          const hh = h % 24;
-          return {
-            datetime: `2024-01-${String(day).padStart(2, '0')} ${String(hh).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`,
-            open: '100', high: '105', low: '99', close: '102', volume: '10',
-          };
-        });
-        return new Response(
-          JSON.stringify({ status: 'ok', values }),
-          { status: 200, headers: { 'content-type': 'application/json' } }
-        );
-      }
-      return new Response(
-        JSON.stringify({ status: 'ok', values: [] }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
-    };
-
-    const result = await fetchTwelveData15m('XAUUSD', 2500);
-
-    // 3 batches: 1000 + 1000 + 500 (but second returns empty, so we stop)
-    assert.equal(callCount, 2);
-    assert.equal(result.candles.length, 1000);
-  } finally {
-    globalThis.fetch = originalFetch;
-    envAny.twelveDataApiKey = originalKey;
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Bug 4: Gold history depth for higher timeframes
-// ---------------------------------------------------------------------------
-
-test('5000 stored 15m gold candles aggregate to enough 1h/4h/1d candles', () => {
+test('aggregateCandles with 5000 source candles yields enough history for 1d', () => {
   const baseTime = new Date('2024-01-01T00:00:00Z');
-  // Simulate ~5000 stored 15m candles (~52 days)
+  // Simulate 5000 stored 15m candles (~52 days)
   const candles15m: RawCandle[] = [];
   for (let i = 0; i < 5000; i++) {
     const ts = new Date(baseTime.getTime() + i * 15 * 60000);
-    candles15m.push(createRawCandle(ts, 2000 + i * 0.01, 2001 + i * 0.01, 1999 + i * 0.01, 2000.5 + i * 0.01, 10));
+    candles15m.push(createRawCandle(ts, 100 + i * 0.01, 101 + i * 0.01, 99 + i * 0.01, 100.5 + i * 0.01, 10));
   }
 
   const result1h = aggregateCandles(candles15m, '1h');
@@ -365,19 +216,4 @@ test('5000 stored 15m gold candles aggregate to enough 1h/4h/1d candles', () => 
   assert.ok(result4h.length >= 300, `expected >= 300 4h candles, got ${result4h.length}`);
   // 5000 / 96 = 52 1d candles
   assert.ok(result1d.length >= 30, `expected >= 30 1d candles, got ${result1d.length}`);
-});
-
-test('bootstrapCandles fetches 1d-limit (5000) source candles regardless of target timeframe', async () => {
-  // Verify backfillLimitForTimeframe('1d') returns 5000 by checking
-  // aggregateCandles output with a mocked 5000-candle source.
-  const baseTime = new Date('2024-01-01T00:00:00Z');
-  const candles15m: RawCandle[] = [];
-  for (let i = 0; i < 5000; i++) {
-    const ts = new Date(baseTime.getTime() + i * 15 * 60000);
-    candles15m.push(createRawCandle(ts, 2000 + i * 0.01, 2001 + i * 0.01, 1999 + i * 0.01, 2000.5 + i * 0.01, 10));
-  }
-  // bootstrapCandles now always uses backfillLimitForTimeframe('1d') as source,
-  // so aggregation from 5000 source candles must yield enough history.
-  const aggregated = aggregateCandles(candles15m, '1d');
-  assert.ok(aggregated.length >= 30, `bootstrap source should yield >= 30 daily candles, got ${aggregated.length}`);
 });

@@ -18,7 +18,7 @@ let fetchCalls: FetchCall[] = [];
 let mockResponse: { ok: boolean; status: number; json: unknown } = {
   ok: true,
   status: 200,
-  json: { symbol: 'XAUUSD', price: 2650.5, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' },
+  json: { symbol: 'BTCUSDT', price: 50914.00, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' },
 };
 
 (globalThis as any).fetch = async (url: string, opts?: RequestInit) => {
@@ -48,15 +48,15 @@ describe('livePrice client API', () => {
   test('fetchLivePrice returns parsed live price entry', async () => {
     resetCalls();
     clearAllCaches();
-    setMock(true, 200, { symbol: 'XAUUSD', price: 2650.5, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' });
+    setMock(true, 200, { symbol: 'BTCUSDT', price: 50914.00, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' });
 
-    const result = await fetchLivePrice('test-token', 'XAUUSD');
+    const result = await fetchLivePrice('test-token', 'BTCUSDT');
 
-    assert.strictEqual(result.symbol, 'XAUUSD');
-    assert.strictEqual(result.price, 2650.5);
+    assert.strictEqual(result.symbol, 'BTCUSDT');
+    assert.strictEqual(result.price, 50914.00);
     assert.strictEqual(result.source, 'supabase');
     assert.strictEqual(fetchCalls.length, 1);
-    assert.ok(fetchCalls[0].url.includes('/api/live-price/XAUUSD'));
+    assert.ok(fetchCalls[0].url.includes('/api/live-price/BTCUSDT'));
     assert.ok(fetchCalls[0].opts?.headers);
   });
 
@@ -74,7 +74,7 @@ describe('livePrice client API', () => {
   test('fetchLivePrice throws ApiError on 400 invalid symbol', async () => {
     resetCalls();
     clearAllCaches();
-    setMock(false, 400, { error: 'invalid_symbol', message: 'Symbol must be one of: XAUUSD, BTCUSDT, ETHUSDT' });
+    setMock(false, 400, { error: 'invalid_symbol', message: 'Symbol must be one of: BTCUSDT, BTCUSDT, ETHUSDT' });
 
     let threw = false;
     try {
@@ -90,11 +90,11 @@ describe('livePrice client API', () => {
   test('fetchLivePrice throws ApiError on 404 price not found', async () => {
     resetCalls();
     clearAllCaches();
-    setMock(false, 404, { error: 'price_not_found', message: 'No live price available for XAUUSD' });
+    setMock(false, 404, { error: 'price_not_found', message: 'No live price available for BTCUSDT' });
 
     let threw = false;
     try {
-      await fetchLivePrice('test-token', 'XAUUSD');
+      await fetchLivePrice('test-token', 'BTCUSDT');
     } catch (err) {
       threw = true;
       assert.strictEqual(err.status, 404);
@@ -108,7 +108,7 @@ describe('livePrice client API', () => {
     clearAllCaches();
     setMock(true, 200, {
       prices: [
-        { symbol: 'XAUUSD', price: 2650.5, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' },
+        { symbol: 'BTCUSDT', price: 50914.00, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' },
         { symbol: 'BTCUSDT', price: 105000, ts: '2026-12-08T10:00:05Z', timeframe: '15m', source: 'binance' },
       ],
       count: 2,
@@ -119,7 +119,7 @@ describe('livePrice client API', () => {
 
     assert.strictEqual(result.count, 2);
     assert.strictEqual(result.prices.length, 2);
-    assert.strictEqual(result.prices[0].symbol, 'XAUUSD');
+    assert.strictEqual(result.prices[0].symbol, 'BTCUSDT');
     assert.strictEqual(result.prices[1].symbol, 'BTCUSDT');
     assert.strictEqual(fetchCalls.length, 1);
     assert.ok(fetchCalls[0].url.endsWith('/api/live-prices'));
@@ -139,11 +139,11 @@ describe('livePrice client API', () => {
   test('clearClientLivePriceCache allows refetch after clear', async () => {
     resetCalls();
     clearAllCaches();
-    setMock(true, 200, { symbol: 'XAUUSD', price: 2650.5, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' });
+    setMock(true, 200, { symbol: 'BTCUSDT', price: 50914.00, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' });
 
-    await fetchLivePrice('test-token', 'XAUUSD');
+    await fetchLivePrice('test-token', 'BTCUSDT');
     clearClientLivePriceCache();
-    await fetchLivePrice('test-token', 'XAUUSD'); // cache cleared, should refetch
+    await fetchLivePrice('test-token', 'BTCUSDT'); // cache cleared, should refetch
 
     assert.strictEqual(fetchCalls.length, 2, 'expected two fetches after cache clear');
   });
@@ -151,11 +151,11 @@ describe('livePrice client API', () => {
   test('clearClientApiCaches also clears live price cache', async () => {
     resetCalls();
     clearAllCaches();
-    setMock(true, 200, { symbol: 'XAUUSD', price: 2650.5, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' });
+    setMock(true, 200, { symbol: 'BTCUSDT', price: 50914.00, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'supabase' });
 
-    await fetchLivePrice('test-token', 'XAUUSD');
+    await fetchLivePrice('test-token', 'BTCUSDT');
     clearClientApiCaches();
-    await fetchLivePrice('test-token', 'XAUUSD'); // cache cleared via clearClientApiCaches
+    await fetchLivePrice('test-token', 'BTCUSDT'); // cache cleared via clearClientApiCaches
 
     assert.strictEqual(fetchCalls.length, 2, 'expected two fetches after clearClientApiCaches');
   });

@@ -9,7 +9,7 @@ import { extractMarkers, extractAllMarkers } from './markers.js';
 
 function createMockOutput(overrides: Partial<EngineOutput> = {}): EngineOutput {
   return {
-    symbol: 'XAUUSD',
+    symbol: 'BTCUSDT',
     timeframe: '15m',
     trend: 'bullish',
     levels: [
@@ -68,7 +68,7 @@ describe('extractMarkers', () => {
   it('returns markers for all major kinds on 1h (structure markers preserved)', () => {
     const output = createMockOutput();
     const candles = createMockCandles(50);
-    const markers = extractMarkers('XAUUSD', '1h', output, candles, 20);
+    const markers = extractMarkers('BTCUSDT', '1h', output, candles, 20);
 
     const kinds = markers.map((m) => m.kind).sort();
     assert.ok(kinds.includes('swing_high'), 'has swing_high');
@@ -88,7 +88,7 @@ describe('extractMarkers', () => {
   it('returns internal triggers instead of CHoCH/BOS on 15m', () => {
     const output = createMockOutput();
     const candles = createMockCandles(50);
-    const markers = extractMarkers('XAUUSD', '15m', output, candles, 20);
+    const markers = extractMarkers('BTCUSDT', '15m', output, candles, 20);
 
     const kinds = markers.map((m) => m.kind);
     // 15m should have internal_trigger instead of bos/choch
@@ -110,7 +110,7 @@ describe('extractMarkers', () => {
   it('limits to maxMarkers (default 8)', () => {
     const output = createMockOutput();
     const candles = createMockCandles(100);
-    const markers = extractMarkers('XAUUSD', '15m', output, candles);
+    const markers = extractMarkers('BTCUSDT', '15m', output, candles);
     assert.ok(markers.length <= 8, `limited to 8, got ${markers.length}`);
   });
 
@@ -122,7 +122,7 @@ describe('extractMarkers', () => {
       ],
     });
     const candles = createMockCandles(50);
-    const markers = extractMarkers('XAUUSD', '15m', output, candles);
+    const markers = extractMarkers('BTCUSDT', '15m', output, candles);
     const mitigatedKinds = markers.filter((m) => m.status === 'mitigated').map((m) => m.kind);
     assert.ok(!mitigatedKinds.includes('fvg'), 'mitigated fvg excluded');
     assert.ok(!mitigatedKinds.includes('ob'), 'unmitigated ob included');
@@ -131,7 +131,7 @@ describe('extractMarkers', () => {
   it('each marker has required fields', () => {
     const output = createMockOutput();
     const candles = createMockCandles(50);
-    const markers = extractMarkers('XAUUSD', '15m', output, candles);
+    const markers = extractMarkers('BTCUSDT', '15m', output, candles);
 
     for (const m of markers) {
       assert.ok(m.id, 'has id');
@@ -155,7 +155,7 @@ describe('extractMarkers', () => {
       ],
     });
     const candles = createMockCandles(10).map((c) => ({ ...c, close: 1992 }));
-    const markers = extractMarkers('XAUUSD', '15m', output, candles, 8);
+    const markers = extractMarkers('BTCUSDT', '15m', output, candles, 8);
 
     const fvgMarkers = markers.filter((m) => m.kind === 'fvg');
     if (fvgMarkers.length >= 2) {
@@ -174,7 +174,7 @@ describe('extractMarkers', () => {
       ],
     });
     const candles = createMockCandles(10).map((c) => ({ ...c, close: 1992 }));
-    const markers = extractMarkers('XAUUSD', '15m', output, candles, 8);
+    const markers = extractMarkers('BTCUSDT', '15m', output, candles, 8);
 
     const longFvg = markers.find((m) => m.kind === 'fvg' && m.direction === 'long');
     const shortFvg = markers.find((m) => m.kind === 'fvg' && m.direction === 'short');
@@ -199,7 +199,7 @@ describe('extractAllMarkers', () => {
       ['1h', createMockCandles(50)],
     ]);
 
-    const result = extractAllMarkers('XAUUSD', outputs, candlesMap);
+    const result = extractAllMarkers('BTCUSDT', outputs, candlesMap);
 
     assert.ok(result.has('15m'), 'has 15m markers');
     assert.ok(result.has('1h'), 'has 1h markers');
@@ -212,7 +212,7 @@ describe('extractAllMarkers', () => {
     const outputs = new Map([['15m', output15m], ['1h', createMockOutput({ timeframe: '1h' })]]);
     const candlesMap = new Map([['15m', createMockCandles(50)]]);
 
-    const result = extractAllMarkers('XAUUSD', outputs, candlesMap);
+    const result = extractAllMarkers('BTCUSDT', outputs, candlesMap);
 
     assert.ok(result.has('15m'), 'has 15m markers');
     assert.ok(!result.has('1h') || result.get('1h')!.length === 0, '1h skipped (no candles)');
@@ -224,8 +224,8 @@ describe('marker stability (no repainting)', () => {
     const output = createMockOutput();
     const candles = createMockCandles(50);
 
-    const markers1 = extractMarkers('XAUUSD', '15m', output, candles);
-    const markers2 = extractMarkers('XAUUSD', '15m', output, candles);
+    const markers1 = extractMarkers('BTCUSDT', '15m', output, candles);
+    const markers2 = extractMarkers('BTCUSDT', '15m', output, candles);
 
     const ids1 = markers1.map((m) => m.id).sort();
     const ids2 = markers2.map((m) => m.id).sort();
@@ -236,8 +236,8 @@ describe('marker stability (no repainting)', () => {
     const output = createMockOutput();
     const candles = createMockCandles(50);
 
-    const markers1 = extractMarkers('XAUUSD', '15m', output, candles);
-    const markers2 = extractMarkers('XAUUSD', '15m', output, candles);
+    const markers1 = extractMarkers('BTCUSDT', '15m', output, candles);
+    const markers2 = extractMarkers('BTCUSDT', '15m', output, candles);
 
     for (const m1 of markers1) {
       const m2 = markers2.find((m) => m.id === m1.id);

@@ -13,8 +13,8 @@ import { AIChat } from './AIChat';
 import { NewsPanel } from './NewsPanel';
 import { ScreenshotAnalyzer } from './ScreenshotAnalyzer';
 import { UpgradeCheckout } from './UpgradeCheckout';
+import { CRYPTO_SYMBOLS, DEFAULT_SYMBOL } from '../config/symbols';
 
-const SYMBOLS = ['XAUUSD', 'BTCUSDT', 'ETHUSDT'] as const;
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
 
 interface AccountDashboardProps {
@@ -42,7 +42,7 @@ export function AccountDashboard({
   onMeUpdated,
   onSignOut,
 }: AccountDashboardProps) {
-  const [symbol, setSymbol] = useState<string>('XAUUSD');
+  const [symbol, setSymbol] = useState<string>(DEFAULT_SYMBOL);
   const [timeframe, setTimeframe] = useState<string>('15m');
 
   const [candles, setCandles] = useState<CandleItem[]>([]);
@@ -170,9 +170,9 @@ export function AccountDashboard({
               onChange={(e) => setSymbol(e.target.value)}
               disabled={running}
             >
-              {SYMBOLS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+              {CRYPTO_SYMBOLS.map((item) => (
+                <option key={item.symbol} value={item.symbol}>
+                  {item.label} ({item.symbol})
                 </option>
               ))}
             </select>

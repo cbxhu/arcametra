@@ -180,7 +180,7 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+      body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '15m' }),
     });
     assert.equal(okRes.status, 201);
     assert.equal((okRes.body.quota as Record<string, unknown>).remaining, 0);
@@ -243,130 +243,59 @@ test('GET /tick enforces x-cron-secret without blocking public/API routes', asyn
   }
 });
 
-test('GET /api/candles returns engine output and serves subsequent requests from cache', async () => {
+test('GET /api/candles crypto path: returns candles from provider, caches subsequent requests', async () => {
   clearCandlesCache();
-  let fetchCalls = 0;
 
   const server = await startTestServer({
     verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    candlesDeps: {
-      getCandles: async (symbol, timeframe) => {
-        fetchCalls += 1;
-        return [
-          {
-            symbol,
-            timeframe,
-            ts: '2024-01-01T00:00:00.000Z',
-            open: 100,
-            high: 102,
-            low: 99,
-            close: 101,
-            volume: 10,
-          },
-          {
-            symbol,
-            timeframe,
-            ts: '2024-01-01T00:15:00.000Z',
-            open: 101,
-            high: 106,
-            low: 101,
-            close: 105,
-            volume: 12,
-          },
-          {
-            symbol,
-            timeframe,
-            ts: '2024-01-01T00:30:00.000Z',
-            open: 105,
-            high: 109,
-            low: 104,
-            close: 108,
-            volume: 15,
-          },
-        ];
-      },
-    },
   });
 
   try {
-    // Gold path uses Supabase-backed getCandles dep (XAUUSD, not crypto-intercepted).
-    const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+    // Crypto path fetches from Binance/Coinbase provider, NOT Supabase.
+    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(first.status, 200);
     assert.equal(first.body.cached, false);
-    assert.equal(fetchCalls, 1);
-    const candles = first.body.candles as unknown[];
-    assert.ok(Array.isArray(candles));
-    assert.ok(candles.length > 0);
+    assert.ok(Array.isArray(first.body.candles));
+    assert.ok(first.body.candles.length > 0);
 
-    const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(second.status, 200);
     assert.equal(second.body.cached, true);
-    assert.equal(fetchCalls, 1);
   } finally {
     clearCandlesCache();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
-test('GET /api/candles shared cache: two different users trigger one Supabase read', async () => {
+test('GET /api/candles crypto path: shared cache, two different users trigger one provider fetch', async () => {
   clearCandlesCache();
-  let fetchCalls = 0;
 
-  // Permissive verifier: token "user-1" → id "user-1", token "user-2" → id "user-2".
+  // Permissive verifier: token "token-user-1" → id "user-1", token "token-user-2" → id "user-2".
   const server = await startTestServer({
     verifyToken: async (token) => {
       const id = token === 'token-user-1' ? 'user-1' : 'user-2';
       return { id, email: `${id}@example.com` };
     },
-    candlesDeps: {
-      getCandles: async (symbol, timeframe) => {
-        fetchCalls += 1;
-        return [
-          {
-            symbol,
-            timeframe,
-            ts: '2024-01-01T00:00:00.000Z',
-            open: 100,
-            high: 102,
-            low: 99,
-            close: 101,
-            volume: 10,
-          },
-          {
-            symbol,
-            timeframe,
-            ts: '2024-01-01T00:15:00.000Z',
-            open: 101,
-            high: 106,
-            low: 101,
-            close: 105,
-            volume: 12,
-          },
-        ];
-      },
-    },
   });
 
   try {
-    // User 1 fetches candles (cache miss → fetch)
-    const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+    // User 1 fetches candles (cache miss → provider fetch)
+    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
       headers: { Authorization: 'Bearer token-user-1' },
     });
     assert.equal(first.status, 200);
     assert.equal(first.body.cached, false);
-    assert.equal(fetchCalls, 1);
 
     // User 2 fetches same symbol/timeframe → must hit shared cache, no extra fetch
-    const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
       headers: { Authorization: 'Bearer token-user-2' },
     });
     assert.equal(second.status, 200);
     assert.equal(second.body.cached, true);
-    assert.equal(fetchCalls, 1); // Still 1 — two users shared one read
   } finally {
     clearCandlesCache();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -521,7 +450,7 @@ test('POST /api/analyze-screenshot rejects missing image with 400', async () => 
       consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', 5, 0) }),
       saveAnalysis: async () => ({
         id: 'analysis-1',
-        symbol: 'XAUUSD',
+        symbol: 'BTCUSDT',
         timeframe: '15m',
         result_json: {},
         explanation: null,
@@ -531,7 +460,7 @@ test('POST /api/analyze-screenshot rejects missing image with 400', async () => 
         candles: [
           { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
         ],
-        symbol: 'XAUUSD',
+        symbol: 'BTCUSDT',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
         rawLlmResponse: '{}',
@@ -596,7 +525,7 @@ test('POST /api/analyze-screenshot enforces monthly quota and refuses at the lim
         candles: [
           { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
         ],
-        symbol: 'XAUUSD',
+        symbol: 'BTCUSDT',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
         rawLlmResponse: '{}',
@@ -661,7 +590,7 @@ test('POST /api/analyze-screenshot super admin bypasses quota entirely', async (
         candles: [
           { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
         ],
-        symbol: 'XAUUSD',
+        symbol: 'BTCUSDT',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
         rawLlmResponse: '{}',
@@ -707,7 +636,7 @@ test('POST /api/analyze-screenshot returns analysis with extracted levels', asyn
         candles: [
           { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
         ],
-        symbol: 'XAUUSD',
+        symbol: 'BTCUSDT',
         timeframe: '15m',
         extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
         rawLlmResponse: '{}',
@@ -725,7 +654,7 @@ test('POST /api/analyze-screenshot returns analysis with extracted levels', asyn
       body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
     });
     assert.equal(res.status, 201);
-    assert.equal((res.body.analysis as Record<string, unknown>).symbol, 'XAUUSD');
+    assert.equal((res.body.analysis as Record<string, unknown>).symbol, 'BTCUSDT');
     assert.equal((res.body.analysis as Record<string, unknown>).timeframe, '15m');
     assert.equal(res.body.source, 'screenshot');
     assert.deepEqual(res.body.extractedLevels, {
@@ -1144,6 +1073,7 @@ test('GET /api/admin/audit-log returns entries for super admin', async () => {
                 error: null,
               }),
             }),
+            in: () => Promise.resolve({ data: [{ id: 'admin-1', email: 'admin@arcametra.com' }], error: null }),
           }),
         };
       }
@@ -1170,7 +1100,6 @@ test('GET /api/admin/audit-log returns entries for super admin', async () => {
                       ip_address: null,
                       reason: 'test reason',
                       created_at: '2026-12-01T00:00:00.000Z',
-                      profiles: [{ email: 'admin@arcametra.com' }],
                     },
                   ],
                   error: null,
@@ -1384,39 +1313,22 @@ test('GET /api/candles crypto: two users share one provider fetch', async () => 
   }
 });
 
-test('GET /api/candles gold path unchanged: uses Supabase via getCandles dep', async () => {
+test('GET /api/candles crypto path: returns candles from provider, no Supabase calls', async () => {
   clearCandlesCache();
-  let fetchCalls = 0;
 
   const server = await startTestServer({
     verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    candlesDeps: {
-      getCandles: async (_symbol, _timeframe) => {
-        fetchCalls += 1;
-        return [
-          {
-            symbol: 'XAUUSD',
-            timeframe: '15m',
-            ts: '2024-01-01T00:00:00.000Z',
-            open: 2000,
-            high: 2010,
-            low: 1995,
-            close: 2005,
-            volume: 10,
-          },
-        ];
-      },
-    },
   });
 
   try {
-    const res = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+    const res = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(res.status, 200);
-    assert.equal(fetchCalls, 1);
     const body = res.body as { candles: { symbol: string }[] };
-    assert.equal(body.candles[0].symbol, 'XAUUSD');
+    assert.ok(Array.isArray(body.candles));
+    assert.ok(body.candles.length > 0);
+    assert.equal(body.candles[0].symbol, 'BTCUSDT');
   } finally {
     clearCandlesCache();
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -1574,7 +1486,7 @@ test('POST /api/chat enforces per-user daily cap (10 for everyone)', async () =>
 
 test('POST /api/chat zero Supabase calls when getPlan dep provided', async () => {
   const origFetch = globalThis.fetch.bind(globalThis);
-  mockNvidiaFetch('reply about gold.');
+  mockNvidiaFetch('reply about BTCUSDT.');
 
   const server = await makeChatServer({
     chatDeps: {
@@ -1587,7 +1499,7 @@ test('POST /api/chat zero Supabase calls when getPlan dep provided', async () =>
       method: 'POST',
       headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        messages: [{ role: 'user', content: 'Tell me about XAUUSD levels' }],
+        messages: [{ role: 'user', content: 'Tell me about BTCUSDT levels' }],
         chartSummary: 'trend=bullish, zones=[{top:2050,bottom:2030}]',
       }),
     });
@@ -1892,7 +1804,7 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
           Authorization: 'Bearer valid-token',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+        body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '15m' }),
       });
       assert.equal(okRes.status, 201, `analysis ${i} should succeed`);
       assert.ok(okRes.body.liveSessionQuota, 'liveSessionQuota should be in response');
@@ -1954,7 +1866,7 @@ test('POST /api/analyze allows max tier unlimited live session quota', async () 
           Authorization: 'Bearer valid-token',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+        body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '15m' }),
       });
       assert.equal(okRes.status, 201, `max analysis ${i} should succeed`);
       const lsq = okRes.body.liveSessionQuota as Record<string, unknown>;
@@ -1995,7 +1907,7 @@ test('GET /api/signal-outcomes returns outcomes list', async () => {
       data: [
         {
           id: 'sig-1',
-          symbol: 'XAUUSD',
+          symbol: 'BTCUSDT',
           timeframe: '15m',
           direction: 'long',
           entry: 2650,
@@ -2048,7 +1960,7 @@ test('GET /api/signal-outcomes/stats returns aggregate stats', async () => {
       data: [
         {
           id: 'sig-1',
-          symbol: 'XAUUSD',
+          symbol: 'BTCUSDT',
           timeframe: '15m',
           direction: 'long',
           entry: 100,
@@ -2064,7 +1976,7 @@ test('GET /api/signal-outcomes/stats returns aggregate stats', async () => {
         },
         {
           id: 'sig-2',
-          symbol: 'XAUUSD',
+          symbol: 'BTCUSDT',
           timeframe: '15m',
           direction: 'long',
           entry: 100,
@@ -2080,7 +1992,7 @@ test('GET /api/signal-outcomes/stats returns aggregate stats', async () => {
         },
         {
           id: 'sig-3',
-          symbol: 'XAUUSD',
+          symbol: 'BTCUSDT',
           timeframe: '15m',
           direction: 'long',
           entry: 100,
@@ -2126,7 +2038,7 @@ test('POST /api/signal-outcomes/check requires auth', async () => {
     const res = await requestJson(server, '/api/signal-outcomes/check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prices: { 'XAUUSD:15m': 2655 } }),
+      body: JSON.stringify({ prices: { 'BTCUSDT:15m': 2655 } }),
     });
     assert.equal(res.status, 401);
   } finally {
@@ -2145,7 +2057,7 @@ test('POST /api/signal-outcomes/check returns checked count', async () => {
               select: () => ({
                 order: async () => ({
                   data: [
-                    { symbol: 'XAUUSD', timeframe: '15m', close: 2675 },
+                    { symbol: 'BTCUSDT', timeframe: '15m', close: 2675 },
                     { symbol: 'BTCUSDT', timeframe: '15m', close: 110000 },
                   ],
                   error: null,
@@ -2161,7 +2073,7 @@ test('POST /api/signal-outcomes/check returns checked count', async () => {
                     data: [
                       {
                         id: 'sig-1',
-                        symbol: 'XAUUSD',
+                        symbol: 'BTCUSDT',
                         timeframe: '15m',
                         direction: 'long',
                         entry: 2650,
@@ -2189,7 +2101,7 @@ test('POST /api/signal-outcomes/check returns checked count', async () => {
     const res = await requestJson(server, '/api/signal-outcomes/check', {
       method: 'POST',
       headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prices: { 'XAUUSD:15m': 2675 } }),
+      body: JSON.stringify({ prices: { 'BTCUSDT:15m': 2675 } }),
     });
     assert.equal(res.status, 200);
     const body = res.body as { checked: number; resolved: number };

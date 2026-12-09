@@ -812,7 +812,6 @@ export function AdminDashboard({
                             )}
                           </td>
                           <td className="text-sm">{formatDateShort(user.created_at)}</td>
-                          <td className="text-sm">{formatDateShort(user.last_sign_in_at)}</td>
                           <td>
                             <div className="flex items-center gap-1">
                               <button
@@ -1170,7 +1169,7 @@ export function AdminDashboard({
                             onClick={() => {
                               const reason = prompt('Reason for removing admin (min 5 chars):') ?? '';
                               if (reason.trim().length >= 5) {
-                                removeAdmin(accessToken, admin.id).then(() => {
+                                removeAdmin(accessToken, admin.id, reason).then(() => {
                                   loadAdmins();
                                 }).catch((err) => setActionError(err.message));
                               } else if (reason) {
@@ -1224,7 +1223,7 @@ export function AdminDashboard({
                     const perms = role === 'super_admin'
                       ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'payments.review', 'config.write', 'admins.manage']
                       : basePerms;
-                    await upsertAdmin(accessToken, { email, is_super_admin: role === 'super_admin', role, permissions: perms });
+                    await upsertAdmin(accessToken, { email, role, permissions: perms, reason: 'Added via admin dashboard' });
                     (document.getElementById('new-admin-email') as HTMLInputElement).value = '';
                     setActionError(null);
                     void loadAdmins();
@@ -1469,7 +1468,6 @@ function AdminUserCard({
           </div>
           <div className="flex flex-wrap items-center gap-4 mt-2 text-sm text-base-content/70">
             <span>Joined: {formatDateShort(user.created_at)}</span>
-            <span>Last seen: {formatDateShort(user.last_sign_in_at)}</span>
             <div className="w-32 h-1.5 bg-base-300 rounded-full overflow-hidden">
               <div
                 className="h-full bg-accent transition-all"
@@ -1551,7 +1549,6 @@ function AdminUserDetailDrawer({
             <InfoBox label="Plan Expires" value={user.plan_expires_at ? formatDateShort(user.plan_expires_at) : '—'} icon={Calendar} />
             <InfoBox label="Trial Ends" value={user.trial_ends_at ? formatDateShort(user.trial_ends_at) : '—'} icon={Clock} />
             <InfoBox label="Joined" value={formatDateShort(user.created_at)} icon={Calendar} />
-            <InfoBox label="Last Seen" value={formatDateShort(user.last_sign_in_at)} icon={Clock} />
           </div>
 
           {/* Admin Notes */}

@@ -134,7 +134,7 @@ export function PrivacyPage() {
                 </li>
                 <li>
                   <strong>Market data:</strong> your browser contacts Binance or Coinbase directly for crypto
-                  candles. Twelve Data, Etherscan and TronGrid are contacted only by our server, never by your
+                  candles. Etherscan and TronGrid are contacted only by our server, never by your
                   browser.
                 </li>
               </ul>

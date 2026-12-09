@@ -2,11 +2,8 @@ import { Router, type Response } from 'express';
 import {
   isSupportedSymbol,
   isSupportedTimeframe,
-  SUPPORTED_SYMBOLS,
-  SUPPORTED_TIMEFRAMES,
 } from '../config/markets.js';
-import { getSupabaseAdmin } from '../lib/supabase.js';
-import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
+import { fetch15mCandles, aggregateCandles } from '../services/marketData.js';
 import { analyzeIctSmc, type EngineCandle } from '../engine/ictSmc.js';
 import { runBacktest } from '../lib/backtester.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
@@ -20,7 +17,7 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
 
   /**
    * POST /api/backtest
-   * Run a historical ICT/SMC backtest on stored candles.
+   * Run a historical ICT/SMC backtest on candles fetched from the exchange.
    * Auth required. Body: { symbol, timeframe, lookbackDays?, initialCapital?, riskPerTradePct? }
    * Returns backtest metrics (win rate, RR, drawdown, trade list, etc.).
    */
@@ -49,7 +46,6 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
     }
 
     // Default limit: enough history for a meaningful backtest.
-    // 1d needs more lookback; 15m/1h/4h use fewer candles.
     const defaultLimit = timeframe === '1d' ? 500 : timeframe === '4h' ? 750 : 2000;
     const limit = Math.min(defaultLimit, 5000);
 
@@ -67,35 +63,25 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
           volume: row.volume,
         }));
       } else {
-        const supabase = getSupabaseAdmin();
-        if (!supabase) {
-          res.status(503).json({ error: 'supabase_not_configured' });
+        // Fetch 15m from Binance/Coinbase and aggregate to the requested timeframe.
+        const sourceLimit = 5000;
+        const source = await fetch15mCandles(symbol as any, sourceLimit);
+        if (source.candles.length === 0) {
+          res.status(502).json({
+            error: 'insufficient_data',
+            message: source.error ?? 'No candle data from provider',
+          });
           return;
         }
-
-        // Read directly from Supabase (gold/XAUUSD path). Crypto symbols use
-        // deps.getCandles injected from the candles route which fetches from
-        // Binance/Coinbase directly (zero Supabase).
-        incrementSupabaseCalls('candles');
-        const { data, error } = await supabase!
-          .from('candles')
-          .select('ts, open, high, low, close, volume')
-          .eq('symbol', symbol)
-          .eq('timeframe', timeframe)
-          .order('ts', { ascending: true })
-          .limit(limit);
-
-        if (error) {
-          throw new Error(`Failed to fetch candles: ${error.message}`);
-        }
-
-        candles = (data ?? []).map((row) => ({
-          ts: new Date(row.ts),
-          open: row.open,
-          high: row.high,
-          low: row.low,
-          close: row.close,
-          volume: row.volume,
+        const tf = timeframe as '15m' | '1h' | '4h' | '1d';
+        const aggregated = tf === '15m' ? source.candles : aggregateCandles(source.candles, tf);
+        candles = aggregated.slice(-limit).map((c) => ({
+          ts: c.ts,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
         }));
       }
 

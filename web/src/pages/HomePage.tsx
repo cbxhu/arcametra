@@ -19,7 +19,7 @@ const PLANS = [
     price: '$0',
     period: '/month',
     limit: '5 analyses',
-    desc: 'Rule-based ICT/SMC charts for XAUUSD, BTCUSDT, ETHUSDT. No payment required.',
+    desc: 'Rule-based ICT/SMC charts for BTCUSDT, ETHUSDT. No payment required.',
     features: ['Live candlestick charts', '15m / 1h / 4h / 1d timeframes', 'News & economic calendar', 'PNG export with disclaimer'],
   },
   {
@@ -50,7 +50,7 @@ export function HomePage() {
     <section className="page-container flex flex-col gap-4 sm:gap-6 min-h-screen pt-4 sm:pt-6 pb-24 sm:pb-32 relative">
       <Head
         title="Arcametra — ICT/SMC Chart Analysis & Market Signals"
-        description="Rule-based ICT/SMC market-structure analysis for XAUUSD, BTCUSDT and ETHUSDT. Candlestick charts, order blocks, fair value gaps, liquidity sweeps, BOS/CHoCH, news and an economic calendar. Not financial advice."
+        description="Rule-based ICT/SMC market-structure analysis for BTCUSDT and ETHUSDT. Candlestick charts, order blocks, fair value gaps, liquidity sweeps, BOS/CHoCH, news and an economic calendar. Not financial advice."
         path="/"
       />
       {/* Decorative background */}
@@ -69,7 +69,7 @@ export function HomePage() {
         </p>
         <CardDescription className="text-xs sm:text-sm md:text-base leading-relaxed max-w-2xl mx-auto">
           Candlestick charts with order blocks, fair value gaps, liquidity sweeps, BOS/CHoCH structure breaks
-          and risk/reward setups for <strong>XAUUSD, BTCUSDT and ETHUSDT</strong> — plus market news and an
+          and risk/reward setups for <strong>BTCUSDT and ETHUSDT</strong> — plus market news and an
           economic calendar. Built for traders who want clean, repeatable structure, not noise.
         </CardDescription>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
@@ -122,7 +122,7 @@ export function HomePage() {
         </CardHeader>
         <CardContent className="pt-0 grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            { n: '1', title: 'Pick a market', text: 'Choose XAUUSD, BTCUSDT or ETHUSDT and a timeframe (15m / 1h / 4h / 1d).' },
+            { n: '1', title: 'Pick a market', text: 'Choose BTCUSDT or ETHUSDT and a timeframe (15m / 1h / 4h / 1d).' },
             { n: '2', title: 'Run analysis', text: 'Tap "Save & Run Analysis" to generate ICT/SMC overlays and an entry model.' },
             { n: '3', title: 'Review & export', text: 'Check the setup card, then download a PNG with the disclaimer.' },
           ].map((step) => (
@@ -186,7 +186,6 @@ export function HomePage() {
           <ul className="text-xs sm:text-sm text-muted space-y-0.5 list-disc list-inside">
             <li>Analysis is rule-based code and informational only — it is not financial advice, a buy/sell signal, or a promise of profit.</li>
             <li>Trading involves substantial risk of loss. Past results do not predict future results; you decide at your own risk.</li>
-            <li>Gold (XAUUSD) updates on candle close; free-tier hosting may sleep or be briefly unavailable.</li>
             <li>Data can be delayed or wrong. Screenshot analysis is approximate. Always verify before acting.</li>
             <li>No ads, no selling of data. See <Link to="/privacy">Privacy Policy</Link> and <Link to="/terms">Terms of Service</Link>.</li>
           </ul>

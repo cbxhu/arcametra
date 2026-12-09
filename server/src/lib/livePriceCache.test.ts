@@ -48,17 +48,17 @@ test('LivePriceCache entry expires after TTL', () => {
 
 test('LivePriceCache.delete removes entry', () => {
   const entry: LivePriceEntry = {
-    symbol: 'XAUUSD',
-    price: 2650,
+    symbol: 'BTCUSDT',
+    price: 105000,
     ts: '2026-12-08T10:00:00Z',
     timeframe: '15m',
-    source: 'twelve-data',
+    source: 'binance',
   };
-  livePriceCache.set('XAUUSD', entry);
-  assert.ok(livePriceCache.get('XAUUSD'));
-  assert.equal(livePriceCache.delete('XAUUSD'), true);
-  assert.equal(livePriceCache.get('XAUUSD'), undefined);
-  assert.equal(livePriceCache.delete('XAUUSD'), false, 'already deleted');
+  livePriceCache.set('BTCUSDT', entry);
+  assert.ok(livePriceCache.get('BTCUSDT'));
+  assert.equal(livePriceCache.delete('BTCUSDT'), true);
+  assert.equal(livePriceCache.get('BTCUSDT'), undefined);
+  assert.equal(livePriceCache.delete('BTCUSDT'), false, 'already deleted');
 });
 
 test('LivePriceCache.clear removes all entries', () => {
@@ -89,8 +89,8 @@ test('LivePriceCache.getAll returns all entries', () => {
 
 test('LivePriceCache size purges expired entries', () => {
   const shortCache = new LivePriceCache(50);
-  shortCache.set('XAUUSD', {
-    symbol: 'XAUUSD', price: 2650, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'twelve-data',
+  shortCache.set('BTCUSDT', {
+    symbol: 'BTCUSDT', price: 105000, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'binance',
   });
   assert.equal(shortCache.size(), 1);
   return new Promise<void>((resolve) => {

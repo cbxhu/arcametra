@@ -10,20 +10,20 @@ import {
 function createMockLlmResponse(overrides: Record<string, unknown> = {}) {
   return {
     text: JSON.stringify({
-      symbol: 'XAUUSD',
+      symbol: 'BTCUSDT',
       timeframe: '15m',
-      recentHigh: 2650.50,
-      recentLow: 2600.25,
-      currentPrice: 2640.00,
+      recentHigh: 50914.00,
+      recentLow: 46500.00,
+      currentPrice: 50914.00,
       trend: 'bullish',
       ...overrides,
     }),
     parsed: {
-      symbol: 'XAUUSD',
+      symbol: 'BTCUSDT',
       timeframe: '15m',
-      recentHigh: 2650.50,
-      recentLow: 2600.25,
-      currentPrice: 2640.00,
+      recentHigh: 50914.00,
+      recentLow: 46500.00,
+      currentPrice: 50914.00,
       trend: 'bullish',
       ...overrides,
     },
@@ -32,8 +32,8 @@ function createMockLlmResponse(overrides: Record<string, unknown> = {}) {
 }
 
 test('parsePriceJson extracts valid JSON from text', () => {
-  const result = parsePriceJson('{"symbol":"XAUUSD","recentHigh":2650.5}');
-  assert.deepEqual(result, { symbol: 'XAUUSD', recentHigh: 2650.5 });
+  const result = parsePriceJson('{"symbol":"BTCUSDT","recentHigh":50914}');
+  assert.deepEqual(result, { symbol: 'BTCUSDT', recentHigh: 50914 });
 });
 
 test('parsePriceJson returns null for invalid JSON', () => {

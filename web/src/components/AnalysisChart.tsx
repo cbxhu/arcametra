@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import type { CandleItem, EngineOutput } from '../lib/api';
 import { LocalExplanation } from './LocalExplanation';
 import { overlayFilter, type OverlayFilterOutput } from '../lib/overlayFilter';
@@ -18,6 +18,7 @@ import {
 } from 'lightweight-charts';
 
 import type { MultiTfResult } from '../lib/api';
+import { normalizeCandles } from '../lib/chartUtils';
 
 interface AnalysisChartProps {
   symbol: string;
@@ -422,6 +423,7 @@ export function AnalysisChart({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [chartError, setChartError] = useState<string | null>(null);
+  const [containerDims, setContainerDims] = useState<{ w: number; h: number } | null>(null);
   const [orderFlowData, setOrderFlowData] = useState<{ delta: number; cvd: number; buyVol: number; sellVol: number } | null>(null);
   const [showOrderFlow, setShowOrderFlow] = useState(false);
 
@@ -547,53 +549,31 @@ export function AnalysisChart({
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  // Chart init
+  // Chart init — only runs when container has non-zero dimensions
   useEffect(() => {
+    if (!containerDims) return;
+
     const el = chartWrapRef.current;
     if (!el) return;
 
     try {
     setChartError(null);
 
-    // Debug logging for screenshot analysis: what the chart actually receives
+    const { w: containerWidth, h: containerHeight } = containerDims;
+
+    // Debug logging for screenshot analysis
     const isScreenshotAnalysis = !hasCandles && engineOutput !== null;
     if (isScreenshotAnalysis) {
-      const countInvalid = (arr: unknown[] | undefined, field: string) =>
-        (arr ?? []).filter((x) => {
-          if (!x || typeof x !== 'object') return true;
-          const v = (x as Record<string, unknown>)[field];
-          return typeof v !== 'number' || !Number.isFinite(v);
-        }).length;
-      const zones = engineOutput?.zones;
-      const badZones = (zones ?? []).filter(
-        (z) => !z || !Number.isFinite((z as { top?: number }).top) || !Number.isFinite((z as { bottom?: number }).bottom),
-      ).length;
       console.debug('[AnalysisChart] Screenshot analysis mode', {
         hasCandles,
         hasEngineOutput: !!engineOutput,
         trend: engineOutput?.trend,
         levelsCount: engineOutput?.levels?.length,
         zonesCount: engineOutput?.zones?.length,
-        liquidityCount: engineOutput?.liquidity?.length,
-        structureCount: engineOutput?.structure?.length,
-        setupsCount: engineOutput?.setups?.length,
-        invalidLevels: countInvalid(engineOutput?.levels as unknown[] | undefined, 'price'),
-        invalidZones: badZones,
-        invalidLiquidity: countInvalid(engineOutput?.liquidity as unknown[] | undefined, 'price'),
-        invalidStructure: countInvalid(engineOutput?.structure as unknown[] | undefined, 'price'),
-        invalidSetups: countInvalid(engineOutput?.setups as unknown[] | undefined, 'entry'),
         candlesCount: candles.length,
-        candleMin: candles.length ? Math.min(...candles.map((c) => c.low)) : null,
-        candleMax: candles.length ? Math.max(...candles.map((c) => c.high)) : null,
+        containerWidth,
+        containerHeight,
       });
-    }
-
-    // Ensure container has dimensions before creating chart
-    const containerWidth = el.clientWidth || el.getBoundingClientRect().width || window.innerWidth - 32 || 600;
-    const containerHeight = el.clientHeight || el.getBoundingClientRect().height || 400;
-
-    if (isScreenshotAnalysis) {
-      console.debug('[AnalysisChart] Container dimensions', { containerWidth, containerHeight });
     }
 
     let chart = chartRef.current;
@@ -669,6 +649,11 @@ export function AnalysisChart({
     prevSymbolRef.current = symbol;
     prevTimeframeRef.current = timeframe;
 
+    // Normalize candles: sort, de-dupe, validate OHLC
+    const normalized = useMemo(() => normalizeCandles(candles), [candles]);
+    const visible = normalized.slice(-VISIBLE_CANDLES);
+    visibleCandlesRef.current = visible;
+
     // Screenshot mode: render level ladder instead of candlesticks
     if (isScreenshotMode && engineOutput) {
       // Clear old overlays
@@ -679,10 +664,10 @@ export function AnalysisChart({
       // Clear candlestick data
       series.setData([]);
 
-      // Hide time scale for screenshot mode (no real time data)
+      // Keep time scale visible (no real time data, but avoids blank chart)
       chart.applyOptions({
         timeScale: {
-          visible: false,
+          visible: true,
         },
       });
 
@@ -732,9 +717,6 @@ export function AnalysisChart({
           lastValueVisible: false,
           priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
         });
-        // Add two invisible points at min and max to set the scale.
-        // Use numeric UTC timestamps — string times must be YYYY-MM-DD in
-        // lightweight-charts v5, and bare '0'/'1' throw inside setData.
         rangeSeries.setData([
           { time: 0 as unknown as Time, value: rangeMin },
           { time: 60 as unknown as Time, value: rangeMax },
@@ -743,7 +725,7 @@ export function AnalysisChart({
         chart.priceScale('right').applyOptions({ autoScale: false });
       }
 
-      // Render zones as boxes (top + middle + bottom)
+      // Render zones as boxes
       let axisLabelCount = 0;
       const zoneColors: Record<string, string> = {
         supply: '#ef4444',
@@ -758,7 +740,7 @@ export function AnalysisChart({
 
       engineOutput.zones?.forEach((zone) => {
         if (!zone || !Number.isFinite(zone.top) || !Number.isFinite(zone.bottom)) return;
-        if (zone.top <= zone.bottom) return; // invalid box, skip
+        if (zone.top <= zone.bottom) return;
         const mid = (zone.top + zone.bottom) / 2;
         const color = zoneColors[zone.type] ?? '#94a3b8';
         const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
@@ -877,19 +859,7 @@ export function AnalysisChart({
       return; // Skip normal candlestick rendering
     }
 
-    // Normal candlestick mode (drop candles with non-finite OHLC or unparseable time)
-    const visible = candles
-      .filter(
-        (c) =>
-          c &&
-          Number.isFinite(c.open) &&
-          Number.isFinite(c.high) &&
-          Number.isFinite(c.low) &&
-          Number.isFinite(c.close) &&
-          Number.isFinite(candleTime(c.ts)),
-      )
-      .slice(-VISIBLE_CANDLES);
-    visibleCandlesRef.current = visible;
+    // Normal candlestick mode
     series.setData(
       visible.map((c) => ({
         time: candleTime(c.ts) as unknown as Time,
@@ -900,13 +870,12 @@ export function AnalysisChart({
       })),
     );
 
-    if ((symbolChanged || timeframeChanged) && candles.length > 0) {
+    if ((symbolChanged || timeframeChanged) && visible.length > 0) {
       chart.priceScale('right').applyOptions({ autoScale: true });
       chart.priceScale('left').applyOptions({ autoScale: true });
       chart.timeScale().scrollToRealTime();
     }
 
-    // Ensure time scale is visible for normal mode
     chart.applyOptions({
       timeScale: {
         visible: true,
@@ -951,7 +920,6 @@ export function AnalysisChart({
         const bottom = item.bottom ?? item.price;
         const mid = (top + bottom) / 2;
         if (top !== bottom) {
-          // Zone as a box: top edge + middle dotted line + bottom edge
           const boxLines = addBox(series, top, bottom, mid, {
             color: base,
             dashed: mitigated,
@@ -961,7 +929,6 @@ export function AnalysisChart({
           });
           boxLinesRef.current.push(...boxLines);
         } else {
-          // Single price line for degenerate zone
           add(top, {
             color: base,
             dashed: mitigated,
@@ -1024,7 +991,7 @@ export function AnalysisChart({
       }
     };
 
-    // Render confirmed markers as boxes (top edge + middle line + bottom edge) with arrow indicators
+    // Render confirmed markers
     let axisLabelCount = 0;
 
     for (const marker of confirmedMarkers) {
@@ -1038,7 +1005,6 @@ export function AnalysisChart({
       const title = `${arrowChar} ${marker.reason} (${marker.kind})`;
 
       if (top !== bottom) {
-        // Box: top edge + middle dotted line + bottom edge
         const boxLines = addBox(series, top, bottom, mid, {
           color: style.color,
           dashed: style.dashed,
@@ -1049,7 +1015,6 @@ export function AnalysisChart({
         boxLinesRef.current.push(...boxLines);
         if (isAxisLabel) axisLabelCount++;
       } else {
-        // Single price: solid line with arrow in title
         priceLinesRef.current.push(addPriceLine(series, mid, {
           color: style.color,
           dashed: style.dashed,
@@ -1066,7 +1031,7 @@ export function AnalysisChart({
       overlayResultRef.current = overlayResult;
     }
 
-    // Render worker provisional markers as dashed lines with arrow indicators
+    // Render worker provisional markers
     if (workerState?.provisionalMarkers) {
       for (const marker of workerState.provisionalMarkers) {
         if (!marker || marker.timeframe !== timeframe) continue;
@@ -1084,29 +1049,25 @@ export function AnalysisChart({
       }
     }
     } catch (err) {
-      // Never let a Lightweight Charts call (bad time, bad price, null entry)
-      // crash the whole app — show a readable message instead of a blank page.
       const msg = err instanceof Error ? err.message : String(err);
       console.error('[AnalysisChart] chart effect failed:', err);
       setChartError(msg);
     }
-  }, [candles, engineOutput, symbol, timeframe, isFullscreen, workerState]);
+  }, [candles, engineOutput, symbol, timeframe, isFullscreen, workerState, containerDims]);
 
   // Reset view on forceResetView change
   useEffect(() => {
     resetViewRef.current?.();
   }, [forceResetView]);
 
-  // Resize observer
+  // Resize observer — set containerDims so chart effect can create/update at proper size
   useEffect(() => {
     const el = chartWrapRef.current;
     if (!el) return;
     const update = () => {
-      const chart = chartRef.current;
-      if (!chart) return;
-      const containerWidth = el.clientWidth || el.getBoundingClientRect().width || window.innerWidth - 32 || 600;
-      const containerHeight = el.clientHeight || el.getBoundingClientRect().height || 400;
-      chart.applyOptions({ width: containerWidth, height: containerHeight });
+      const w = el.clientWidth || el.getBoundingClientRect().width || 600;
+      const h = el.clientHeight || el.getBoundingClientRect().height || 400;
+      setContainerDims({ w, h });
     };
     update();
     const ro = new ResizeObserver(update);

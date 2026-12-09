@@ -452,7 +452,6 @@ export interface AdminUser {
   monthly_usage: number;
   monthly_limit: number | null;
   trial_ends_at: string | null;
-  last_sign_in_at: string | null;
 }
 
 export interface AdminUserDetail extends AdminUser {
@@ -519,7 +518,6 @@ function transformAdminUser(data: Record<string, unknown>): AdminUser {
     monthly_usage: (camel.monthlyUsage as number) ?? 0,
     monthly_limit: (camel.monthlyLimit as number | null) ?? null,
     trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
-    last_sign_in_at: (camel.lastSignInAt as string | null) ?? null,
   };
 }
 
@@ -1053,9 +1051,16 @@ export async function fetchAdminAdmins(
   return (data.items || []).map(transformAdminRow);
 }
 
+export interface UpsertAdminBody {
+  email: string;
+  role: 'super_admin' | 'admin';
+  permissions: string[];
+  reason: string;
+}
+
 export async function upsertAdmin(
   accessToken: string,
-  body: { email: string; is_super_admin: boolean; role?: string; permissions?: string[] },
+  body: UpsertAdminBody,
 ): Promise<AdminRow> {
   const res = await fetch(`${webEnv.apiUrl}/api/admin/admins`, {
     method: 'POST',
@@ -1075,12 +1080,15 @@ export async function upsertAdmin(
 export async function removeAdmin(
   accessToken: string,
   adminId: string,
+  reason: string,
 ): Promise<{ ok: boolean }> {
   const res = await fetch(`${webEnv.apiUrl}/api/admin/admins/${encodeURIComponent(adminId)}`, {
     method: 'DELETE',
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
     },
+    body: JSON.stringify({ reason }),
   });
   const data = (await res.json()) as { ok: boolean } & ApiErrorPayload;
   if (!res.ok) {
@@ -1127,7 +1135,7 @@ export async function fetchPendingPayments(
   if (params?.page) searchParams.set('page', String(params.page));
   if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
 
-  const res = await fetch(`${webEnv.apiUrl}/api/admin/pending-payments?${searchParams.toString()}`, {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/payments/pending?${searchParams.toString()}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
     },
@@ -1160,7 +1168,6 @@ function transformAdminUserDetail(data: Record<string, unknown>): AdminUserDetai
     monthly_usage: (camel.monthlyUsage as number) ?? 0,
     monthly_limit: (camel.monthlyLimit as number | null) ?? null,
     trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
-    last_sign_in_at: (camel.lastSignInAt as string | null) ?? null,
     admin_note: (camel.adminNotes as string | null) ?? null,
     recentPayments: ((camel.recentPayments as Record<string, unknown>[]) ?? []).map(p => {
       const cp = toCamelCase(p);
@@ -1198,7 +1205,7 @@ export async function extendAdminUserPlan(
   userId: string,
   body: { days: number; reason: string },
 ): Promise<AdminUserDetail> {
-  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/extend`, {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/plan/extend`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1218,7 +1225,7 @@ export async function resetAdminUserQuota(
   userId: string,
   body: { reason: string },
 ): Promise<AdminUserDetail> {
-  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/reset-quota`, {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/quota/reset`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1238,7 +1245,7 @@ export async function revokeAdminUserSessions(
   userId: string,
   body: { reason: string },
 ): Promise<{ ok: boolean }> {
-  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/revoke-sessions`, {
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/users/${encodeURIComponent(userId)}/sessions/revoke`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -1356,4 +1363,47 @@ export async function exportAuditLog(
     throw new ApiError(res.status, data);
   }
   return res.text();
+}
+
+export interface ChatRequest {
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  chartSummary?: string;
+}
+
+export interface ChatResponse {
+  reply: string;
+  model: string;
+  engine: string;
+  disclaimer: string;
+  code?: string;
+}
+
+/**
+ * Send a chat message to the cloud LLM endpoint on Render.
+ * Uses the full apiUrl (not a relative path) so the request reaches Render
+ * instead of Vercel, and includes the user's Bearer auth token.
+ */
+export async function sendChat(
+  accessToken: string,
+  body: ChatRequest,
+): Promise<ChatResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/chat`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json()) as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return {
+    reply: (data.reply as string) ?? '',
+    model: (data.model as string) ?? '',
+    engine: (data.engine as string) ?? 'cloud',
+    disclaimer: (data.disclaimer as string) ?? 'Not financial advice.',
+    code: (data.code as string) ?? undefined,
+  };
 }

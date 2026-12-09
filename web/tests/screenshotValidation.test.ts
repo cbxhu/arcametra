@@ -91,7 +91,7 @@ test('validateExtractedLevels rejects high <= low', () => {
 
 test('validateEngineOutput accepts valid engine output', () => {
   const engine = {
-    symbol: 'XAUUSD',
+    symbol: 'BTCUSDT',
     timeframe: '15m',
     trend: 'bullish',
     levels: [{ price: 3750.0, type: 'support' }],
@@ -107,7 +107,7 @@ test('validateEngineOutput accepts valid engine output', () => {
 
 test('validateEngineOutput rejects zone with top <= bottom', () => {
   const engine = {
-    symbol: 'XAUUSD',
+    symbol: 'BTCUSDT',
     timeframe: '15m',
     trend: 'bullish',
     zones: [{ top: 3750.0, bottom: 3800.0, type: 'supply' }],
@@ -119,7 +119,7 @@ test('validateEngineOutput rejects zone with top <= bottom', () => {
 
 test('validateEngineOutput rejects null zone entry', () => {
   const engine = {
-    symbol: 'XAUUSD',
+    symbol: 'BTCUSDT',
     timeframe: '15m',
     trend: 'bullish',
     zones: [null as unknown],
@@ -131,7 +131,7 @@ test('validateEngineOutput rejects null zone entry', () => {
 
 test('validateEngineOutput rejects setup with missing targets array', () => {
   const engine = {
-    symbol: 'XAUUSD',
+    symbol: 'BTCUSDT',
     timeframe: '15m',
     trend: 'bullish',
     setups: [{ entry: 3770, stop: 3760, targets: 'not an array' } as unknown],
@@ -168,10 +168,10 @@ function makeResponse(overrides: Partial<ScreenshotAnalysisResponse> = {}): Scre
   return {
     analysis: {
       id: 'test-1',
-      symbol: 'XAUUSD',
+      symbol: 'BTCUSDT',
       timeframe: '15m',
       result_json: {
-        symbol: 'XAUUSD',
+        symbol: 'BTCUSDT',
         timeframe: '15m',
         trend: 'bullish',
         levels: [{ price: 3750, type: 'support' }],
