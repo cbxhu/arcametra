@@ -172,6 +172,54 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
             setCachedEngineOutput(symbol, timeframe, candles, r);
             return r;
           })();
+
+      // Validate engine output zones/levels for sanity
+      const engineValidationErrors: string[] = [];
+      result.zones?.forEach((z, idx) => {
+        if (z.top != null && z.bottom != null && z.top <= z.bottom) {
+          engineValidationErrors.push(`Zone ${idx}: top (${z.top}) must be > bottom (${z.bottom})`);
+        }
+        if (z.top != null && (!Number.isFinite(z.top) || z.top < 0.01 || z.top > 1_000_000)) {
+          engineValidationErrors.push(`Zone ${idx}: top (${z.top}) outside sane range`);
+        }
+        if (z.bottom != null && (!Number.isFinite(z.bottom) || z.bottom < 0.01 || z.bottom > 1_000_000)) {
+          engineValidationErrors.push(`Zone ${idx}: bottom (${z.bottom}) outside sane range`);
+        }
+      });
+      result.levels?.forEach((l, idx) => {
+        if (l.price != null && (!Number.isFinite(l.price) || l.price < 0.01 || l.price > 1_000_000)) {
+          engineValidationErrors.push(`Level ${idx}: price (${l.price}) outside sane range`);
+        }
+      });
+      result.liquidity?.forEach((l, idx) => {
+        if (l.price != null && (!Number.isFinite(l.price) || l.price < 0.01 || l.price > 1_000_000)) {
+          engineValidationErrors.push(`Liquidity ${idx}: price (${l.price}) outside sane range`);
+        }
+      });
+      result.structure?.forEach((s, idx) => {
+        if (s.price != null && (!Number.isFinite(s.price) || s.price < 0.01 || s.price > 1_000_000)) {
+          engineValidationErrors.push(`Structure ${idx}: price (${s.price}) outside sane range`);
+        }
+      });
+      result.setups?.forEach((s, idx) => {
+        if (s.entry != null && (!Number.isFinite(s.entry) || s.entry < 0.01 || s.entry > 1_000_000)) {
+          engineValidationErrors.push(`Setup ${idx}: entry (${s.entry}) outside sane range`);
+        }
+        if (s.stop != null && (!Number.isFinite(s.stop) || s.stop < 0.01 || s.stop > 1_000_000)) {
+          engineValidationErrors.push(`Setup ${idx}: stop (${s.stop}) outside sane range`);
+        }
+        s.targets.forEach((t, ti) => {
+          if (!Number.isFinite(t) || t < 0.01 || t > 1_000_000) {
+            engineValidationErrors.push(`Setup ${idx} TP${ti}: price (${t}) outside sane range`);
+          }
+        });
+      });
+
+      if (engineValidationErrors.length > 0) {
+        console.warn(`[screenshot] Engine output validation warnings: ${engineValidationErrors.join('; ')}`);
+        // Don't fail - just log warnings. The chart will handle invalid data gracefully.
+      }
+
       const resultJson = result as unknown as Record<string, unknown>;
 
       // Step 4: Generate explanation (LLM or deterministic fallback).

@@ -221,6 +221,31 @@ If a value cannot be determined, use null.`,
     const currentPrice =
       parsed?.currentPrice != null ? Number(parsed.currentPrice) : textPrices.current;
 
+    // Validate extracted price levels
+    const validationErrors: string[] = [];
+    const MIN_PRICE = 0.01;
+    const MAX_PRICE = 1_000_000;
+
+    if (recentHigh != null) {
+      if (!Number.isFinite(recentHigh)) validationErrors.push('recentHigh is not a valid number');
+      else if (recentHigh < MIN_PRICE || recentHigh > MAX_PRICE) validationErrors.push(`recentHigh ${recentHigh} outside sane range [${MIN_PRICE}, ${MAX_PRICE}]`);
+    }
+    if (recentLow != null) {
+      if (!Number.isFinite(recentLow)) validationErrors.push('recentLow is not a valid number');
+      else if (recentLow < MIN_PRICE || recentLow > MAX_PRICE) validationErrors.push(`recentLow ${recentLow} outside sane range [${MIN_PRICE}, ${MAX_PRICE}]`);
+    }
+    if (currentPrice != null) {
+      if (!Number.isFinite(currentPrice)) validationErrors.push('currentPrice is not a valid number');
+      else if (currentPrice < MIN_PRICE || currentPrice > MAX_PRICE) validationErrors.push(`currentPrice ${currentPrice} outside sane range [${MIN_PRICE}, ${MAX_PRICE}]`);
+    }
+    if (recentHigh != null && recentLow != null && recentHigh <= recentLow) {
+      validationErrors.push(`recentHigh (${recentHigh}) must be > recentLow (${recentLow})`);
+    }
+
+    if (validationErrors.length > 0) {
+      throw new Error(`Invalid price levels extracted: ${validationErrors.join('; ')}`);
+    }
+
     const candles = generateSyntheticCandles(
       {
         high: Number.isFinite(recentHigh) ? recentHigh : null,

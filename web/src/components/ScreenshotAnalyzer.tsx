@@ -105,11 +105,60 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
   // Convert engine candles to frontend CandleItem format
   const candlesFromAnalysis = useMemo<CandleItem[]>(() => {
-    // The screenshot analysis synthesizes candles; we don't return them in the
-    // API response, so we show the chart using the extracted levels context.
-    // The AnalysisChart will render raw candles only if provided; here we pass
-    // an empty array and let the engine output drive the overlays.
-    return [];
+    // The screenshot analysis synthesizes candles; the server route runs the
+    // ICT/SMC engine on them and returns the engine output, but does NOT
+    // return the candles in the API response. We need to synthesize them here
+    // from the extracted levels to render the chart.
+    if (!result) return [];
+
+    const { recentHigh, recentLow, currentPrice, trend } = result.extractedLevels;
+    if (recentHigh === null || recentLow === null || currentPrice === null) {
+      console.debug('[ScreenshotAnalyzer] No valid price levels extracted', { recentHigh, recentLow, currentPrice, trend });
+      return [];
+    }
+
+    // Synthesize candles matching the server's generateSyntheticCandles logic
+    const count = 100;
+    const now = Date.now();
+    const candles: CandleItem[] = [];
+    const range = recentHigh - recentLow;
+    let price = recentLow;
+
+    for (let i = 0; i < count; i += 1) {
+      const ts = new Date(now - (count - i) * 15 * 60 * 1000);
+      const open = price;
+      const drift = (currentPrice - price) / Math.max(1, count - i);
+      const noise = (Math.random() - 0.5) * range * 0.02;
+      const close = Math.max(open + drift + noise, recentLow * 0.995);
+      const high = Math.max(open, close) + Math.random() * range * 0.03;
+      const low = Math.min(open, close) - Math.random() * range * 0.03;
+
+      candles.push({
+        symbol: result.analysis.symbol,
+        timeframe: result.analysis.timeframe,
+        ts: ts.toISOString(),
+        open: Number(open.toFixed(4)),
+        high: Number(Math.max(high, open, close).toFixed(4)),
+        low: Number(Math.min(low, open, close).toFixed(4)),
+        close: Number(close.toFixed(4)),
+        volume: 1000 + Math.floor(Math.random() * 500),
+      });
+      price = close;
+    }
+
+    console.debug('[ScreenshotAnalyzer] Synthesized candles for chart', {
+      candleCount: candles.length,
+      minPrice: Math.min(...candles.map(c => c.low)),
+      maxPrice: Math.max(...candles.map(c => c.high)),
+      firstTs: candles[0].ts,
+      lastTs: candles[candles.length - 1].ts,
+      recentHigh,
+      recentLow,
+      currentPrice,
+      trend,
+    });
+
+    return candles;
   }, [result]);
 
   const handleReset = useCallback(() => {
@@ -221,17 +270,43 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       )}
 
       {result && engineOutput ? (
-        <AnalysisChart
-          symbol={result.analysis.symbol}
-          timeframe={result.analysis.timeframe}
-          candles={candlesFromAnalysis}
-          engineOutput={engineOutput}
-          loading={false}
-          cached={false}
-          delayed={false}
-          error={null}
-          onRefresh={handleUpload}
-        />
+        <>
+          {/* Check if engine output has any valid zones/levels */}
+          {(() => {
+            const hasValidData =
+              (engineOutput.zones?.length ?? 0) > 0 ||
+              (engineOutput.levels?.length ?? 0) > 0 ||
+              (engineOutput.liquidity?.length ?? 0) > 0 ||
+              (engineOutput.structure?.length ?? 0) > 0 ||
+              (engineOutput.setups?.length ?? 0) > 0;
+
+            if (!hasValidData) {
+              return (
+                <div className="status-box p-8 text-center">
+                  <p className="text-red-400 font-semibold mb-2">Could not read this chart</p>
+                  <p className="muted-sm">
+                    The vision model extracted price levels but the ICT/SMC engine
+                    found no valid zones, levels, or structure. Please try a clearer
+                    chart image with visible price action and labels.
+                  </p>
+                </div>
+              );
+            }
+            return (
+              <AnalysisChart
+                symbol={result.analysis.symbol}
+                timeframe={result.analysis.timeframe}
+                candles={candlesFromAnalysis}
+                engineOutput={engineOutput}
+                loading={false}
+                cached={false}
+                delayed={false}
+                error={null}
+                onRefresh={handleUpload}
+              />
+            );
+          })()}
+        </>
       ) : null}
 
       {result && !engineOutput && (
