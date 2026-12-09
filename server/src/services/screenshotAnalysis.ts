@@ -1,6 +1,6 @@
 import type { EngineCandle } from '../engine/ictSmc.js';
 import { generateStrictJson, isVisionAvailable, resolveProvider } from '../lib/llm.js';
-import { isSupportedSymbol } from '../config/markets.js';
+
 
 const MAX_CANDLES_FROM_SCREENSHOT = 200;
 const MAX_IMAGE_BYTES = 1_000_000; // ~1 MB server-side rejection threshold
@@ -142,7 +142,7 @@ export async function analyzeScreenshot(
     );
     return {
       candles: neutralCandles,
-      symbol: 'BTCUSDT',
+      symbol: 'unknown',
       timeframe: '15m',
       extractedLevels: {
         recentHigh: null,
@@ -174,7 +174,7 @@ export async function analyzeScreenshot(
         parts: [
           {
             text: `Analyze this financial chart screenshot. Extract:
-1. The symbol/market being traded (a crypto USDT pair like BTCUSDT, ETHUSDT, or unknown)
+1. The symbol/market being traded (e.g. XAUUSD, BTCUSDT, ETHUSDT, GOLD, or unknown)
 2. The approximate timeframe (one of: 15m, 1h, 4h, 1d, or unknown)
 3. The highest price visible on the chart (recentHigh)
 4. The lowest price visible on the chart (recentLow)
@@ -182,7 +182,7 @@ export async function analyzeScreenshot(
 6. The overall trend (bullish, bearish, or range)
 
 Respond with ONLY a raw JSON object, no markdown formatting:
-{"symbol": "BTCUSDT", "timeframe": "15m", "recentHigh": 50914.00, "recentLow": 46500.00, "currentPrice": 50914.00, "trend": "bullish"}
+{"symbol": "XAUUSD", "timeframe": "15m", "recentHigh": 2648.75, "recentLow": 2640.50, "currentPrice": 2645.30, "trend": "bullish"}
 
 If a value cannot be determined, use null.`,
           },
@@ -204,9 +204,9 @@ If a value cannot be determined, use null.`,
     // Parse structured JSON from the LLM response
     const parsed = result.parsed as Record<string, unknown> | null;
 
-    let symbol = 'BTCUSDT';
-    if (parsed?.symbol && isSupportedSymbol(String(parsed.symbol).toUpperCase())) {
-      symbol = String(parsed.symbol).toUpperCase();
+    let symbol = 'unknown';
+    if (parsed?.symbol && typeof parsed.symbol === 'string' && parsed.symbol.trim().length > 0) {
+      symbol = String(parsed.symbol).trim().toUpperCase();
     }
 
     let timeframe = '15m';
