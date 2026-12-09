@@ -295,10 +295,10 @@ export function UpgradeCheckout({
         </div>
       )}
 
-      {/* Max plan: permanent Telegram channel link (never expires, no API calls) */}
+      {/* Pro and Max plans: permanent Telegram channel link (never expires, no API calls) */}
       {invoice &&
         invoice.status === 'paid' &&
-        invoice.plan === 'max' && (
+        (invoice.plan === 'pro' || invoice.plan === 'max') && (
           <section className="telegram-box">
             <div className="row-between">
               <div className="flex items-center gap-2">
@@ -306,7 +306,7 @@ export function UpgradeCheckout({
                 <h3 className="section-title">Telegram Private Channel</h3>
               </div>
               <p className="muted-sm text-sm">
-                Max subscribers get a permanent link to our Telegram channel, where our service
+                Pro and Max subscribers get a permanent link to our Telegram channel, where our service
                 bot and specialized agents handle your requests. The link never expires.
               </p>
             </div>

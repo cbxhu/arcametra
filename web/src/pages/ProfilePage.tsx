@@ -277,8 +277,8 @@ export function ProfilePage() {
 
           <Separator variant="gradient" className="my-1" />
 
-          {/* Max plan: permanent Telegram channel link (never expires) */}
-          {plan.effective === 'max' && (
+          {/* Pro and Max plans: permanent Telegram channel link (never expires) */}
+          {(plan.effective === 'pro' || plan.effective === 'max') && (
             <Card variant="glow" className="p-4">
               <CardHeader className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-purple-400" />
@@ -286,7 +286,7 @@ export function ProfilePage() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-muted">
-                  Max subscribers get a permanent link to our Telegram channel, where our service
+                  Pro and Max subscribers get a permanent link to our Telegram channel, where our service
                   bot and specialized agents handle your requests. The link never expires.
                 </p>
 
