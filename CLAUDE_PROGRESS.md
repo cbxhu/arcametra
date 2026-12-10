@@ -113,6 +113,22 @@ docs/         knowledge/
 - Card-based grid UI with importance badges, upcoming-event tags
 - News page: Calendar tab is default, headlines as second tab
 
+### Market Overview (7-market)
+- New `/analysis` page restructured as 7-market overview: XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, USDJPY, GBPUSD
+- Horizontal scrollable market chips with URL persistence (`?market=XAUUSD`)
+- TradingView widget embed per market (dark theme, 420px) — one widget at a time, torn down on switch
+- Trade Idea card: direction, entry, stop, targets, RR, confidence, bias, updated time (local)
+- Explanation card: template-generated from engine fields only (max 6 sentences, no free-form AI)
+- "Deep Analysis" button (placeholder)
+- Footer disclaimer: "Not financial advice. Chart by TradingView. Trade ideas use separate market data and can differ slightly from the chart prices. This is a scenario outlook, not a prediction or financial advice. Markets can move either way."
+- **Server:** `GET /api/market-overview?market=XAUUSD` — NOT quota-gated, auth required, ETag/304, gzip
+- Recompute only on 15m candle close via existing cron tick (`/api/cron/tick`)
+- Crypto (BTC/ETH): Binance/Coinbase candles; Non-crypto (Gold, Crude, FX): Twelve Data with strict budget (8 req/min, 800/day, max 700 daily, skip closed markets, max 4/min, spread 15s)
+- Twelve Data: returns `dataStatus: 'unavailable'` for unsupported markets (e.g., Crude Oil on free plan) — shows "Trade idea not available" but chart still works
+- `dataStatus: 'stale'` if candle > 45 min old — never shows old trade idea as current
+- Candle storage in Supabase for 5 non-crypto symbols (15m only, prune >30 days); crypto stays unstored
+- Reuses existing engine, multi-TF aggregation, top-down liquidity model
+
 ### AI Chat
 - **Groq (default provider)** — Qwen models (text: `qwen-2.5-32b`, vision: `qwen-2.5-vl`), provider-agnostic `llm.ts` with Groq primary + NVIDIA fallback
 - Flat **10 messages/day cap for all users** (super admin bypass)
@@ -157,6 +173,7 @@ docs/         knowledge/
 - `GET /api/telegram/channel-link`
 - `GET /api/signal-outcomes`, `GET /api/signal-outcomes/stats`, `POST /api/signal-outcomes/:id/check`
 - `POST /api/chat` (10 msgs/day)
+- `GET /api/market-overview` (7-market overview, NOT quota-gated)
 
 **Admin (permission-gated):**
 - `GET /api/admin/admins`, `POST /api/admin/admins` (admins.manage)
@@ -219,6 +236,8 @@ docs/         knowledge/
 - `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls `refreshCalendar()` on tick
 - `server/src/routes/signalOutcomes.ts` — signal outcome API
 - `server/src/routes/backtest.ts` — backtester endpoint
+- `server/src/routes/marketOverview.ts` — 7-market overview endpoint (not quota-gated)
+- `server/src/services/marketOverview.ts` — trade idea computation per market, caching, Twelve Data budget
 - `server/src/engine/core.ts` — pure deterministic engine core (no Node deps)
 - `server/src/engine/liveEngine.ts` — live engine wrapper (confirmed + provisional marks)
 - `server/src/engine/markers.ts` — typed marker extraction (13 kinds)
@@ -248,12 +267,17 @@ docs/         knowledge/
 - `web/src/components/AIChat.tsx` — Groq AI chat with error codes
 - `web/src/components/UpgradeCheckout.tsx` — crypto checkout (Telegram link for Pro+Max)
 - `web/src/components/ProfilePage.tsx` — user profile (Telegram link for Pro+Max)
+- `web/src/components/TradingViewChart.tsx` — TradingView widget embed (lifecycle, dark theme)
+- `web/src/components/TradeIdeaCard.tsx` — trade idea display (direction, entry, stop, targets, RR, confidence)
+- `web/src/components/ExplanationCard.tsx` — template-generated explanation
+- `web/src/components/MarketChips.tsx` — horizontal scrollable market selector
 - `web/src/pages/NewsPage.tsx` — news + calendar tab (Calendar default)
 - `web/src/pages/ScreenshotAnalysisPage.tsx` — screenshot analysis page
-- `web/src/pages/AnalysisPage.tsx` — chart + analysis + calendar polling
+- `web/src/pages/AnalysisPage.tsx` — 7-market overview with TradingView, trade idea, explanation
 - `web/src/workers/engineWorker.ts` — Web Worker for live engine
-- `web/src/lib/api.ts` — all API client functions with snake_case→camelCase transforms
+- `web/src/lib/api.ts` — all API client functions with snake_case→camelCase transforms (includes `fetchMarketOverview`)
 - `web/src/lib/useWebLLMChat.ts` — cloud chat with `${apiUrl}/api/chat` + Bearer auth
+- `web/src/config/markets.ts` / `web/src/config/marketOverview.ts` — 7-market config & TradingView symbols
 
 **Docs:**
 - `docs/API.md` — full API reference
@@ -263,10 +287,10 @@ docs/         knowledge/
 
 ---
 
-## 6. Current State (HEAD = `24d2ef0`)
+## 6. Current State (HEAD = `431a5ce`)
 
-- **Server:** typecheck ✅, build ✅, **241/241 tests pass**
-- **Web:** typecheck ✅, build ✅, **71/72 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue, passes in isolation)
+- **Server:** typecheck ✅, build ✅, **277/277 tests pass**
+- **Web:** typecheck ✅, build ✅, **119/120 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue, passes in isolation)
 - **Deploy:** on `main`; Render + Vercel auto-deploy from `main`
 - **Working tree:** clean
 

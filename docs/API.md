@@ -186,6 +186,103 @@ The UI shows a banner ("High-impact USD event in 20 min. New setups paused.") an
 
 ---
 
+## GET /api/market-overview — 7-Market Overview
+
+Returns a single pre-computed trade idea and ICT/SMC analysis for one of seven supported markets. NOT quota-gated. Requires Bearer auth. Cached per market, recomputed only when a new 15m candle closes (via cron tick).
+
+### Query parameters
+| Param | Values | Default | Notes |
+|-------|--------|---------|-------|
+| `market` | `XAUUSD`, `USOIL`, `BTCUSD`, `ETHUSD`, `EURUSD`, `USDJPY`, `GBPUSD` | `XAUUSD` | Required |
+
+### Response
+```json
+{
+  "market": "XAUUSD",
+  "direction": "long" | "short" | null,
+  "entry": 2650.5,
+  "stop": 2645.0,
+  "targets": [2660.0, 2670.0],
+  "rr": 2.3,
+  "confidence": "Medium",
+  "bias": "bullish",
+  "explanation": "Price swept the Asian session low and broke structure to the upside. Entry at the demand zone with target at the next liquidity pool. RR 1:2.3.",
+  "updatedAt": "2026-12-11T12:00:00.000Z",
+  "dataStatus": "ok",
+  "candleAgeMinutes": 5,
+  "unavailableReason": null,
+  "news": {
+    "state": "none",
+    "eventTitle": null,
+    "eventTimeUtc": null,
+    "minutesUntil": null,
+    "blocked": false
+  }
+}
+```
+
+### Fields
+| Field | Type | Description |
+|-------|------|-------------|
+| `market` | string | The market key (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, USDJPY, GBPUSD) |
+| `direction` | string \| null | Trade direction: `long`, `short`, or `null` if no valid setup |
+| `entry` | number \| null | Suggested entry price |
+| `stop` | number \| null | Stop loss price |
+| `targets` | number[] | Take profit targets (1 or 2) |
+| `rr` | number \| null | Risk/reward ratio (e.g., 2.3 means 1:2.3) |
+| `confidence` | string | Low / Medium / High |
+| `bias` | string | Overall market bias: bullish, bearish, or neutral |
+| `explanation` | string | Plain-English rationale (max 6 sentences, template-generated) |
+| `updatedAt` | ISO timestamp | When this trade idea was computed |
+| `dataStatus` | string | `ok`, `stale`, or `unavailable` |
+| `candleAgeMinutes` | number \| null | Age of the last candle used |
+| `unavailableReason` | string \| null | If `dataStatus` is `unavailable`, explains why |
+| `news` | object | News layer state (same as `/api/analyze`) |
+
+### DataStatus values
+| Value | Meaning | UI Action |
+|-------|---------|-----------|
+| `ok` | Fresh data (candle < 45 min old) | Show trade idea normally |
+| `stale` | Data > 45 min old | Show trade idea with "stale" badge |
+| `unavailable` | Cannot compute (market closed, no Twelve Data, etc.) | Show "Trade idea not available" |
+
+### Markets & Data Sources
+| Market | Symbol (TradingView) | Source | Category |
+|--------|---------------------|--------|----------|
+| XAUUSD (Gold) | OANDA:XAUUSD | Twelve Data | Metal |
+| USOIL (Crude Oil) | TVC:USOIL | Twelve Data | Energy |
+| BTCUSD | BINANCE:BTCUSDT | Binance / Coinbase | Crypto |
+| ETHUSD | BINANCE:ETHUSDT | Binance / Coinbase | Crypto |
+| EURUSD | FX:EURUSD | Twelve Data | Forex |
+| USDJPY | FX:USDJPY | Twelve Data | Forex |
+| GBPUSD | FX:GBPUSD | Twelve Data | Forex |
+
+### Rate Limits & Budget (Twelve Data)
+- **Hard limits**: 8 req/min, 800/day for the whole app
+- **Budget**: 5 non-crypto symbols × 1 request per 15m close = ~480/day max
+- **Skip closed markets**: Forex closed weekends, Gold/Crude have session hours
+- **Spread requests**: Max 4 requests per minute (15s spacing)
+- **Daily cap**: Stop fetching if daily count exceeds 700
+- **One-time backfill**: Use large `outputsize` for history; aggregate 1h/4h/1d in code
+
+### Caching & Performance
+- **In-memory cache**: One trade idea per market, updated only on 15m candle close
+- **No per-user compute**: Opening the page triggers at most one cached read
+- **ETag/304**: Response includes `ETag` header; send `If-None-Match` for 304
+- **Gzip**: Applied automatically
+- **Payload size**: < 5 KB typical
+- **Browser refetch**: Max once per 60 seconds while page visible
+
+### Frontend Integration
+- Market selection via horizontal chips (URL persists `?market=XAUUSD`)
+- TradingView widget embed (dark theme, 420px height) — one widget at a time
+- Trade Idea card: direction, entry, stop, targets, RR, confidence, bias
+- Explanation card: template-generated from engine fields only
+- "Deep Analysis" button (placeholder for future)
+- Footer: "Not financial advice. Chart by TradingView. Trade ideas use separate market data and can differ slightly from the chart prices."
+
+---
+
 ## POST /api/chat — AI chat (cloud, NVIDIA NIM)
 
 Authenticated users can chat with the Arcametra AI assistant. WebLLM (on-device) is tried first when available; otherwise NVIDIA NIM is used. This endpoint does NOT consume monthly analysis quota.

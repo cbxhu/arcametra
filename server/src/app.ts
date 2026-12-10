@@ -30,6 +30,8 @@ import { createNewsRouter, type NewsRouteDeps } from './routes/news.js';
 import { createLivePriceRouter } from './routes/livePrice.js';
 import { createBacktestRouter, type BacktestRouteDeps } from './routes/backtest.js';
 import { createSignalOutcomesRouter, type SignalOutcomesRouteDeps } from './routes/signalOutcomes.js';
+import { createMarketOverviewRouter } from './routes/marketOverview.js';
+import { computeAllMarketOverviews } from './services/marketOverview.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
 
@@ -131,6 +133,9 @@ export function createApp(options: AppOptions = {}) {
     runCalendarRefresh: async () => {
       await refreshCalendar();
     },
+    runMarketOverviewCompute: async () => {
+      return computeAllMarketOverviews();
+    },
   });
   app.use('/api/cron', cronMiddleware, cronRouter);
   // The public cron contract names the market job /tick; mount only /tick here so
@@ -138,7 +143,12 @@ export function createApp(options: AppOptions = {}) {
   app.get(
     '/tick',
     cronMiddleware,
-    (_req, res) => void handleTick(_req, res, { ...options.cronDeps, runCalendarRefresh: async () => { await refreshCalendar(); } }),
+    (_req, res) =>
+      void handleTick(_req, res, {
+        ...options.cronDeps,
+        runCalendarRefresh: async () => { await refreshCalendar(); },
+        runMarketOverviewCompute: async () => { return computeAllMarketOverviews(); },
+      }),
   );
 
   // Public contact form route (no auth required) — mounted before auth middleware.
@@ -187,6 +197,8 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createSignalOutcomesRouter(options.signalOutcomesDeps ?? { supabase: getSupabaseAdmin() ?? undefined }));
 
   app.use('/api', authMiddleware, createChatRouter(options.chatDeps));
+
+  app.use('/api', authMiddleware, createMarketOverviewRouter());
 
   // Egress tracking: record approximate outbound bytes for /api responses so
   // operators can monitor Supabase-bound data volume without calling Supabase.

@@ -86,66 +86,97 @@ describe('stale response protection (AbortController)', () => {
   });
 });
 
-describe('source-level checks: chart reset fix is present', () => {
-  const chartSrc = readFileSync(
-    new URL('../src/components/AnalysisChart.tsx', import.meta.url).pathname,
-    'utf8',
-  );
+describe('source-level checks: market overview page structure', () => {
   const pageSrc = readFileSync(
     new URL('../src/pages/AnalysisPage.tsx', import.meta.url).pathname,
     'utf8',
   );
+  const tradingViewChartSrc = readFileSync(
+    new URL('../src/components/TradingViewChart.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const marketChipsSrc = readFileSync(
+    new URL('../src/components/MarketChips.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const tradeIdeaCardSrc = readFileSync(
+    new URL('../src/components/TradeIdeaCard.tsx', import.meta.url).pathname,
+    'utf8',
+  );
+  const explanationCardSrc = readFileSync(
+    new URL('../src/components/ExplanationCard.tsx', import.meta.url).pathname,
+    'utf8',
+  );
 
-  test('AnalysisChart enables autoScale on both price scales', () => {
-    assert.ok(
-      chartSrc.includes('rightPriceScale: {') &&
-        chartSrc.includes('autoScale: true') &&
-        chartSrc.includes('leftPriceScale: {'),
-      'expected autoScale: true on rightPriceScale and leftPriceScale',
-    );
+  test('AnalysisPage imports MarketChips, TradingViewChart, TradeIdeaCard, ExplanationCard', () => {
+    assert.ok(pageSrc.includes("import { MarketChips }"), 'expected MarketChips import');
+    assert.ok(pageSrc.includes("import { TradingViewChart }"), 'expected TradingViewChart import');
+    assert.ok(pageSrc.includes("import { TradeIdeaCard }"), 'expected TradeIdeaCard import');
+    assert.ok(pageSrc.includes("import { ExplanationCard }"), 'expected ExplanationCard import');
   });
 
-  test('AnalysisChart defines resetViewRef and scrollToRealTime', () => {
-    assert.ok(chartSrc.includes('resetViewRef'), 'expected resetViewRef declaration');
-    assert.ok(
-      chartSrc.includes('scrollToRealTime'),
-      'expected timeScale().scrollToRealTime() call',
-    );
+  test('AnalysisPage uses useSearchParams for market in URL', () => {
+    assert.ok(pageSrc.includes('useSearchParams'), 'expected useSearchParams import');
+    assert.ok(pageSrc.includes("searchParams.get('market')"), 'expected market read from URL');
+    assert.ok(pageSrc.includes('setSearchParams'), 'expected URL sync on market change');
   });
 
-  test('AnalysisChart exposes forceResetView prop', () => {
-    assert.ok(chartSrc.includes('forceResetView?: number'), 'expected forceResetView prop');
-    assert.ok(
-      chartSrc.includes('resetViewRef.current?.()'),
-      'expected resetViewRef invocation on forceResetView change',
-    );
+  test('AnalysisPage has market selector with MarketChips', () => {
+    assert.ok(pageSrc.includes('<MarketChips'), 'expected MarketChips component');
+    assert.ok(pageSrc.includes('onMarketChange={handleMarketChange}'), 'expected market change handler');
   });
 
-  test('AnalysisPage uses AbortController for loadCandles', () => {
-    assert.ok(pageSrc.includes('AbortController'), 'expected AbortController usage');
-    assert.ok(pageSrc.includes('abortCtrlRef'), 'expected abort controller ref');
-    assert.ok(
-      pageSrc.includes('ctrl.signal.aborted'),
-      'expected abort signal checks',
-    );
+  test('AnalysisPage loads market overview via fetchMarketOverview', () => {
+    assert.ok(pageSrc.includes('fetchMarketOverview'), 'expected fetchMarketOverview call');
+    assert.ok(pageSrc.includes('loadOverview'), 'expected loadOverview function');
+    assert.ok(pageSrc.includes('setOverview'), 'expected overview state');
   });
 
-  test('AnalysisPage passes forceResetView to AnalysisChart', () => {
-    assert.ok(
-      pageSrc.includes('forceResetView={viewResetKey}'),
-      'expected forceResetView prop passed to AnalysisChart',
-    );
-    assert.ok(
-      pageSrc.includes('setViewResetKey((k) => k + 1)'),
-      'expected viewResetKey increment on load',
-    );
+  test('AnalysisPage refetches overview every 60 seconds while visible', () => {
+    assert.ok(pageSrc.includes('60_000'), 'expected 60 second interval');
+    assert.ok(pageSrc.includes('document.visibilityState === \'visible\''), 'expected visibility check');
+    assert.ok(pageSrc.includes('clearInterval'), 'expected cleanup on unmount');
   });
 
-  test('AnalysisPage clears candles and engineOutput on load start', () => {
-    assert.ok(pageSrc.includes('setCandles([])'), 'expected candles cleared on load');
-    assert.ok(
-      pageSrc.includes('setEngineOutput(null)'),
-      'expected engineOutput cleared on load',
-    );
+  test('TradingViewChart component exists and loads widget', () => {
+    assert.ok(tradingViewChartSrc.includes('TradingViewChart'), 'expected TradingViewChart export');
+    assert.ok(tradingViewChartSrc.includes('window.TradingView'), 'expected TradingView widget usage');
+    assert.ok(tradingViewChartSrc.includes('useEffect'), 'expected effect for widget lifecycle');
+  });
+
+  test('MarketChips component renders scrollable market buttons', () => {
+    assert.ok(marketChipsSrc.includes('MarketChips'), 'expected MarketChips export');
+    assert.ok(marketChipsSrc.includes('className="market-chips"'), 'expected market-chips container class');
+    assert.ok(marketChipsSrc.includes('overflow-x-auto') || marketChipsSrc.includes('overflow-x: auto') || marketChipsSrc.includes('market-chips'), 'CSS handles scroll');
+  });
+
+  test('TradeIdeaCard shows direction, entry, stop, targets, RR, confidence', () => {
+    assert.ok(tradeIdeaCardSrc.includes('direction'), 'expected direction prop');
+    assert.ok(tradeIdeaCardSrc.includes('entry'), 'expected entry prop');
+    assert.ok(tradeIdeaCardSrc.includes('stop'), 'expected stop prop');
+    assert.ok(tradeIdeaCardSrc.includes('targets'), 'expected targets prop');
+    assert.ok(tradeIdeaCardSrc.includes('rr'), 'expected rr prop');
+    assert.ok(tradeIdeaCardSrc.includes('confidence'), 'expected confidence prop');
+    assert.ok(tradeIdeaCardSrc.includes('dataStatus'), 'expected dataStatus prop');
+  });
+
+  test('ExplanationCard renders explanation with direction', () => {
+    assert.ok(explanationCardSrc.includes('ExplanationCard'), 'expected ExplanationCard export');
+    assert.ok(explanationCardSrc.includes('explanation'), 'expected explanation prop');
+    assert.ok(explanationCardSrc.includes('direction'), 'expected direction prop');
+  });
+
+  test('AnalysisPage shows data status badges (live/stale/unavailable)', () => {
+    assert.ok(pageSrc.includes('renderDataStatus'), 'expected renderDataStatus function');
+    assert.ok(pageSrc.includes("dataStatus === 'unavailable'"), 'expected unavailable handling');
+    assert.ok(pageSrc.includes("dataStatus === 'stale'"), 'expected stale handling');
+    assert.ok(pageSrc.includes('Live'), 'expected live badge text');
+    assert.ok(pageSrc.includes('bg-green-500'), 'expected live badge green color');
+  });
+
+  test('AnalysisPage shows footer disclaimer', () => {
+    assert.ok(pageSrc.includes('Not financial advice'), 'expected disclaimer');
+    assert.ok(pageSrc.includes('Chart by TradingView'), 'expected TradingView attribution');
+    assert.ok(pageSrc.includes('This is a scenario outlook'), 'expected outlook disclaimer');
   });
 });

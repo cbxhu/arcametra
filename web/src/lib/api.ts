@@ -1434,3 +1434,44 @@ export async function sendChat(
     code: (data.code as string) ?? undefined,
   };
 }
+
+/**
+ * Market Overview Types
+ */
+export interface MarketOverviewResponse {
+  market: string;
+  direction: 'buy' | 'sell' | null;
+  entry: number | null;
+  stop: number | null;
+  targets: number[];
+  rr: number | null;
+  confidence: 'low' | 'medium' | 'high' | null;
+  bias: 'bullish' | 'bearish' | 'range';
+  explanation: string;
+  updatedAt: string;
+  dataStatus: 'ok' | 'stale' | 'unavailable';
+  candleAgeMinutes: number | null;
+  unavailableReason?: string;
+  news?: {
+    state: string;
+    blocked: boolean;
+    eventTitle?: string | null;
+    minutesUntil?: number | null;
+  };
+}
+
+export async function fetchMarketOverview(
+  accessToken: string,
+  market: string,
+): Promise<MarketOverviewResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/market-overview?market=${encodeURIComponent(market)}`, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+  const data = (await res.json()) as MarketOverviewResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}

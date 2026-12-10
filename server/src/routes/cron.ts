@@ -4,10 +4,12 @@ import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
 import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
 import { refreshCalendar } from '../services/calendar.js';
+import { computeAllMarketOverviews } from '../services/marketOverview.js';
 
 export interface CronRouteDeps {
   runPayments?: () => Promise<PaymentWatcherSummary>;
   runCalendarRefresh?: () => Promise<void>;
+  runMarketOverviewCompute?: () => Promise<{ computed: string[]; skipped: string[]; errors: string[] }>;
 }
 
 export async function handleTick(
@@ -39,6 +41,22 @@ export async function handleTick(
     }
   }
 
+  // Compute market overviews for all 7 markets (non-fatal if it fails).
+  // This runs after the tick so we have fresh 15m candles.
+  let marketOverviewResult: Awaited<ReturnType<typeof computeAllMarketOverviews>> | null = null;
+  if (deps?.runMarketOverviewCompute) {
+    try {
+      marketOverviewResult = await deps.runMarketOverviewCompute();
+      console.warn(
+        `[marketOverview] tick compute: computed=${marketOverviewResult.computed.join(', ') || 'none'} ` +
+        `skipped=${marketOverviewResult.skipped.join(', ') || 'none'} ` +
+        `errors=${marketOverviewResult.errors.join(', ') || 'none'}`,
+      );
+    } catch (err) {
+      console.warn('[marketOverview] cron tick compute failed:', err instanceof Error ? err.message : err);
+    }
+  }
+
   if (tickError) {
     res.status(500).json({
       error: 'tick_failed',
@@ -52,6 +70,13 @@ export async function handleTick(
     signalsCreated: result?.signalsCreated ?? 0,
     delayed: result?.delayed ?? [],
     errors: result?.errors ?? [],
+    marketOverview: marketOverviewResult
+      ? {
+          computed: marketOverviewResult.computed,
+          skipped: marketOverviewResult.skipped,
+          errors: marketOverviewResult.errors,
+        }
+      : null,
     timestamp: new Date().toISOString(),
   });
 }

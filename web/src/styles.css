@@ -624,6 +624,13 @@
     min-width: 0;
   }
   .navbar-links::-webkit-scrollbar { display: none; }
+
+  /* Hide scrollbar utility for horizontal scroll areas */
+  .scrollbar-hide {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
   .navbar-link {
     color: #98a4b8;
     text-decoration: none;
@@ -1242,3 +1249,175 @@
 @layer components {
   /* Tailwind component layer for shadcn/ui overrides */
 }
+
+/* ---------- Market Chips (horizontal scrollable) ---------- */
+.market-chips {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 0.5rem;
+}
+.market-chips::-webkit-scrollbar { display: none; }
+
+.market-chip {
+  flex-shrink: 0;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #98a4b8;
+  background: #1e293b;
+  border: 1px solid #222c3f;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+.market-chip:hover {
+  color: #e6edf7;
+  background: #2d3748;
+  border-color: #38bdf8;
+}
+.market-chip.active {
+  background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+  color: #0f172a;
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(56, 189, 248, 0.3);
+}
+
+/* ---------- Trade Idea Card ---------- */
+.trade-idea-card {
+  background: #121826;
+  border: 1px solid #222c3f;
+  border-radius: 16px;
+  padding: 1.5rem;
+}
+.trade-idea-card.unavailable,
+.trade-idea-card.stale {
+  border-color: #222c3f;
+}
+.trade-idea-card.unavailable .card-header,
+.trade-idea-card.stale .card-header {
+  margin-bottom: 1rem;
+}
+.trade-idea-card .card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.trade-idea-card .market-name {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #e6edf7;
+}
+.trade-idea-card .badges {
+  display: flex;
+  gap: 0.5rem;
+}
+.trade-idea-card .bias-badge {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.trade-idea-card .bias-badge.bullish { background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3); }
+.trade-idea-card .bias-badge.bearish { background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+.trade-idea-card .bias-badge.range { background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+.trade-idea-card .confidence-badge {
+  padding: 0.25rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.trade-idea-card .status-badge {
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.trade-idea-card .status-badge.unavailable { background: rgba(239, 68, 68, 0.15); color: #f87171; }
+.trade-idea-card .status-badge.stale { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+.trade-idea-card .unavailable-message,
+.trade-idea-card .stale-message {
+  color: #98a4b8;
+  font-size: 0.875rem;
+  margin-bottom: 0.75rem;
+}
+.trade-idea-card .last-updated {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+.trade-idea-card .news-blocked {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem;
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: 12px;
+  color: #f87171;
+  font-size: 0.875rem;
+}
+.trade-idea-card .news-icon { font-size: 1.25rem; }
+.trade-idea-card .setup-details {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.trade-idea-card .setup-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #1e293b;
+}
+.trade-idea-card .setup-row:last-child { border-bottom: none; }
+.trade-idea-card .setup-label { font-size: 0.875rem; color: #98a4b8; }
+.trade-idea-card .setup-value { font-size: 0.875rem; font-weight: 600; font-family: ui-monospace, SFMono-Regular, monospace; }
+.trade-idea-card .rr-row { margin-top: 0.25rem; }
+.trade-idea-card .rr-value { font-size: 1rem; font-weight: 700; color: #34d399; }
+.trade-idea-card .no-setup { text-align: center; padding: 1rem 0; }
+.trade-idea-card .no-setup-message { font-size: 1rem; font-weight: 600; color: #fbbf24; margin-bottom: 0.5rem; }
+.trade-idea-card .bias-message { color: #98a4b8; font-size: 0.875rem; margin-bottom: 0.25rem; }
+.trade-idea-card .levels-hint { color: #64748b; font-size: 0.75rem; }
+.trade-idea-card .card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #1e293b;
+}
+.trade-idea-card .deep-analysis-btn {
+  padding: 0.5rem 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 12px;
+  background: transparent;
+  color: #38bdf8;
+  border: 1px solid #38bdf8;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.trade-idea-card .deep-analysis-btn:hover:not(:disabled) { background: rgba(56, 189, 248, 0.1); }
+.trade-idea-card .deep-analysis-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ---------- Explanation Card ---------- */
+.explanation-card {
+  background: #121826;
+  border: 1px solid #222c3f;
+  border-radius: 16px;
+  padding: 1.5rem;
+}
+.explanation-card h3 { font-size: 0.875rem; font-weight: 600; color: #98a4b8; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; }
+.explanation-card p { color: #e6edf7; font-size: 0.875rem; line-height: 1.6; margin: 0; }
+.explanation-card .disclaimer { margin-top: 1rem; font-size: 0.75rem; color: #64748b; font-style: italic; }
+
+/* ---------- Scrollbar hide utility ---------- */
+.scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.scrollbar-hide::-webkit-scrollbar { display: none; }
