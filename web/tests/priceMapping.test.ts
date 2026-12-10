@@ -3,11 +3,15 @@ import test from 'node:test';
 import {
   createCalibration,
   detectDecimals,
+  fitAxis,
   isValidCalibration,
+  parsePriceFromText,
   priceToY,
   yToPrice,
   formatPrice,
   type PriceCalibration,
+  type AxisFit,
+  type OcrAxisLabel,
 } from '../src/lib/priceMapping.ts';
 
 const cal: PriceCalibration = {
@@ -218,3 +222,119 @@ test('formatPrice: null decimals uses auto-detect', () => {
   assert.equal(formatPrice(2648.75, undefined), '2649');
   assert.equal(formatPrice(123.45, null as unknown as number | undefined), '123.5');
 });
+
+// ---------------------------------------------------------------------------
+// parsePriceFromText
+// ---------------------------------------------------------------------------
+
+test('parsePriceFromText: plain number', () => {
+  assert.equal(parsePriceFromText('2648.75'), 2648.75);
+});
+
+test('parsePriceFromText: with comma thousands separator', () => {
+  assert.equal(parsePriceFromText('3,520.50'), 3520.5);
+  assert.equal(parsePriceFromText('1,234'), 1234);
+});
+
+test('parsePriceFromText: forex with 5 decimals', () => {
+  assert.equal(parsePriceFromText('1.08500'), 1.085);
+});
+
+test('parsePriceFromText: strips non-numeric text', () => {
+  assert.equal(parsePriceFromText('Price: 2648.75'), 2648.75);
+  assert.equal(parsePriceFromText('$1,234.56'), 1234.56);
+});
+
+test('parsePriceFromText: invalid returns null', () => {
+  assert.equal(parsePriceFromText('abc'), null);
+  assert.equal(parsePriceFromText(''), null);
+  assert.equal(parsePriceFromText('-5'), null);
+  assert.equal(parsePriceFromText('0'), null);
+});
+
+// ---------------------------------------------------------------------------
+// fitAxis
+// ---------------------------------------------------------------------------
+
+function makeLabels(pairs: [number, number][]): OcrAxisLabel[] {
+  return pairs.map(([price, y]) => ({ price, y, text: String(price) }));
+}
+
+test('fitAxis: clean linear fit with 4 labels returns calibration', () => {
+  // Price 5000 at Y=100, price 4000 at Y=400 (linear, price decreases as Y increases)
+  const labels = makeLabels([
+    [5000, 100],
+    [4750, 175],
+    [4500, 250],
+    [4000, 400],
+  ]);
+  const fit = fitAxis(labels);
+  assert.ok(fit, 'should return a fit');
+  assert.equal(fit!.method, 'linear');
+  assert.equal(fit!.labelCount, 4);
+  assert.ok(fit!.rSquared > 0.999, `R² should be > 0.999, got ${fit!.rSquared}`);
+  assert.ok(isValidCalibration(fit!.calibration));
+});
+
+test('fitAxis: rejects fewer than 4 labels', () => {
+  const labels = makeLabels([
+    [5000, 100],
+    [4500, 250],
+    [4000, 400],
+  ]);
+  assert.equal(fitAxis(labels), null);
+});
+
+test('fitAxis: drops outliers and still fits', () => {
+  const labels = makeLabels([
+    [5000, 100],
+    [4750, 175],
+    [4500, 250],
+    [4000, 400],
+    [50000, 150], // extreme outlier: price 50000 at Y=150
+  ]);
+  const fit = fitAxis(labels);
+  assert.ok(fit, 'should fit after dropping outlier');
+  assert.ok(fit!.labelCount >= 4, `should keep at least 4 labels, got ${fit!.labelCount}`);
+  assert.ok(fit!.rSquared > 0.999, `R² should be > 0.999, got ${fit!.rSquared}`);
+});
+
+test('fitAxis: poor fit (R² <= 0.999) returns null', () => {
+  // Random scatter that doesn't follow a line
+  const labels = makeLabels([
+    [5000, 100],
+    [4000, 200],
+    [3000, 150],
+    [2000, 300],
+  ]);
+  assert.equal(fitAxis(labels), null);
+});
+
+test('fitAxis: log scale fit', () => {
+  // Perfectly log-linear: price drops by 10x for every 100 Y pixels
+  const labels = makeLabels([
+    [10000, 100],
+    [1000, 200],
+    [100, 300],
+    [10, 400],
+  ]);
+  const fit = fitAxis(labels);
+  assert.ok(fit, 'should return log fit');
+  assert.equal(fit!.method, 'log');
+  assert.ok(fit!.rSquared > 0.999, `R² should be > 0.999, got ${fit!.rSquared}`);
+  assert.ok(fit!.calibration.logScale);
+});
+
+test('fitAxis: minPrice and maxPrice reported', () => {
+  const labels = makeLabels([
+    [5000, 100],
+    [4750, 175],
+    [4500, 250],
+    [4000, 400],
+  ]);
+  const fit = fitAxis(labels);
+  assert.ok(fit);
+  assert.equal(fit!.minPrice, 4000);
+  assert.equal(fit!.maxPrice, 5000);
+});
+

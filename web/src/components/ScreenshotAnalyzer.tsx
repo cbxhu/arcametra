@@ -4,9 +4,13 @@ import { uploadScreenshot, ApiError } from '../lib/api';
 import {
   createCalibration,
   detectDecimals,
-  isValidCalibration,
-  priceToY,
+  fitAxis,
   formatPrice,
+  isValidCalibration,
+  parsePriceFromText,
+  priceToY,
+  type AxisFit,
+  type OcrAxisLabel,
   type PriceCalibration,
 } from '../lib/priceMapping.js';
 
@@ -64,6 +68,9 @@ interface ScreenshotAnalyzerProps {
   accessToken: string;
 }
 
+type OcrStatus = 'idle' | 'reading' | 'done' | 'failed';
+type CalStep = 'none' | 'top' | 'bottom' | 'done';
+
 export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -78,11 +85,19 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     remaining: number | null;
   } | null>(null);
 
-  // Calibration state
-  const [calibration, setCalibration] = useState<PriceCalibration | null>(null);
-  const [calPoint1, setCalPoint1] = useState<{ y: number; price: string } | null>(null);
-  const [calPoint2, setCalPoint2] = useState<{ y: number; price: string } | null>(null);
+  // OCR / automatic calibration state
+  const [ocrStatus, setOcrStatus] = useState<OcrStatus>('idle');
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  const [ocrWords, setOcrWords] = useState<OcrAxisLabel[]>([]);
+  const [axisFit, setAxisFit] = useState<AxisFit | null>(null);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [autoCalibrated, setAutoCalibrated] = useState(false);
+
+  // Manual calibration fallback state
+  const [calStep, setCalStep] = useState<CalStep>('none');
+  const [tapPoints, setTapPoints] = useState<{ y: number; price: string }[]>([]);
   const [logScale, setLogScale] = useState(false);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
 
   // User-editable symbol and timeframe (prefilled from vision, user can override)
   const [userSymbol, setUserSymbol] = useState<string>('');
@@ -90,6 +105,9 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
   // Decimal places detected from axis prices (calibration + extracted levels)
   const [axisDecimals, setAxisDecimals] = useState<number | null>(null);
+
+  // OCR worker (lazy, created only when needed)
+  const ocrWorkerRef = useRef<Worker | null>(null);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -99,9 +117,15 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       setFile(null);
       setPreviewUrl(null);
       setImageDims(null);
-      setCalibration(null);
-      setCalPoint1(null);
-      setCalPoint2(null);
+      setOcrStatus('idle');
+      setOcrError(null);
+      setOcrWords([]);
+      setAxisFit(null);
+      setShowConfirm(false);
+      setAutoCalibrated(false);
+      setCalStep('none');
+      setTapPoints([]);
+      setCalibrationState(null);
 
       if (!selected) return;
 
@@ -119,13 +143,16 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const url = URL.createObjectURL(selected);
       setPreviewUrl(url);
 
-      // Read image dimensions for calibration coordinate mapping
+      // Read image dimensions
       const img = new Image();
       img.onload = () => setImageDims({ width: img.naturalWidth, height: img.naturalHeight });
       img.src = url;
     },
     [],
   );
+
+  // Internal calibration state (set by OCR fit or manual)
+  const [calibration, setCalibrationState] = useState<PriceCalibration | null>(null);
 
   const handleUpload = useCallback(async () => {
     if (!file) return;
@@ -155,9 +182,20 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         });
       }
       // Reset calibration for new analysis
-      setCalibration(null);
-      setCalPoint1(null);
-      setCalPoint2(null);
+      setCalibrationState(null);
+      setOcrStatus('idle');
+      setOcrError(null);
+      setOcrWords([]);
+      setAxisFit(null);
+      setShowConfirm(false);
+      setAutoCalibrated(false);
+      setCalStep('none');
+      setTapPoints([]);
+
+      // Start automatic OCR calibration once we have image dimensions
+      if (imageDims && previewUrl) {
+        void startOcrCalibration(previewUrl, imageDims);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 402) {
@@ -177,7 +215,90 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     } finally {
       setUploading(false);
     }
-  }, [accessToken, file]);
+  }, [accessToken, file, imageDims, previewUrl]);
+
+  /** Start OCR on the uploaded image to read the price axis. */
+  const startOcrCalibration = useCallback(
+    async (imageUrl: string, dims: { width: number; height: number }) => {
+      setOcrStatus('reading');
+      setOcrError(null);
+
+      try {
+        const img = await loadImage(imageUrl);
+        const canvas = document.createElement('canvas');
+        canvas.width = dims.width;
+        canvas.height = dims.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Cannot create canvas context');
+        ctx.drawImage(img, 0, 0);
+        const imageData = ctx.getImageData(0, 0, dims.width, dims.height);
+
+        // Lazily create the OCR worker (tesseract.js is not in the main bundle)
+        if (!ocrWorkerRef.current) {
+          ocrWorkerRef.current = new Worker(
+            new URL('../workers/ocrWorker.ts', import.meta.url),
+            { type: 'module' },
+          );
+        }
+
+        const worker = ocrWorkerRef.current!;
+        const words = await new Promise<{ text: string; cy: number }[]>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('OCR timed out')), 60000);
+          worker.onmessage = (e: MessageEvent) => {
+            clearTimeout(timeout);
+            if (e.data.type === 'RESULT') {
+              resolve(e.data.words);
+            } else if (e.data.type === 'ERROR') {
+              reject(new Error(e.data.message || 'OCR failed'));
+            }
+          };
+          worker.onerror = (e) => {
+            clearTimeout(timeout);
+            reject(new Error(`Worker error: ${e.message}`));
+          };
+          worker.postMessage({ type: 'OCR', imageData });
+        });
+
+        // Convert OCR words to axis labels (parse prices)
+        const labels: OcrAxisLabel[] = [];
+        for (const w of words) {
+          const price = parsePriceFromText(w.text);
+          if (price) {
+            labels.push({ price, y: w.cy, text: w.text });
+          }
+        }
+
+        setOcrWords(labels);
+
+        if (labels.length >= 4) {
+          const fit = fitAxis(labels);
+          if (fit) {
+            setAxisFit(fit);
+            setCalibrationState(fit.calibration);
+            // Detect decimals from fitted prices
+            const d = detectDecimals([fit.minPrice, fit.maxPrice]);
+            if (d > 0) setAxisDecimals(d);
+            setOcrStatus('done');
+            // Show confirmation (auto-draw if excellent fit)
+            setShowConfirm(true);
+            if (fit.rSquared > 0.9999) {
+              setAutoCalibrated(true);
+            }
+          } else {
+            setOcrStatus('done');
+            setShowConfirm(false);
+          }
+        } else {
+          setOcrStatus('done');
+          setShowConfirm(false);
+        }
+      } catch (err) {
+        setOcrStatus('failed');
+        setOcrError(err instanceof Error ? err.message : 'OCR failed');
+      }
+    },
+    [],
+  );
 
   const isValidEngineOutput = useCallback(
     (value: unknown): value is EngineOutput => {
@@ -208,16 +329,16 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     if (!result) return;
     setUserSymbol(result.analysis.symbol ?? '');
     setUserTimeframe(result.analysis.timeframe ?? '');
-    // Detect decimals from extracted price levels
+    // Detect decimals from extracted price levels (fallback if OCR doesn't run)
     const prices: number[] = [];
     if (result.extractedLevels.recentHigh != null) prices.push(result.extractedLevels.recentHigh);
     if (result.extractedLevels.recentLow != null) prices.push(result.extractedLevels.recentLow);
     if (result.extractedLevels.currentPrice != null) prices.push(result.extractedLevels.currentPrice);
-    if (prices.length > 0) {
+    if (prices.length > 0 && !axisDecimals) {
       const d = detectDecimals(prices);
       if (d > 0) setAxisDecimals(d);
     }
-  }, [result]);
+  }, [result, axisDecimals]);
 
   /** Kinds that need a readable time axis and cannot be positioned from a screenshot alone. */
   const SESSION_KINDS = ['session_level', 'pd_array'];
@@ -226,8 +347,8 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const selectedMarkers = useMemo<{
     kind: string;
     price: number;
-    top?: number;   // zone top edge (for box drawing)
-    bottom?: number; // zone bottom edge (for box drawing)
+    top?: number;
+    bottom?: number;
     meaning: string;
     isSetup: boolean;
     isZone: boolean;
@@ -246,9 +367,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
     const currentPrice = result.extractedLevels.currentPrice ?? 0;
 
-    // Add zones as boxes (top+bottom edges), sorted by distance from current price.
-    // Skip session-level zones: they need a readable time axis which a screenshot
-    // price-axis calibration cannot provide.
     const zones = (engineOutput.zones ?? [])
       .filter((z) => {
         if (!z || !Number.isFinite(z.top) || !Number.isFinite(z.bottom) || z.top <= z.bottom) return false;
@@ -272,7 +390,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       });
     }
 
-    // Add key levels as lines, sorted by distance from current price
     const levels = (engineOutput.levels ?? [])
       .filter((l) => l && Number.isFinite(l.price))
       .sort((a, b) => Math.abs(a.price! - currentPrice) - Math.abs(b.price! - currentPrice));
@@ -290,7 +407,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       });
     }
 
-    // Deduplicate by price (within 0.1%) and cap at MAX_MARKERS
     const deduped: typeof items = [];
     for (const item of items) {
       const exists = deduped.some((d) => Math.abs(d.price - item.price) / item.price < 0.001);
@@ -300,7 +416,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     return deduped.slice(0, MAX_MARKERS);
   }, [engineOutput, result?.extractedLevels.currentPrice]);
 
-  /** Count of session items skipped due to no readable time axis. */
   const skippedSessionCount = useMemo(() => {
     if (!engineOutput) return 0;
     let count = 0;
@@ -315,52 +430,73 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     return count;
   }, [engineOutput]);
 
-  const handleCalPointClick = useCallback(
-    (e: React.MouseEvent, pointNum: 1 | 2) => {
+  /** Whether we have an active calibration (OCR fit confirmed or manual). */
+  const hasCalibration = !!calibration;
+
+  /** Handle confirmation: user says "Yes, draw" */
+  const handleConfirmYes = useCallback(() => {
+    if (axisFit) {
+      setAutoCalibrated(true);
+    }
+    setShowConfirm(false);
+  }, [axisFit]);
+
+  /** Handle confirmation: user says "Fix" -> go to manual calibration */
+  const handleConfirmFix = useCallback(() => {
+    setShowConfirm(false);
+    setCalStep('top');
+    setTapPoints([]);
+  }, []);
+
+  /** Handle manual tap on image for calibration */
+  const handleImageTap = useCallback(
+    (e: React.MouseEvent) => {
       if (!imageDims || !previewUrl) return;
       const rect = e.currentTarget.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
-      // Normalize Y to 0-100% of image height
       const yPct = (y / rect.height) * 100;
 
-      if (pointNum === 1) {
-        setCalPoint1({ y: yPct, price: '' });
-      } else {
-        setCalPoint2({ y: yPct, price: '' });
+      if (calStep === 'top') {
+        setTapPoints([{ y: yPct, price: '' }]);
+        setCalStep('bottom');
+      } else if (calStep === 'bottom') {
+        setTapPoints([tapPoints[0], { y: yPct, price: '' }]);
+        setCalStep('done');
       }
     },
-    [imageDims, previewUrl],
+    [imageDims, previewUrl, calStep, tapPoints],
   );
 
+  /** Handle price input during manual calibration */
   const handleCalPriceChange = useCallback(
-    (pointNum: 1 | 2, value: string) => {
-      if (pointNum === 1) {
-        setCalPoint1((prev) => (prev ? { ...prev, price: value } : null));
-      } else {
-        setCalPoint2((prev) => (prev ? { ...prev, price: value } : null));
-      }
+    (index: number, value: string) => {
+      setTapPoints((prev) => {
+        const next = [...prev];
+        next[index] = { ...next[index], price: value };
+        return next;
+      });
     },
     [],
   );
 
-  const handleApplyCalibration = useCallback(() => {
-    if (!calPoint1 || !calPoint2) return;
-    const p1 = Number(calPoint1.price);
-    const p2 = Number(calPoint2.price);
-    const c = createCalibration(calPoint1.y, p1, calPoint2.y, p2, logScale);
+  /** Apply manual calibration */
+  const handleApplyManualCalibration = useCallback(() => {
+    const pts = tapPoints.filter((p) => Number.isFinite(Number(p.price)) && Number(p.price) > 0);
+    if (pts.length < 2) return;
+    const p1 = Number(pts[0].price);
+    const p2 = Number(pts[1].price);
+    const c = createCalibration(pts[0].y, p1, pts[1].y, p2, logScale);
     if (c) {
-      setCalibration(c);
-      // Detect decimal places from calibration prices (axis labels)
-      const calPrices = [p1, p2].filter((p) => Number.isFinite(p) && p > 0);
-      if (calPrices.length === 2) {
-        const d = detectDecimals(calPrices);
-        if (d > 0) setAxisDecimals(d);
-      }
+      setCalibrationState(c);
+      setAutoCalibrated(true);
+      const d = detectDecimals([p1, p2]);
+      if (d > 0) setAxisDecimals(d);
+      setCalStep('done');
     } else {
       setError('Invalid calibration: check that both Y positions and prices are different and valid.');
     }
-  }, [calPoint1, calPoint2, logScale]);
+  }, [tapPoints, logScale]);
 
   const handleReset = useCallback(() => {
     setFile(null);
@@ -368,9 +504,18 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setImageDims(null);
     setResult(null);
     setError(null);
-    setCalibration(null);
-    setCalPoint1(null);
-    setCalPoint2(null);
+    setCalibrationState(null);
+    setOcrStatus('idle');
+    setOcrError(null);
+    setOcrWords([]);
+    setAxisFit(null);
+    setShowConfirm(false);
+    setAutoCalibrated(false);
+    setCalStep('none');
+    setTapPoints([]);
+    setUserSymbol('');
+    setUserTimeframe('');
+    setAxisDecimals(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -386,10 +531,8 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      // Draw the image
       ctx.drawImage(img, 0, 0);
 
-      // Draw calibration-based markers
       if (calibration) {
         ctx.font = '14px sans-serif';
         ctx.fillStyle = '#ffffff';
@@ -397,21 +540,17 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
         const yForPrice = (price: number): number => {
           const r = priceToY(price, calibration);
-          // Convert 0-100% to canvas pixels (Y=0 is top)
           return (r.value / 100) * imageDims.height;
         };
 
-        // Draw markers
         for (const m of selectedMarkers) {
           const y = yForPrice(m.price);
           const label = markerLabel(m.kind, m.price, axisDecimals ?? undefined);
 
-          // Draw marker: zones as price boxes, levels as thin lines
           const yTop = m.top != null ? (priceToY(m.top, calibration).value / 100) * imageDims.height : y;
           const yBottom = m.bottom != null ? (priceToY(m.bottom, calibration).value / 100) * imageDims.height : y;
 
           if (m.isZone && m.top != null && m.bottom != null) {
-            // Draw zone box: semi-transparent fill with border
             const boxHeight = Math.abs(yBottom - yTop);
             const boxTop = Math.min(yTop, yBottom);
             ctx.fillStyle = m.kind.toLowerCase().includes('fvg') ? 'rgba(34, 197, 94, 0.15)'
@@ -427,7 +566,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             ctx.strokeRect(0, boxTop, imageDims.width, boxHeight);
             ctx.lineWidth = 1;
           } else {
-            // Draw level line
             ctx.beginPath();
             ctx.moveTo(0, y);
             ctx.lineTo(imageDims.width, y);
@@ -437,14 +575,12 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             ctx.setLineDash([]);
           }
 
-          // Draw label at left edge
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, y - 10, ctx.measureText(label).width + 8, 20);
           ctx.fillStyle = '#000000';
           ctx.fillText(label, 4, y + 5);
         }
 
-        // Draw legend at bottom
         const legendY = imageDims.height - 40;
         ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
         ctx.fillRect(0, legendY, imageDims.width, 40);
@@ -453,7 +589,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         ctx.fillText('Markers: ' + selectedMarkers.map(m => markerLabel(m.kind, m.price, axisDecimals ?? undefined)).join(', '), 10, legendY + 20);
       }
 
-      // Download
       const link = document.createElement('a');
       link.download = `arcametra-annotated-${Date.now()}.png`;
       link.href = canvas.toDataURL('image/png');
@@ -462,7 +597,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     img.src = previewUrl;
   }, [previewUrl, imageDims, calibration, selectedMarkers]);
 
-  // Build the marker list for display
   const markerList = useMemo(() => {
     return selectedMarkers.map((m, i) => ({
       ...m,
@@ -471,6 +605,19 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     }));
   }, [selectedMarkers, axisDecimals]);
 
+  // Determine what to show in section 3
+  const showOcrReading = ocrStatus === 'reading';
+  const showConfirmDialog = showConfirm && axisFit && !autoCalibrated;
+  const showManualCalibration =
+    result &&
+    engineOutput &&
+    previewUrl &&
+    imageDims &&
+    !hasCalibration &&
+    !showConfirmDialog &&
+    !showOcrReading &&
+    ocrStatus === 'idle' || ocrStatus === 'done' || ocrStatus === 'failed';
+
   return (
     <section className="card stack">
       <div className="row-between">
@@ -478,17 +625,17 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           <h2 className="section-title">Chart Screenshot Analysis</h2>
           <p className="muted-sm">
             Upload a screenshot of any trading chart (crypto, gold, forex,
-            stocks, indices), calibrate the price axis, and ICT/SMC levels are
-            drawn directly on your image.
+            stocks, indices). The price scale is read automatically from the
+            image and ICT/SMC levels are drawn directly on your screenshot.
           </p>
         </div>
         <button
           type="button"
           className="btn btn-secondary"
           onClick={handleReset}
-          disabled={uploading}
+          disabled={uploading || ocrStatus === 'reading'}
         >
-          {uploading ? 'Working...' : 'Reset'}
+          {uploading || ocrStatus === 'reading' ? 'Working...' : 'Reset'}
         </button>
       </div>
 
@@ -506,7 +653,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             type="button"
             className="btn"
             onClick={() => void fileInputRef.current?.click()}
-            disabled={uploading}
+            disabled={uploading || ocrStatus === 'reading'}
           >
             {file ? 'Change image' : 'Choose screenshot'}
           </button>
@@ -519,10 +666,11 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             </div>
           )}
           {error && <p className="error-text">{error}</p>}
+          {ocrError && <p className="error-text">Price-scale reading failed: {ocrError}</p>}
           <button
             type="button"
             className="btn btn-sm"
-            disabled={uploading || !file || uploading}
+            disabled={uploading || !file || ocrStatus === 'reading'}
             onClick={handleUpload}
           >
             {uploading ? 'Analyzing...' : 'Analyze with ICT/SMC'}
@@ -542,7 +690,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
               className="w-32 px-2 py-1.5 rounded border text-sm font-mono"
               placeholder="e.g. XAUUSD"
             />
-            {userSymbol === 'unknown' || userSymbol === '' && (
+            {(!userSymbol || userSymbol === 'unknown') && (
               <span className="text-xs text-amber-400 ml-2">⚠️ Type the symbol if not detected</span>
             )}
           </div>
@@ -593,106 +741,159 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
       {result && engineOutput && previewUrl && imageDims ? (
         <div className="status-box">
-          <h3 className="section-title">3. Calibrate Price Axis</h3>
-          <p className="muted-sm text-sm mb-4">
-            Tap two points on the right-hand price axis of the image, then type
-            the price at each point. This calibrates the drawing so markers
-            appear at the correct price levels.
-          </p>
+          {/* OCR progress */}
+          {showOcrReading && (
+            <div className="mb-4 p-4 bg-slate-500/10 border border-slate-500/20 rounded-xl">
+              <p className="text-sm text-slate-300 font-semibold mb-1">🔍 Reading price scale…</p>
+              <p className="text-xs text-slate-400/80">
+                OCR is scanning the image for axis labels. This runs locally in your browser.
+              </p>
+            </div>
+          )}
 
-          {/* Image with calibration overlay */}
+          {/* OCR confirmation dialog */}
+          {showConfirmDialog && axisFit && (
+            <div className="mb-4 p-4 bg-accent/10 border border-accent/30 rounded-xl text-slate-900">
+              <p className="text-sm font-semibold mb-2">
+                We read the price scale:
+                {' '}
+                <span className="font-mono">
+                  {formatPrice(axisFit.minPrice, axisDecimals ?? undefined)} to{' '}
+                  {formatPrice(axisFit.maxPrice, axisDecimals ?? undefined)}
+                </span>
+                {' '}
+                ({axisFit.labelCount} labels, {axisFit.method} fit).
+              </p>
+              <p className="text-xs text-slate-700 mb-4">Looks right?</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleConfirmYes}
+                  className="flex-1 px-4 py-2 rounded bg-accent text-slate-900 font-semibold hover:bg-accent/90"
+                >
+                  Yes, draw
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmFix}
+                  className="px-4 py-2 rounded bg-surface border border-border hover:bg-surface/50"
+                >
+                  Fix
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Auto-calibrated notice */}
+          {autoCalibrated && calibration && (
+            <div className="mb-4 p-3 bg-green-500/10 border border-green-500/20 rounded-xl">
+              <p className="text-sm text-green-400 font-semibold mb-1">
+                ✓ Price scale calibrated automatically.
+              </p>
+              <p className="text-xs text-green-300/80">
+                Wrong? <span className="cursor-pointer text-green-300 underline decoration-green-500/50" onClick={() => { setCalStep('top'); setTapPoints([]); }}>Fix</span>
+              </p>
+            </div>
+          )}
+
+          {/* Image with markers drawn (if calibrated) */}
           <div
-            className="relative max-w-full"
+            className="relative max-w-full cursor-crosshair"
             style={{ maxWidth: 900 }}
+            onClick={hasCalibration ? undefined : handleImageTap}
           >
             <img
               src={previewUrl}
               alt="Chart screenshot"
               className="max-w-full h-auto block w-full"
-              onClick={(e) => {
-                if (!calPoint1) {
-                  handleCalPointClick(e, 1);
-                } else if (!calPoint2) {
-                  handleCalPointClick(e, 2);
-                }
-              }}
             />
-            {(!calPoint1 || !calPoint2) && (
-              <div
-                className="absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none"
-              >
-                <div className="bg-white/90 p-4 rounded-xl shadow-lg border border-border">
-                  <p className="text-sm font-medium mb-3">
-                    Tap {calPoint1 ? 'point 2' : 'point 1'} on the price axis,
-                    then enter its price below.
+
+            {/* Manual calibration tap overlay */}
+            {showManualCalibration && calStep !== 'done' && (
+              <div className="absolute inset-0 bg-black/30 flex items-center justify-center pointer-events-none">
+                <div className="bg-white/95 p-5 rounded-xl shadow-lg border border-border max-w-sm">
+                  <p className="text-sm font-semibold mb-3 text-slate-900">
+                    Tap a price label on the scale:
+                  </p>
+                  <p className="text-xs text-slate-600 mb-4">
+                    {calStep === 'top' ? 'Point 1 — near the TOP of the axis' : 'Point 2 — near the BOTTOM of the axis'}
                   </p>
                   <div className="space-y-3">
-                    {[1, 2].map((n) => {
-                      const point = n === 1 ? calPoint1 : calPoint2;
-                      return (
-                        <div key={n} className="space-y-1">
-                          <label className="block text-xs text-muted">
-                            Point {n} ({point ? 'Y set' : 'Not tapped'})
-                          </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            placeholder="Price at this point"
-                            value={point?.price ?? ''}
-                            disabled={!point}
-                            onChange={(e) =>
-                              handleCalPriceChange(n as 1 | 2, e.target.value)
-                            }
-                            className="w-32 px-2 py-1.5 rounded border text-sm ${!point ? 'opacity-50' : ''}"
-                          />
-                        </div>
-                      );
-                    })}
-                    <label className="block text-xs text-muted mt-3 mb-1">
-                      <input
-                        type="checkbox"
-                        checked={logScale}
-                        onChange={(e) => setLogScale(e.target.checked)}
-                        className="mr-2"
-                      />
-                      Logarithmic price scale
-                    </label>
-                    <div className="mt-4 flex gap-2">
+                    {tapPoints.map((p, i) => (
+                      <div key={i} className="space-y-1">
+                        <label className="block text-xs text-slate-500">Point {i + 1} price</label>
+                        <input
+                          type="number"
+                          step="any"
+                          placeholder="Price"
+                          value={p.price}
+                          disabled={i >= tapPoints.length - 1 && calStep !== 'bottom'}
+                          autoFocus={i === tapPoints.length - 1}
+                          onChange={(e) => handleCalPriceChange(i, e.target.value)}
+                          className={`w-full px-2 py-1.5 rounded border text-sm ${p.price ? '' : 'bg-amber-50'} focus:ring-2 focus:ring-accent`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-4 flex gap-2">
+                    {tapPoints.length < 2 ? (
                       <button
                         type="button"
+                        disabled={tapPoints[tapPoints.length - 1]?.price === ''}
+                        className="flex-1 px-3 py-2 rounded bg-accent text-slate-900 font-semibold hover:bg-accent/90 disabled:opacity-50"
                         onClick={() => {
-                          setCalPoint1(null);
-                          setCalPoint2(null);
+                          // Move to next step if both points have prices
+                          if (tapPoints.length === 2 && tapPoints[0].price && tapPoints[1].price) {
+                            handleApplyManualCalibration();
+                          }
                         }}
-                        className="px-3 py-1.5 rounded border border-border text-sm hover:bg-surface/50"
                       >
-                        Clear points
+                        {calStep === 'top' ? 'Next →' : 'Apply Calibration'}
                       </button>
-                      {calPoint1 && calPoint2 && calPoint1.price && calPoint2.price ? (
-                        <button
-                          type="button"
-                          onClick={handleApplyCalibration}
-                          className="px-3 py-1.5 rounded bg-accent text-slate-900 text-sm font-semibold hover:bg-accent/90"
-                        >
-                          Apply Calibration
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!calPoint1 || !calPoint2 || !calPoint1.price || !calPoint2.price}
-                          className="px-3 py-1.5 rounded bg-surface border border-border text-sm disabled:opacity-50"
-                        >
-                          Apply Calibration
-                        </button>
-                      )}
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="flex-1 px-3 py-2 rounded bg-accent text-slate-900 font-semibold hover:bg-accent/90"
+                        onClick={handleApplyManualCalibration}
+                      >
+                        Apply Calibration
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => { setCalStep('none'); setTapPoints([]); }}
+                      className="px-3 py-2 rounded bg-surface border border-border text-sm hover:bg-surface/50"
+                    >
+                      Cancel
+                    </button>
                   </div>
+                  {showMoreOptions && (
+                    <div className="mt-3 pt-3 border-t border-border/30">
+                      <label className="block text-xs text-slate-500 flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={logScale}
+                          onChange={(e) => setLogScale(e.target.checked)}
+                          className="mr-2"
+                        />
+                        Logarithmic price scale
+                      </label>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowMoreOptions((v) => !v)}
+                    className="text-xs text-slate-400 hover:text-slate-600 underline mt-2"
+                  >
+                    More options
+                  </button>
                 </div>
               </div>
             )}
           </div>
 
-          {calibration ? (
+          {/* Markers section (only after calibration) */}
+          {hasCalibration && (
             <>
               <div className="mt-4 flex items-center gap-4">
                 <button
@@ -712,7 +913,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
               <p className="muted-sm text-sm mb-3">
                 At most {MAX_MARKERS} items are drawn: zones as price boxes
                 (top/bottom edges), then key levels as horizontal lines.
-                Labels use the decimal places detected from your axis calibration.
+                Prices use the decimal places detected from your axis.
               </p>
 
               <div className="overflow-x-auto border border-border rounded-xl bg-surface">
@@ -727,9 +928,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                   <tbody>
                     {markerList.map((m, i) => (
                       <tr key={i} className="border-b border-border/50 hover:bg-surface/50">
-                        <td className="px-3 py-2 font-mono text-text">
-                          {m.label}
-                        </td>
+                        <td className="px-3 py-2 font-mono text-text">{m.label}</td>
                         <td className="px-3 py-2 font-mono text-text">
                           {formatPrice(m.price, axisDecimals ?? undefined)}
                         </td>
@@ -740,11 +939,11 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                 </table>
               </div>
 
-              {calibration && markerList.length === 0 && (
+              {markerList.length === 0 && (
                 <div className="mt-4 p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl">
                   <p className="text-sm text-amber-400">
-                    No zones, levels, or setups found in the engine output. The
-                    chart image is shown above without overlay markers.
+                    No zones, levels, or setups found in the engine output.
+                    The chart image is shown above without overlay markers.
                   </p>
                 </div>
               )}
@@ -761,15 +960,26 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                 </div>
               )}
             </>
-          ) : !calibration && !calPoint1 && !calPoint2 && (
+          )}
+
+          {/* Cannot calibrate at all */}
+          {!hasCalibration && ocrStatus === 'done' && !showConfirmDialog && !showManualCalibration && (
             <div className="mt-4 p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl">
               <p className="text-sm text-amber-400 font-semibold">
-                Calibration required
+                Could not calibrate price scale
               </p>
               <p className="text-sm text-amber-300/80 mt-1">
-                Tap two points on the price axis above to calibrate and draw
-                ICT/SMC markers on your screenshot.
+                The price axis labels could not be read clearly enough to draw
+                markers. You can still view the extracted levels in the table
+                above, or tap the image to manually calibrate.
               </p>
+              <button
+                type="button"
+                onClick={() => { setCalStep('top'); setTapPoints([]); }}
+                className="mt-3 px-3 py-2 rounded bg-accent text-slate-900 text-sm font-semibold hover:bg-accent/90"
+              >
+                Tap to calibrate manually
+              </button>
             </div>
           )}
         </div>
@@ -790,4 +1000,13 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       </p>
     </section>
   );
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
 }

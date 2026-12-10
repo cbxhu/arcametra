@@ -191,3 +191,203 @@ export function detectDecimals(prices: number[]): number {
   }
   return maxDecimals;
 }
+
+/** One OCR-detected axis label: price value + vertical pixel center. */
+export interface OcrAxisLabel {
+  price: number;
+  y: number; // 0 = top of image
+  text: string; // raw OCR text
+}
+
+/** Result of fitting price vs y. */
+export interface AxisFit {
+  calibration: PriceCalibration;
+  rSquared: number;
+  labelCount: number;
+  method: 'linear' | 'log';
+  minPrice: number;
+  maxPrice: number;
+}
+
+/** Strip non-numeric characters and parse a price from OCR text. */
+export function parsePriceFromText(text: string): number | null {
+  // Keep digits, dots, commas, minus.
+  const cleaned = text.replace(/[^0-9.,-]/g, '');
+  // Remove thousands separators (commas between digits).
+  const noCommas = cleaned.replace(/,/g, '');
+  const n = Number(noCommas);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+/**
+ * Least-squares linear regression of price (x) on y (y).
+ * Returns slope, intercept, and R².
+ */
+function linearRegression(
+  xs: number[],
+  ys: number[],
+): { slope: number; intercept: number; rSquared: number } | null {
+  const n = xs.length;
+  if (n < 2) return null;
+
+  let sumX = 0;
+  let sumY = 0;
+  let sumXY = 0;
+  let sumX2 = 0;
+  let sumY2 = 0;
+  for (let i = 0; i < n; i++) {
+    sumX += xs[i];
+    sumY += ys[i];
+    sumXY += xs[i] * ys[i];
+    sumX2 += xs[i] * xs[i];
+    sumY2 += ys[i] * ys[i];
+  }
+
+  const denom = n * sumX2 - sumX * sumX;
+  if (Math.abs(denom) < 1e-12) return null;
+
+  const slope = (n * sumXY - sumX * sumY) / denom;
+  const intercept = (sumY - slope * sumX) / n;
+
+  // R²
+  const meanY = sumY / n;
+  let ssRes = 0;
+  let ssTot = 0;
+  for (let i = 0; i < n; i++) {
+    const pred = slope * xs[i] + intercept;
+    ssRes += (ys[i] - pred) ** 2;
+    ssTot += (ys[i] - meanY) ** 2;
+  }
+  const rSquared = ssTot === 0 ? 1 : 1 - ssRes / ssTot;
+
+  return { slope, intercept, rSquared };
+}
+
+/**
+ * Robust linear fit: try all points first, then try dropping each point
+ * individually (up to `maxDrops` total) and keep the subset with the best
+ * R² above 0.999. This avoids the problem where one outlier pulls the
+ * regression line toward itself and makes good points look like outliers.
+ */
+function robustLinearFit(
+  xs: number[],
+  ys: number[],
+  maxDrops = 2,
+): { fit: { slope: number; intercept: number; rSquared: number }; keptIdx: number[] } | null {
+  const n = xs.length;
+
+  // Helper: fit on a subset of indices, return fit + indices.
+  const fitOn = (idx: number[]): { fit: { slope: number; intercept: number; rSquared: number } } | null => {
+    if (idx.length < 2) return null;
+    const subX = idx.map((i) => xs[i]);
+    const subY = idx.map((i) => ys[i]);
+    const fit = linearRegression(subX, subY);
+    if (!fit) return null;
+    return { fit };
+  };
+
+  // Try all points first.
+  let best: { fit: { slope: number; intercept: number; rSquared: number }; keptIdx: number[] } | null = null;
+  const allFit = fitOn(xs.map((_, i) => i));
+  if (allFit && allFit.fit.rSquared > 0.999) {
+    return { fit: allFit.fit, keptIdx: xs.map((_, i) => i) };
+  }
+
+  // Try dropping 1 point at a time, then 2 points (up to maxDrops).
+  for (let drops = 1; drops <= maxDrops && n - drops >= 4; drops++) {
+    const indices = xs.map((_, i) => i);
+    const combos = drops === 1
+      ? indices.map((i) => [i])
+      : drops === 2
+        ? indices.flatMap((i, ai) => indices.slice(ai + 1).map((j) => [i, j] as [number, number]))
+        : [];
+
+    let bestForThisDrop: { fit: { slope: number; intercept: number; rSquared: number }; keptIdx: number[] } | null = null;
+
+    for (const dropIdx of combos) {
+      const dropSet = new Set(dropIdx);
+      const kept = indices.filter((i) => !dropSet.has(i));
+      const res = fitOn(kept);
+      if (!res) continue;
+      if (res.fit.rSquared > 0.999) {
+        if (!bestForThisDrop || res.fit.rSquared > bestForThisDrop.fit.rSquared) {
+          bestForThisDrop = { fit: res.fit, keptIdx: kept };
+        }
+      }
+    }
+
+    if (bestForThisDrop) return bestForThisDrop;
+  }
+
+  return null;
+}
+
+/**
+ * Fit price vs y from OCR axis labels.
+ * Tries linear fit first (with robust outlier removal), then log fit.
+ * Requires at least 4 labels and R² > 0.999.
+ * Returns null if neither fit is good enough.
+ */
+export function fitAxis(labels: OcrAxisLabel[]): AxisFit | null {
+  if (labels.length < 4) return null;
+
+  const xs = labels.map((l) => l.price);
+  const ys = labels.map((l) => l.y);
+
+  // --- Linear fit with robust outlier removal ---
+  const linearResult = robustLinearFit(xs, ys);
+  if (linearResult) {
+    const { fit, keptIdx } = linearResult;
+    // Build calibration: map price -> y using two extreme points
+    const sorted = keptIdx
+      .map((i) => ({ price: xs[i], y: ys[i] }))
+      .sort((a, b) => a.price - b.price);
+    const low = sorted[0];
+    const high = sorted[sorted.length - 1];
+    const cal: PriceCalibration = {
+      y1: low.y,
+      price1: low.price,
+      y2: high.y,
+      price2: high.price,
+      logScale: false,
+    };
+    return {
+      calibration: cal,
+      rSquared: fit.rSquared,
+      labelCount: keptIdx.length,
+      method: 'linear',
+      minPrice: low.price,
+      maxPrice: high.price,
+    };
+  }
+
+  // --- Log fit: regress log(price) vs y ---
+  const logXs = xs.map((p) => Math.log(p));
+  const logResult = robustLinearFit(logXs, ys);
+  if (logResult) {
+    const { fit, keptIdx } = logResult;
+    const sorted = keptIdx
+      .map((i) => ({ price: Math.exp(logXs[i]), y: ys[i] }))
+      .sort((a, b) => a.price - b.price);
+    const low = sorted[0];
+    const high = sorted[sorted.length - 1];
+    const cal: PriceCalibration = {
+      y1: low.y,
+      price1: low.price,
+      y2: high.y,
+      price2: high.price,
+      logScale: true,
+    };
+    return {
+      calibration: cal,
+      rSquared: fit.rSquared,
+      labelCount: keptIdx.length,
+      method: 'log',
+      minPrice: low.price,
+      maxPrice: high.price,
+    };
+  }
+
+  return null;
+}
