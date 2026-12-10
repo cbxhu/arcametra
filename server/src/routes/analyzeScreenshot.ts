@@ -1,10 +1,4 @@
 import { Router, type Response } from 'express';
-import {
-  isSupportedSymbol,
-  isSupportedTimeframe,
-  SUPPORTED_SYMBOLS,
-  SUPPORTED_TIMEFRAMES,
-} from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import {
@@ -143,33 +137,19 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
 
       const { candles, symbol, timeframe, extractedLevels } = screenshotResult;
 
-      // Step 2: Validate the extracted symbol/timeframe
-      if (!isSupportedSymbol(symbol)) {
-        res.status(400).json({
-          error: 'unsupported_symbol',
-          message: `Extracted symbol "${symbol}" is not supported. Supported: ${SUPPORTED_SYMBOLS.join(', ')}`,
-          extractedLevels,
-        });
-        return;
-      }
-
-      if (!isSupportedTimeframe(timeframe)) {
-        res.status(400).json({
-          error: 'unsupported_timeframe',
-          message: `Extracted timeframe "${timeframe}" is not supported. Supported: ${SUPPORTED_TIMEFRAMES.join(', ')}`,
-          extractedLevels,
-        });
-        return;
-      }
+      // Symbol and timeframe are labels only — accepted as-is from the vision model.
+      // No allowlist: the screenshot page supports any symbol (crypto, gold, forex, stocks, indices).
+      const normalizedSymbol = (symbol ?? 'unknown').trim() || 'unknown';
+      const normalizedTimeframe = (timeframe ?? '15m').trim() || '15m';
 
       // Step 3: Run ICT/SMC engine on the extracted candles
       // Use cached output if available (same extracted candles = same result).
-      const cachedEngine = getCachedEngineOutput(symbol, timeframe, candles);
+      const cachedEngine = getCachedEngineOutput(normalizedSymbol, normalizedTimeframe, candles);
       const result: EngineOutput = cachedEngine
         ? cachedEngine
         : (() => {
-            const r = analyzeIctSmc(symbol, timeframe, candles);
-            setCachedEngineOutput(symbol, timeframe, candles, r);
+            const r = analyzeIctSmc(normalizedSymbol, normalizedTimeframe, candles);
+            setCachedEngineOutput(normalizedSymbol, normalizedTimeframe, candles, r);
             return r;
           })();
 
@@ -226,8 +206,8 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
       // LLM failure is covered by the deterministic fallback, so analysis
       // still counts as successful and consumes quota.
       const explanation =
-        (await generateLlmExplanation(result, symbol, timeframe)) ??
-        deterministicExplanation(result, symbol, timeframe);
+        (await generateLlmExplanation(result, normalizedSymbol, normalizedTimeframe)) ??
+        deterministicExplanation(result, normalizedSymbol, normalizedTimeframe);
 
       // Step 5: Consume quota only after the provider call succeeded.
       let quotaResult: ConsumeQuotaResult;
@@ -255,8 +235,8 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
       if (deps.saveAnalysis) {
         analysis = await deps.saveAnalysis({
           userId: user.id,
-          symbol,
-          timeframe,
+          symbol: normalizedSymbol,
+          timeframe: normalizedTimeframe,
           resultJson,
           explanation,
         });
@@ -265,8 +245,8 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
           .from('analyses')
           .insert({
             user_id: user.id,
-            symbol,
-            timeframe,
+            symbol: normalizedSymbol,
+            timeframe: normalizedTimeframe,
             result_json: resultJson,
             explanation,
           })

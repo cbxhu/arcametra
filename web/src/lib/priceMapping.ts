@@ -152,12 +152,42 @@ export function yToPrice(y: number, cal: PriceCalibration): PriceMappingResult {
 
 /**
  * Format a price for display with appropriate precision.
+ * If `decimals` is provided, uses that exact number of decimal places.
+ * Otherwise auto-detects from price magnitude:
+ *   >= 1000: 0 decimals
+ *   >= 100:  1 decimal
+ *   >= 10:   2 decimals
+ *   < 10:    3 decimals
  */
-export function formatPrice(price: number): string {
+export function formatPrice(price: number, decimals?: number): string {
   if (!Number.isFinite(price)) return '-';
+  const d = decimals != null ? decimals : autoDecimals(price);
+  return price.toFixed(d);
+}
+
+/** Auto-detect decimal places from price magnitude (fallback when axis decimals unknown). */
+function autoDecimals(price: number): number {
   const abs = Math.abs(price);
-  if (abs >= 1000) return price.toFixed(0);
-  if (abs >= 100) return price.toFixed(1);
-  if (abs >= 10) return price.toFixed(2);
-  return price.toFixed(3);
+  if (abs >= 1000) return 0;
+  if (abs >= 100) return 1;
+  if (abs >= 10) return 2;
+  return 3;
+}
+
+/**
+ * Detect the number of decimal places used on a price axis from a set of observed prices.
+ * Returns the maximum decimal places found across all prices (e.g. gold=2, forex=4-5, crypto=varies).
+ * Returns 0 if no prices have decimals.
+ */
+export function detectDecimals(prices: number[]): number {
+  let maxDecimals = 0;
+  for (const p of prices) {
+    if (!Number.isFinite(p)) continue;
+    const str = p.toString();
+    const dotIdx = str.indexOf('.');
+    if (dotIdx === -1) continue;
+    const decimals = str.length - dotIdx - 1;
+    if (decimals > maxDecimals) maxDecimals = decimals;
+  }
+  return maxDecimals;
 }

@@ -1,8 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot, ApiError } from '../lib/api';
 import {
   createCalibration,
+  detectDecimals,
   isValidCalibration,
   priceToY,
   formatPrice,
@@ -16,9 +17,9 @@ const MAX_IMAGE_MB = 8;
 const MAX_MARKERS = 6;
 
 /** Label text for each marker kind. */
-function markerLabel(kind: string, price: number): string {
+function markerLabel(kind: string, price: number, decimals?: number): string {
   const k = (kind ?? '').toLowerCase();
-  const priceStr = formatPrice(price);
+  const priceStr = formatPrice(price, decimals);
   if (k.includes('fvg') || k.includes('fair')) return `FVG ${priceStr}`;
   if (k.includes('ob') || k.includes('order')) return `OB ${priceStr}`;
   if (k.includes('breaker')) return `Breaker ${priceStr}`;
@@ -82,6 +83,13 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const [calPoint1, setCalPoint1] = useState<{ y: number; price: string } | null>(null);
   const [calPoint2, setCalPoint2] = useState<{ y: number; price: string } | null>(null);
   const [logScale, setLogScale] = useState(false);
+
+  // User-editable symbol and timeframe (prefilled from vision, user can override)
+  const [userSymbol, setUserSymbol] = useState<string>('');
+  const [userTimeframe, setUserTimeframe] = useState<string>('');
+
+  // Decimal places detected from axis prices (calibration + extracted levels)
+  const [axisDecimals, setAxisDecimals] = useState<number | null>(null);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -195,55 +203,49 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     return result.analysis.result_json;
   }, [result, isValidEngineOutput]);
 
-  /** Select at most MAX_MARKERS items: entry/stop/target + nearest zones/levels to current price. */
+  // Initialize user-editable symbol/timeframe from vision result when analysis arrives
+  useEffect(() => {
+    if (!result) return;
+    setUserSymbol(result.analysis.symbol ?? '');
+    setUserTimeframe(result.analysis.timeframe ?? '');
+    // Detect decimals from extracted price levels
+    const prices: number[] = [];
+    if (result.extractedLevels.recentHigh != null) prices.push(result.extractedLevels.recentHigh);
+    if (result.extractedLevels.recentLow != null) prices.push(result.extractedLevels.recentLow);
+    if (result.extractedLevels.currentPrice != null) prices.push(result.extractedLevels.currentPrice);
+    if (prices.length > 0) {
+      const d = detectDecimals(prices);
+      if (d > 0) setAxisDecimals(d);
+    }
+  }, [result]);
+
+  /** Select at most MAX_MARKERS items: zones (boxes) and key levels (lines). */
   const selectedMarkers = useMemo<{
     kind: string;
     price: number;
+    top?: number;   // zone top edge (for box drawing)
+    bottom?: number; // zone bottom edge (for box drawing)
     meaning: string;
     isSetup: boolean;
+    isZone: boolean;
   }[]>(() => {
-    if (!engineOutput || !calibration || !result) return [];
+    if (!engineOutput || !result) return [];
 
-    const items: { kind: string; price: number; meaning: string; isSetup: boolean }[] = [];
+    const items: {
+      kind: string;
+      price: number;
+      top?: number;
+      bottom?: number;
+      meaning: string;
+      isSetup: boolean;
+      isZone: boolean;
+    }[] = [];
 
-    // Add setup items first (entry, stop, targets)
-    const setups = engineOutput.setups ?? [];
-    for (const setup of setups) {
-      if (!setup) continue;
-      if (Number.isFinite(setup.entry)) {
-        items.push({
-          kind: `Setup ${setup.direction ?? ''} Entry`,
-          price: setup.entry,
-          meaning: `Entry price for ${setup.direction ?? 'unknown'} setup`,
-          isSetup: true,
-        });
-      }
-      if (Number.isFinite(setup.stop)) {
-        items.push({
-          kind: `Setup ${setup.direction ?? ''} Stop`,
-          price: setup.stop,
-          meaning: 'Stop loss beyond the initiating swing',
-          isSetup: true,
-        });
-      }
-      if (Array.isArray(setup.targets)) {
-        setup.targets.forEach((t, idx) => {
-          if (Number.isFinite(t)) {
-            items.push({
-              kind: `Setup ${setup.direction ?? ''} Target ${idx + 1}`,
-              price: t,
-              meaning: 'Take profit at next opposing liquidity',
-              isSetup: true,
-            });
-          }
-        });
-      }
-    }
-
-    // Add zones sorted by distance from current price
     const currentPrice = result.extractedLevels.currentPrice ?? 0;
+
+    // Add zones as boxes (top+bottom edges), sorted by distance from current price
     const zones = (engineOutput.zones ?? [])
-      .filter((z) => z && Number.isFinite(z.top) && Number.isFinite(z.bottom))
+      .filter((z) => z && Number.isFinite(z.top) && Number.isFinite(z.bottom) && z.top > z.bottom)
       .map((z) => ({ z, mid: (z.top! + z.bottom!) / 2 }))
       .sort((a, b) => Math.abs(a.mid - currentPrice) - Math.abs(b.mid - currentPrice));
 
@@ -252,12 +254,15 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       items.push({
         kind: z.type ?? 'Zone',
         price: (z.top! + z.bottom!) / 2,
+        top: z.top,
+        bottom: z.bottom,
         meaning: markerMeaning(z.type ?? 'zone'),
         isSetup: false,
+        isZone: true,
       });
     }
 
-    // Add levels sorted by distance from current price
+    // Add key levels as lines, sorted by distance from current price
     const levels = (engineOutput.levels ?? [])
       .filter((l) => l && Number.isFinite(l.price))
       .sort((a, b) => Math.abs(a.price! - currentPrice) - Math.abs(b.price! - currentPrice));
@@ -269,6 +274,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         price: l.price!,
         meaning: markerMeaning(l.type ?? 'level'),
         isSetup: false,
+        isZone: false,
       });
     }
 
@@ -280,7 +286,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     }
 
     return deduped.slice(0, MAX_MARKERS);
-  }, [engineOutput, calibration, result?.extractedLevels.currentPrice]);
+  }, [engineOutput, result?.extractedLevels.currentPrice]);
 
   const handleCalPointClick = useCallback(
     (e: React.MouseEvent, pointNum: 1 | 2) => {
@@ -318,6 +324,12 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     const c = createCalibration(calPoint1.y, p1, calPoint2.y, p2, logScale);
     if (c) {
       setCalibration(c);
+      // Detect decimal places from calibration prices (axis labels)
+      const calPrices = [p1, p2].filter((p) => Number.isFinite(p) && p > 0);
+      if (calPrices.length === 2) {
+        const d = detectDecimals(calPrices);
+        if (d > 0) setAxisDecimals(d);
+      }
     } else {
       setError('Invalid calibration: check that both Y positions and prices are different and valid.');
     }
@@ -363,18 +375,40 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         };
 
         // Draw markers
-        for (const marker of selectedMarkers) {
-          const y = yForPrice(marker.price);
-          const label = markerLabel(marker.kind, marker.price);
+        for (const m of selectedMarkers) {
+          const y = yForPrice(m.price);
+          const label = markerLabel(m.kind, m.price, axisDecimals ?? undefined);
 
-          // Draw horizontal line
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(imageDims.width, y);
-          ctx.strokeStyle = marker.isSetup ? '#ef4444' : '#3b82f6';
-          ctx.setLineDash([5, 5]);
-          ctx.stroke();
-          ctx.setLineDash([]);
+          // Draw marker: zones as price boxes, levels as thin lines
+          const yTop = m.top != null ? (priceToY(m.top, calibration).value / 100) * imageDims.height : y;
+          const yBottom = m.bottom != null ? (priceToY(m.bottom, calibration).value / 100) * imageDims.height : y;
+
+          if (m.isZone && m.top != null && m.bottom != null) {
+            // Draw zone box: semi-transparent fill with border
+            const boxHeight = Math.abs(yBottom - yTop);
+            const boxTop = Math.min(yTop, yBottom);
+            ctx.fillStyle = m.kind.toLowerCase().includes('fvg') ? 'rgba(34, 197, 94, 0.15)'
+              : m.kind.toLowerCase().includes('ob') ? 'rgba(249, 115, 22, 0.15)'
+              : m.kind.toLowerCase().includes('breaker') ? 'rgba(59, 130, 246, 0.15)'
+              : 'rgba(148, 163, 184, 0.15)';
+            ctx.strokeStyle = m.kind.toLowerCase().includes('fvg') ? '#22c55e'
+              : m.kind.toLowerCase().includes('ob') ? '#f97316'
+              : m.kind.toLowerCase().includes('breaker') ? '#3b82f6'
+              : '#94a3b8';
+            ctx.fillRect(0, boxTop, imageDims.width, boxHeight);
+            ctx.lineWidth = 2;
+            ctx.strokeRect(0, boxTop, imageDims.width, boxHeight);
+            ctx.lineWidth = 1;
+          } else {
+            // Draw level line
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(imageDims.width, y);
+            ctx.strokeStyle = '#64748b';
+            ctx.setLineDash([4, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
 
           // Draw label at left edge
           ctx.fillStyle = '#ffffff';
@@ -389,7 +423,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         ctx.fillRect(0, legendY, imageDims.width, 40);
         ctx.fillStyle = '#ffffff';
         ctx.font = '12px sans-serif';
-        ctx.fillText('Markers: ' + selectedMarkers.map(m => markerLabel(m.kind, m.price)).join(', '), 10, legendY + 20);
+        ctx.fillText('Markers: ' + selectedMarkers.map(m => markerLabel(m.kind, m.price, axisDecimals ?? undefined)).join(', '), 10, legendY + 20);
       }
 
       // Download
@@ -405,10 +439,10 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const markerList = useMemo(() => {
     return selectedMarkers.map((m, i) => ({
       ...m,
-      label: markerLabel(m.kind, m.price),
+      label: markerLabel(m.kind, m.price, axisDecimals ?? undefined),
       meaning: markerMeaning(m.kind),
     }));
-  }, [selectedMarkers]);
+  }, [selectedMarkers, axisDecimals]);
 
   return (
     <section className="card stack">
@@ -416,8 +450,9 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         <div>
           <h2 className="section-title">Chart Screenshot Analysis</h2>
           <p className="muted-sm">
-            Upload a screenshot of any trading chart, calibrate the price axis,
-            and ICT/SMC levels are drawn directly on your image.
+            Upload a screenshot of any trading chart (crypto, gold, forex,
+            stocks, indices), calibrate the price axis, and ICT/SMC levels are
+            drawn directly on your image.
           </p>
         </div>
         <button
@@ -473,11 +508,26 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           <h3 className="section-title">2. Extracted from Screenshot</h3>
           <div className="status-row">
             <span>Symbol</span>
-            <strong>{result.analysis.symbol}</strong>
+            <input
+              type="text"
+              value={userSymbol}
+              onChange={(e) => setUserSymbol(e.target.value.toUpperCase())}
+              className="w-32 px-2 py-1.5 rounded border text-sm font-mono"
+              placeholder="e.g. XAUUSD"
+            />
+            {userSymbol === 'unknown' || userSymbol === '' && (
+              <span className="text-xs text-amber-400 ml-2">⚠️ Type the symbol if not detected</span>
+            )}
           </div>
           <div className="status-row">
             <span>Timeframe</span>
-            <strong>{result.analysis.timeframe}</strong>
+            <input
+              type="text"
+              value={userTimeframe}
+              onChange={(e) => setUserTimeframe(e.target.value)}
+              className="w-24 px-2 py-1.5 rounded border text-sm font-mono"
+              placeholder="e.g. 15m"
+            />
           </div>
           <div className="status-row">
             <span>Trend</span>
@@ -486,19 +536,19 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           {result.extractedLevels.recentHigh != null && (
             <div className="status-row">
               <span>Recent High</span>
-              <strong>{result.extractedLevels.recentHigh.toFixed(2)}</strong>
+              <strong>{formatPrice(result.extractedLevels.recentHigh, axisDecimals ?? undefined)}</strong>
             </div>
           )}
           {result.extractedLevels.recentLow != null && (
             <div className="status-row">
               <span>Recent Low</span>
-              <strong>{result.extractedLevels.recentLow.toFixed(2)}</strong>
+              <strong>{formatPrice(result.extractedLevels.recentLow, axisDecimals ?? undefined)}</strong>
             </div>
           )}
           {result.extractedLevels.currentPrice != null && (
             <div className="status-row">
               <span>Current Price</span>
-              <strong>{result.extractedLevels.currentPrice.toFixed(2)}</strong>
+              <strong>{formatPrice(result.extractedLevels.currentPrice, axisDecimals ?? undefined)}</strong>
             </div>
           )}
           {remainingQuota && (
@@ -633,9 +683,9 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
               <h4 className="section-title mt-6 mb-2">Markers on Image</h4>
               <p className="muted-sm text-sm mb-3">
-                At most {MAX_MARKERS} items are drawn: setup entry/stop/target
-                first, then the nearest zones and levels to the current price.
-                Full-width bands and lines; labels at the left edge.
+                At most {MAX_MARKERS} items are drawn: zones as price boxes
+                (top/bottom edges), then key levels as horizontal lines.
+                Labels use the decimal places detected from your axis calibration.
               </p>
 
               <div className="overflow-x-auto border border-border rounded-xl bg-surface">
@@ -654,7 +704,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                           {m.label}
                         </td>
                         <td className="px-3 py-2 font-mono text-text">
-                          {formatPrice(m.price)}
+                          {formatPrice(m.price, axisDecimals ?? undefined)}
                         </td>
                         <td className="px-3 py-2 text-muted">{m.meaning}</td>
                       </tr>

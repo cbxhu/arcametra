@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createCalibration,
+  detectDecimals,
   isValidCalibration,
   priceToY,
   yToPrice,
@@ -142,4 +143,78 @@ test('formatPrice: various magnitudes', () => {
   assert.equal(formatPrice(12.345), '12.35');
   assert.equal(formatPrice(1.2345), '1.234');
   assert.equal(formatPrice(-1), '-1.000');
+});
+
+// ---------------------------------------------------------------------------
+// detectDecimals
+// ---------------------------------------------------------------------------
+
+test('detectDecimals: gold prices (2 decimals)', () => {
+  // Gold is typically quoted to 2 decimal places
+  assert.equal(detectDecimals([2648.75, 2640.5, 2645.3]), 2);
+  assert.equal(detectDecimals([3790.83, 3785.2]), 2);
+  assert.equal(detectDecimals([2650.05]), 2);
+});
+
+test('detectDecimals: forex prices (4-5 decimals)', () => {
+  // Forex pairs like EURUSD are quoted to 4-5 decimal places
+  assert.equal(detectDecimals([1.085, 1.084, 1.0845]), 4);
+  assert.equal(detectDecimals([0.8523, 0.8519]), 4);
+});
+
+test('detectDecimals: stock prices (variable decimals)', () => {
+  // Stocks can be quoted to 2 decimals
+  assert.equal(detectDecimals([150.25, 149.8, 150.1]), 2);
+});
+
+test('detectDecimals: mixed precision returns max', () => {
+  assert.equal(detectDecimals([100, 100.5, 100.55]), 2);
+  assert.equal(detectDecimals([100.1234, 100.5]), 4);
+});
+
+test('detectDecimals: whole numbers return 0', () => {
+  assert.equal(detectDecimals([100, 200, 300]), 0);
+  assert.equal(detectDecimals([100.0, 200.0]), 0);
+});
+
+test('detectDecimals: empty array returns 0', () => {
+  assert.equal(detectDecimals([]), 0);
+});
+
+test('detectDecimals: ignores non-finite values', () => {
+  assert.equal(detectDecimals([NaN, Infinity, 100.5]), 1);
+  assert.equal(detectDecimals([NaN, Infinity]), 0);
+});
+
+// ---------------------------------------------------------------------------
+// formatPrice with explicit decimals
+// ---------------------------------------------------------------------------
+
+test('formatPrice: explicit decimals for gold (2dp)', () => {
+  assert.equal(formatPrice(2648.75, 2), '2648.75');
+  assert.equal(formatPrice(2648.7, 2), '2648.70');
+  assert.equal(formatPrice(2648, 2), '2648.00');
+});
+
+test('formatPrice: explicit decimals for forex (5dp)', () => {
+  assert.equal(formatPrice(1.08500, 5), '1.08500');
+  assert.equal(formatPrice(1.085, 5), '1.08500');
+  assert.equal(formatPrice(0.8523, 4), '0.8523');
+});
+
+test('formatPrice: explicit decimals for crypto (variable)', () => {
+  assert.equal(formatPrice(64321.50, 2), '64321.50');
+  assert.equal(formatPrice(0.00123456, 8), '0.00123456');
+});
+
+test('formatPrice: undefined decimals uses auto-detect', () => {
+  assert.equal(formatPrice(2648.75), '2649');    // >= 1000, auto = 0 decimals
+  assert.equal(formatPrice(123.45), '123.5');     // >= 100, auto = 1 decimal
+  assert.equal(formatPrice(12.345), '12.35');     // >= 10, auto = 2 decimals
+  assert.equal(formatPrice(1.2345), '1.234');     // < 10, auto = 3 decimals
+});
+
+test('formatPrice: null decimals uses auto-detect', () => {
+  assert.equal(formatPrice(2648.75, undefined), '2649');
+  assert.equal(formatPrice(123.45, null as unknown as number | undefined), '123.5');
 });
