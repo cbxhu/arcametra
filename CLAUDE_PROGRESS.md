@@ -45,11 +45,12 @@ docs/         knowledge/
 - **`POST /api/analyze`** — quota-gated ICT/SMC analysis, saves record, returns explanation
 - Canvas chart (TradingView dark theme), PNG export with watermark + disclaimer
 - Bar window presets (80/150/300/All)
-- Screenshot upload → vision → synthesized candles → ICT/SMC analysis → download
+- Screenshot upload → vision → ICT/SMC analysis → markers overlaid directly on the user's screenshot image (zones as boxes, key levels as lines)
 - Fullscreen chart mode (fixed to fill screen)
 - Multi-timeframe engine: 15m→1h/4h/1d aggregation, HTF trend bias, typed markers (13 kinds: swing, bos, choch, fvg, ob, breaker, eqh, eql, liquidity_pool, sweep, session_level, pd_array, equilibrium), ETag/304, gzip
 - Live engine for CRYPTO (BTCUSDT, ETHUSDT): Web Worker-based, confirmed marks on closed candles + provisional marks on forming candles, 4 state-machine models (ict2022, silverBullet, unicorn, turtleSoup)
 - Vision model for screenshot analysis: provider-agnostic (Groq or NVIDIA), separate `GROQ_VISION_MODEL` env var
+- Screenshot symbol detection: reads symbol from vision model output; defaults to `unknown` (not hardcoded BTCUSDT); accepts any non-empty symbol string
 
 ### Top-Down Liquidity Model (E1 add-on)
 - Order of analysis: 1D → 4H → 1H → 15m. Each lower TF receives context from above.
@@ -63,8 +64,10 @@ docs/         knowledge/
 ### Economic Calendar
 - `GET /api/calendar?from=&to=&impact=&currency=` — served from memory (zero Supabase calls), capped at ~200 events, gzip on, cache-age field
 - Source: ForexFactory weekly JSON feed (`nfs.faireconomy.media/ff_calendar_thisweek.json`), refreshed via `/api/cron/tick` only if cache older than 2 hours
+- On first request (snapshot empty/stale), `/api/calendar` triggers `refreshCalendar()` immediately so events return on first load after deploy
 - FRED optional actuals for US releases (NFP, Unemployment Rate, CPI y/y/m/m, Core CPI, GDP, Retail Sales) with safety self-check against feed `previous`
-- UI: Calendar tab on News page, grouped by day in local timezone, compact cards (time, currency, title, impact colored dot, Previous/Forecast/Actual), filter chips (impact: All/High/Medium/Low; currency: All/USD/EUR), 5-min auto-refresh while visible
+- Returns ALL events (past, present, future) — no 24h filter
+- UI: Calendar tab on News page (default tab), grouped by day in local timezone, compact cards (time, currency, title, impact colored dot, Previous/Forecast/Actual), filter chips (impact: All/High/Medium/Low; currency: All/USD/EUR), 5-min auto-refresh while visible
 - High-impact USD event banner on chart header: "High-impact USD event in N min" when within 30 minutes
 
 ### Payments
@@ -103,16 +106,22 @@ docs/         knowledge/
 - `clearEngineCache()`, `invalidateEngineCache(symbol, timeframe)`, `engineCacheSize()`
 
 ### News
-- Economic calendar generator (NFP, CPI, FOMC, Fed speakers, EIA inventories)
+- Economic calendar generator (NFP, CPI, FOMC, Fed speakers, EIA inventories) — replaced by real ForexFactory calendar (see Economic Calendar)
 - RSS feed fetcher (Investing.com, CoinDesk) — no API keys
 - Gemini tags each item (markets, lean, importance)
 - `/api/news` auto-polls when `news_items` table is empty
 - Card-based grid UI with importance badges, upcoming-event tags
+- News page: Calendar tab is default, headlines as second tab
 
 ### AI Chat
 - **Groq (default provider)** — Qwen models (text: `qwen-2.5-32b`, vision: `qwen-2.5-vl`), provider-agnostic `llm.ts` with Groq primary + NVIDIA fallback
 - Flat **10 messages/day cap for all users** (super admin bypass)
 - Short safe error codes: `model_not_found`, `rate_limited`, `daily_cap`, `upstream_error`
+- Cloud chat path: uses `${apiUrl}/api/chat` with Bearer token from Supabase session (not relative URL, not missing auth header)
+- Server-side system prompt: ignores client `system` role, builds prompt server-side, sends real `messages` array to LLM
+- Strips `<think>...</think>` tags from replies; raises max tokens for reasoning models
+- Knowledge base loaded from root `knowledge/arcametra.md` with inline fallback; invalid `\Z` regex fixed
+- CORS error handler returns JSON 403, logs rejected origin only
 - WebLLM (`Llama-3.2-1B-Instruct-q4f16_1-MLC`, ~500 MB one-time browser install) — local, unlimited free chats
 - Trading-scoped system prompt, context-aware (symbol/timeframe/trend), no financial advice
 - Dedicated page at `/ai-chat`
@@ -121,6 +130,7 @@ docs/         knowledge/
 ### Telegram
 - Contact form → Telegram bot (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CONTACT_CHAT_ID`)
 - **Pro and Max** plan subscribers get permanent channel link `https://t.me/ARCAMETRA` with Copy/Join buttons (Profile page + Upgrade checkout)
+- Migration 006 (telegram channel access columns) reversed — columns dropped from `profiles`, code references removed
 
 ### Pages (React Router)
 `/login`, `/analysis`, `/screenshot-analysis`, `/news`, `/profile`, `/plans`, `/ai-chat`, `/about`, `/contact`, `/admin` (super admin only), `/` (home), `/privacy`, `/terms`
@@ -139,7 +149,7 @@ docs/         knowledge/
 - `GET /api/me`
 - `POST /api/analyze` (quota-gated ICT/SMC analysis)
 - `GET /api/candles` (raw OHLCV only)
-- `POST /api/analyze-screenshot` (quota-gated)
+- `POST /api/analyze-screenshot` (quota-gated, shares same monthly counter as `/api/analyze`)
 - `GET /api/live-price` (crypto live price)
 - `POST /api/backtest` (quota-gated)
 - `GET /api/invoices`, `GET /api/invoices/:id`
@@ -197,15 +207,16 @@ docs/         knowledge/
 
 ---
 
-## 5. Key Source Files (post-E1/E1-a2/E1-b/Admin Phase 1)
+## 5. Key Source Files (post-Areas A-F + hotfixes)
 
 **Server:**
 - `server/src/config/env.ts` — env parsing (Groq, FRED, vision models added)
-- `server/src/routes/analyze.ts` — multi-TF engine, markers, ETag/304, gzip
-- `server/src/routes/analyzeScreenshot.ts` — screenshot analysis (vision provider-agnostic)
-- `server/src/routes/calendar.ts` — economic calendar endpoint
-- `server/src/routes/chat.ts` — AI chat (Groq, 10 msgs/day cap, error codes)
+- `server/src/routes/analyze.ts` — multi-TF engine, markers, ETag/304, gzip; candles fetched from Binance/Coinbase (not empty Supabase table)
+- `server/src/routes/analyzeScreenshot.ts` — screenshot analysis (vision provider-agnostic); quota shared with `/api/analyze`
+- `server/src/routes/calendar.ts` — economic calendar endpoint; triggers refresh on empty/stale snapshot
+- `server/src/routes/chat.ts` — AI chat (Groq, 10 msgs/day cap, error codes, server-side system prompt)
 - `server/src/routes/admin.ts` — admin routes with granular permissions
+- `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls `refreshCalendar()` on tick
 - `server/src/routes/signalOutcomes.ts` — signal outcome API
 - `server/src/routes/backtest.ts` — backtester endpoint
 - `server/src/engine/core.ts` — pure deterministic engine core (no Node deps)
@@ -220,8 +231,8 @@ docs/         knowledge/
 - `server/src/engine/models/turtleSoup.ts` — fakeout model
 - `server/src/engine/models/utils.ts` — shared helpers
 - `server/src/services/marketData.ts` — candle fetch, tick, gap backfill
-- `server/src/services/calendar.ts` — ForexFactory feed + FRED actuals
-- `server/src/services/screenshotAnalysis.ts` — screenshot vision analysis
+- `server/src/services/calendar.ts` — ForexFactory feed + FRED actuals; no 24h filter
+- `server/src/services/screenshotAnalysis.ts` — screenshot vision analysis; symbol detected from model output, not hardcoded
 - `server/src/services/signalOutcome.ts` — signal outcome checking
 - `server/src/lib/llm.ts` — provider-agnostic LLM client (Groq + NVIDIA)
 - `server/lib/adminPermissions.ts` — permission list, role→permission map
@@ -229,19 +240,20 @@ docs/         knowledge/
 
 **Web:**
 - `web/src/components/AnalysisChart.tsx` — Lightweight Charts, marker boxes/zones, screenshot level ladder, debug panel, mobile fixes
-- `web/src/components/ScreenshotAnalyzer.tsx` — screenshot upload, candle synthesis from levels
-- `web/src/components/ScreenshotAnalysisPage.tsx` — screenshot analysis page with error boundary
+- `web/src/components/ScreenshotAnalyzer.tsx` — screenshot upload, `ScreenshotMarkerOverlay` component (zones as boxes, levels as lines; no dots/triangles/setup markers)
+- `web/src/components/ScreenshotAnalysisPage.tsx` — screenshot analysis page with error boundary; renders screenshot image + overlay, not a separate chart
 - `web/src/components/ErrorBoundary.tsx` — React error boundary + global error handlers
-- `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs, mobile card list
+- `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs, mobile card list, error display
 - `web/src/components/CalendarPanel.tsx` — economic calendar UI
 - `web/src/components/AIChat.tsx` — Groq AI chat with error codes
 - `web/src/components/UpgradeCheckout.tsx` — crypto checkout (Telegram link for Pro+Max)
 - `web/src/components/ProfilePage.tsx` — user profile (Telegram link for Pro+Max)
-- `web/src/pages/NewsPage.tsx` — news + calendar tab
+- `web/src/pages/NewsPage.tsx` — news + calendar tab (Calendar default)
 - `web/src/pages/ScreenshotAnalysisPage.tsx` — screenshot analysis page
 - `web/src/pages/AnalysisPage.tsx` — chart + analysis + calendar polling
 - `web/src/workers/engineWorker.ts` — Web Worker for live engine
 - `web/src/lib/api.ts` — all API client functions with snake_case→camelCase transforms
+- `web/src/lib/useWebLLMChat.ts` — cloud chat with `${apiUrl}/api/chat` + Bearer auth
 
 **Docs:**
 - `docs/API.md` — full API reference
@@ -251,11 +263,11 @@ docs/         knowledge/
 
 ---
 
-## 6. Current State (HEAD = `1a8cd19`)
+## 6. Current State (HEAD = `24d2ef0`)
 
 - **Server:** typecheck ✅, build ✅, **241/241 tests pass**
 - **Web:** typecheck ✅, build ✅, **71/72 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue, passes in isolation)
-- **Deploy:** pushed to `fix/chat-admin-quota-watchlist` branch; Render + Vercel auto-deploy from `main`
+- **Deploy:** on `main`; Render + Vercel auto-deploy from `main`
 - **Working tree:** clean
 
 ---
@@ -269,7 +281,7 @@ docs/         knowledge/
 | `003_remove_trial_add_admin.sql` | Remove trials, add admin columns |
 | `004_admin_features.sql` | Ban columns, admins/audit_log RLS |
 | `005_recovery_admin_columns.sql` | Recovery + admin columns |
-| `006_telegram_channel_access.sql` | Telegram channel access |
+| `006_telegram_channel_access.sql` | Telegram channel access — **REVERSED** (columns dropped from `profiles`, code references removed) |
 | `007_delete_crypto_candles.sql` | Delete crypto candles from Supabase |
 | `008_signal_outcomes.sql` | Signal outcomes table |
 | `009_admin_phase1.sql` | admins + audit_log tables with RLS |
