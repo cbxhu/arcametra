@@ -34,6 +34,7 @@
 | F | F1 | Economic calendar: Supabase snapshot persistence, 429 backoff, unavailable vs empty UI distinction | ✅ Done |
 | F | F2 | Screenshot analysis: calibration step, price-to-Y mapping, max 6 labeled markers, PNG export | ✅ Done |
 | F | F3 | Navbar: logo/nav overlap fix on narrow screens (360px) | ✅ Done |
+| F | F4 | Screenshot: skip session items without time axis, add skipped notice | ✅ Done |
 
 ---
 
