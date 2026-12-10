@@ -1,5 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 
+/**
+ * Safely removes a TradingView widget, handling cases where the widget
+ * may have already removed its own DOM nodes or the container is gone.
+ */
+function safeRemoveWidget(widget: any): void {
+  try {
+    // Check if widget has a valid container before removing
+    if (widget._container_id) {
+      const container = document.getElementById(widget._container_id);
+      if (!container || !container.parentNode) {
+        // Container already removed from DOM, widget likely cleaned itself up
+        return;
+      }
+    }
+    widget.remove();
+  } catch (err) {
+    // Ignore "node not a child" errors - widget already cleaned up
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('not a child') && !msg.includes('removeChild')) {
+      console.warn('[TradingViewChart] Widget remove warning:', msg);
+    }
+  }
+}
+
 interface TradingViewChartProps {
   symbol: string;
   height?: number;
@@ -24,11 +48,7 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
     const loadWidget = async () => {
       // Clean up previous widget
       if (widgetRef.current) {
-        try {
-          widgetRef.current.remove();
-        } catch {
-          // ignore
-        }
+        safeRemoveWidget(widgetRef.current);
         widgetRef.current = null;
       }
 
@@ -112,11 +132,7 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
     return () => {
       mounted = false;
       if (widgetRef.current) {
-        try {
-          widgetRef.current.remove();
-        } catch {
-          // ignore
-        }
+        safeRemoveWidget(widgetRef.current);
         widgetRef.current = null;
       }
     };
