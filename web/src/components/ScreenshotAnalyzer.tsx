@@ -1,9 +1,63 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot, ApiError } from '../lib/api';
+import {
+  createCalibration,
+  isValidCalibration,
+  priceToY,
+  formatPrice,
+  type PriceCalibration,
+} from '../lib/priceMapping.js';
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_IMAGE_MB = 8;
+
+/** Maximum number of marker items to draw on the screenshot. */
+const MAX_MARKERS = 6;
+
+/** Label text for each marker kind. */
+function markerLabel(kind: string, price: number): string {
+  const k = (kind ?? '').toLowerCase();
+  const priceStr = formatPrice(price);
+  if (k.includes('fvg') || k.includes('fair')) return `FVG ${priceStr}`;
+  if (k.includes('ob') || k.includes('order')) return `OB ${priceStr}`;
+  if (k.includes('breaker')) return `Breaker ${priceStr}`;
+  if (k.includes('eqh') || k.includes('equal high')) return `EqH ${priceStr}`;
+  if (k.includes('eql') || k.includes('equal low')) return `EqL ${priceStr}`;
+  if (k.includes('sweep')) return `Sweep ${priceStr}`;
+  if (k.includes('bos') || k.includes('break of')) return `BOS ${priceStr}`;
+  if (k.includes('choch') || k.includes('change of')) return `CHoCH ${priceStr}`;
+  if (k.includes('eq') || k.includes('equilibrium')) return `Eq ${priceStr}`;
+  if (k.includes('premium')) return `Premium ${priceStr}`;
+  if (k.includes('discount')) return `Discount ${priceStr}`;
+  if (k.includes('session') || k.includes('pdh') || k.includes('pdl')) return `Session ${priceStr}`;
+  if (k.includes('pd_array')) return `PD Array ${priceStr}`;
+  return `Level ${priceStr}`;
+}
+
+/** One-line meaning for each marker kind. */
+function markerMeaning(kind: string): string {
+  const k = (kind ?? '').toLowerCase();
+  if (k.includes('fvg') || k.includes('fair'))
+    return 'Fair Value Gap — unfilled imbalance, price may return.';
+  if (k.includes('ob') || k.includes('order'))
+    return 'Order Block — last opposing candle before impulsive move.';
+  if (k.includes('breaker'))
+    return 'Breaker — failed order block that flipped roles.';
+  if (k.includes('eqh')) return 'Equal Highs — liquidity at prior swing high.';
+  if (k.includes('eql')) return 'Equal Lows — liquidity at prior swing low.';
+  if (k.includes('sweep')) return 'Liquidity Sweep — wick beyond level, close back inside.';
+  if (k.includes('bos')) return 'Break of Structure — trend continuation.';
+  if (k.includes('choch')) return 'Change of Character — potential trend reversal.';
+  if (k.includes('eq') || k.includes('equilibrium'))
+    return 'Equilibrium — 50% of the dealing range (premium/discount midpoint).';
+  if (k.includes('premium')) return 'Premium — upper half of dealing range (look to sell).';
+  if (k.includes('discount')) return 'Discount — lower half of dealing range (look to buy).';
+  if (k.includes('session') || k.includes('pdh') || k.includes('pdl'))
+    return 'Session Level — prior day/week high or low.';
+  if (k.includes('pd_array')) return 'PD Array — premium/discount equilibrium zone.';
+  return 'Technical level from ICT/SMC engine.';
+}
 
 interface ScreenshotAnalyzerProps {
   accessToken: string;
@@ -13,10 +67,21 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [imageDims, setImageDims] = useState<{ width: number; height: number } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<ScreenshotAnalysisResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [remainingQuota, setRemainingQuota] = useState<{ used: number; limit: number | null; remaining: number | null } | null>(null);
+  const [remainingQuota, setRemainingQuota] = useState<{
+    used: number;
+    limit: number | null;
+    remaining: number | null;
+  } | null>(null);
+
+  // Calibration state
+  const [calibration, setCalibration] = useState<PriceCalibration | null>(null);
+  const [calPoint1, setCalPoint1] = useState<{ y: number; price: string } | null>(null);
+  const [calPoint2, setCalPoint2] = useState<{ y: number; price: string } | null>(null);
+  const [logScale, setLogScale] = useState(false);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -25,6 +90,10 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       setResult(null);
       setFile(null);
       setPreviewUrl(null);
+      setImageDims(null);
+      setCalibration(null);
+      setCalPoint1(null);
+      setCalPoint2(null);
 
       if (!selected) return;
 
@@ -39,7 +108,13 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       }
 
       setFile(selected);
-      setPreviewUrl(URL.createObjectURL(selected));
+      const url = URL.createObjectURL(selected);
+      setPreviewUrl(url);
+
+      // Read image dimensions for calibration coordinate mapping
+      const img = new Image();
+      img.onload = () => setImageDims({ width: img.naturalWidth, height: img.naturalHeight });
+      img.src = url;
     },
     [],
   );
@@ -51,14 +126,10 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setResult(null);
 
     try {
-      // Use FileReader for native, performant base64 encoding instead of
-      // a slow O(n²) byte-to-string loop that freezes the main thread on
-      // larger images.
       const base64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => {
           const dataUrl = reader.result as string;
-          // Strip the "data:image/png;base64," prefix to send raw base64
           resolve(dataUrl.split(',')[1]);
         };
         reader.onerror = () => reject(reader.error);
@@ -68,7 +139,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const res = await uploadScreenshot(accessToken, base64, file.type);
 
       setResult(res);
-      // Update shared remaining quota from response
       if (res.quota) {
         setRemainingQuota({
           used: res.quota.used ?? 0,
@@ -76,6 +146,10 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           remaining: res.quota.remaining ?? null,
         });
       }
+      // Reset calibration for new analysis
+      setCalibration(null);
+      setCalPoint1(null);
+      setCalPoint2(null);
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 402) {
@@ -121,41 +195,220 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     return result.analysis.result_json;
   }, [result, isValidEngineOutput]);
 
-  // Derive a price range from engine output zones/levels/liquidity/structure/setups
-  // Used to position markers on the screenshot image (Y = 0% at high price, 100% at low).
-  const enginePriceRange = useMemo<{ high: number; low: number; current: number } | null>(() => {
-    if (!engineOutput) return null;
-    const prices: number[] = [];
-    engineOutput.levels?.forEach((l) => { if (l && Number.isFinite(l.price)) prices.push(l.price); });
-    engineOutput.zones?.forEach((z) => { if (z) { if (Number.isFinite(z.top)) prices.push(z.top); if (Number.isFinite(z.bottom)) prices.push(z.bottom); } });
-    engineOutput.liquidity?.forEach((l) => { if (l && Number.isFinite(l.price)) prices.push(l.price); });
-    engineOutput.structure?.forEach((s) => { if (s && Number.isFinite(s.price)) prices.push(s.price); });
-    engineOutput.setups?.forEach((s) => { if (!s) return; if (Number.isFinite(s.entry)) prices.push(s.entry); if (Number.isFinite(s.stop)) prices.push(s.stop); if (Array.isArray(s.targets)) s.targets.forEach((t) => Number.isFinite(t) && prices.push(t)); });
-    if (prices.length === 0) return null;
-    const high = Math.max(...prices);
-    const low = Math.min(...prices);
-    const current = prices[prices.length - 1];
-    return { high, low, current };
-  }, [engineOutput]);
+  /** Select at most MAX_MARKERS items: entry/stop/target + nearest zones/levels to current price. */
+  const selectedMarkers = useMemo<{
+    kind: string;
+    price: number;
+    meaning: string;
+    isSetup: boolean;
+  }[]>(() => {
+    if (!engineOutput || !calibration || !result) return [];
 
-  /** Map a price to a Y percentage (0% = top/high price, 100% = bottom/low price). */
-  const priceToY = useCallback(
-    (price: number, range: { high: number; low: number }): number => {
-      if (range.high === range.low) return 50;
-      return ((range.high - price) / (range.high - range.low)) * 100;
+    const items: { kind: string; price: number; meaning: string; isSetup: boolean }[] = [];
+
+    // Add setup items first (entry, stop, targets)
+    const setups = engineOutput.setups ?? [];
+    for (const setup of setups) {
+      if (!setup) continue;
+      if (Number.isFinite(setup.entry)) {
+        items.push({
+          kind: `Setup ${setup.direction ?? ''} Entry`,
+          price: setup.entry,
+          meaning: `Entry price for ${setup.direction ?? 'unknown'} setup`,
+          isSetup: true,
+        });
+      }
+      if (Number.isFinite(setup.stop)) {
+        items.push({
+          kind: `Setup ${setup.direction ?? ''} Stop`,
+          price: setup.stop,
+          meaning: 'Stop loss beyond the initiating swing',
+          isSetup: true,
+        });
+      }
+      if (Array.isArray(setup.targets)) {
+        setup.targets.forEach((t, idx) => {
+          if (Number.isFinite(t)) {
+            items.push({
+              kind: `Setup ${setup.direction ?? ''} Target ${idx + 1}`,
+              price: t,
+              meaning: 'Take profit at next opposing liquidity',
+              isSetup: true,
+            });
+          }
+        });
+      }
+    }
+
+    // Add zones sorted by distance from current price
+    const currentPrice = result.extractedLevels.currentPrice ?? 0;
+    const zones = (engineOutput.zones ?? [])
+      .filter((z) => z && Number.isFinite(z.top) && Number.isFinite(z.bottom))
+      .map((z) => ({ z, mid: (z.top! + z.bottom!) / 2 }))
+      .sort((a, b) => Math.abs(a.mid - currentPrice) - Math.abs(b.mid - currentPrice));
+
+    for (const { z } of zones) {
+      if (!z) continue;
+      items.push({
+        kind: z.type ?? 'Zone',
+        price: (z.top! + z.bottom!) / 2,
+        meaning: markerMeaning(z.type ?? 'zone'),
+        isSetup: false,
+      });
+    }
+
+    // Add levels sorted by distance from current price
+    const levels = (engineOutput.levels ?? [])
+      .filter((l) => l && Number.isFinite(l.price))
+      .sort((a, b) => Math.abs(a.price! - currentPrice) - Math.abs(b.price! - currentPrice));
+
+    for (const l of levels) {
+      if (!l) continue;
+      items.push({
+        kind: l.type ?? 'Level',
+        price: l.price!,
+        meaning: markerMeaning(l.type ?? 'level'),
+        isSetup: false,
+      });
+    }
+
+    // Deduplicate by price (within 0.1%) and cap at MAX_MARKERS
+    const deduped: typeof items = [];
+    for (const item of items) {
+      const exists = deduped.some((d) => Math.abs(d.price - item.price) / item.price < 0.001);
+      if (!exists) deduped.push(item);
+    }
+
+    return deduped.slice(0, MAX_MARKERS);
+  }, [engineOutput, calibration, result?.extractedLevels.currentPrice]);
+
+  const handleCalPointClick = useCallback(
+    (e: React.MouseEvent, pointNum: 1 | 2) => {
+      if (!imageDims || !previewUrl) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      // Normalize Y to 0-100% of image height
+      const yPct = (y / rect.height) * 100;
+
+      if (pointNum === 1) {
+        setCalPoint1({ y: yPct, price: '' });
+      } else {
+        setCalPoint2({ y: yPct, price: '' });
+      }
+    },
+    [imageDims, previewUrl],
+  );
+
+  const handleCalPriceChange = useCallback(
+    (pointNum: 1 | 2, value: string) => {
+      if (pointNum === 1) {
+        setCalPoint1((prev) => (prev ? { ...prev, price: value } : null));
+      } else {
+        setCalPoint2((prev) => (prev ? { ...prev, price: value } : null));
+      }
     },
     [],
   );
 
+  const handleApplyCalibration = useCallback(() => {
+    if (!calPoint1 || !calPoint2) return;
+    const p1 = Number(calPoint1.price);
+    const p2 = Number(calPoint2.price);
+    const c = createCalibration(calPoint1.y, p1, calPoint2.y, p2, logScale);
+    if (c) {
+      setCalibration(c);
+    } else {
+      setError('Invalid calibration: check that both Y positions and prices are different and valid.');
+    }
+  }, [calPoint1, calPoint2, logScale]);
+
   const handleReset = useCallback(() => {
     setFile(null);
     setPreviewUrl(null);
+    setImageDims(null);
     setResult(null);
     setError(null);
+    setCalibration(null);
+    setCalPoint1(null);
+    setCalPoint2(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   }, []);
+
+  const handleExportPng = useCallback(() => {
+    if (!previewUrl || !imageDims) return;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = imageDims.width;
+      canvas.height = imageDims.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      // Draw the image
+      ctx.drawImage(img, 0, 0);
+
+      // Draw calibration-based markers
+      if (calibration) {
+        ctx.font = '14px sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#ffffff';
+
+        const yForPrice = (price: number): number => {
+          const r = priceToY(price, calibration);
+          // Convert 0-100% to canvas pixels (Y=0 is top)
+          return (r.value / 100) * imageDims.height;
+        };
+
+        // Draw markers
+        for (const marker of selectedMarkers) {
+          const y = yForPrice(marker.price);
+          const label = markerLabel(marker.kind, marker.price);
+
+          // Draw horizontal line
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(imageDims.width, y);
+          ctx.strokeStyle = marker.isSetup ? '#ef4444' : '#3b82f6';
+          ctx.setLineDash([5, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Draw label at left edge
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, y - 10, ctx.measureText(label).width + 8, 20);
+          ctx.fillStyle = '#000000';
+          ctx.fillText(label, 4, y + 5);
+        }
+
+        // Draw legend at bottom
+        const legendY = imageDims.height - 40;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.8)';
+        ctx.fillRect(0, legendY, imageDims.width, 40);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('Markers: ' + selectedMarkers.map(m => markerLabel(m.kind, m.price)).join(', '), 10, legendY + 20);
+      }
+
+      // Download
+      const link = document.createElement('a');
+      link.download = `arcametra-annotated-${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    };
+    img.src = previewUrl;
+  }, [previewUrl, imageDims, calibration, selectedMarkers]);
+
+  // Build the marker list for display
+  const markerList = useMemo(() => {
+    return selectedMarkers.map((m, i) => ({
+      ...m,
+      label: markerLabel(m.kind, m.price),
+      meaning: markerMeaning(m.kind),
+    }));
+  }, [selectedMarkers]);
 
   return (
     <section className="card stack">
@@ -163,9 +416,8 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         <div>
           <h2 className="section-title">Chart Screenshot Analysis</h2>
           <p className="muted-sm">
-            Upload a screenshot of any trading chart. The system reads approximate
-            price levels from the image, runs the ICT/SMC engine, and generates a
-            downloadable annotated chart.
+            Upload a screenshot of any trading chart, calibrate the price axis,
+            and ICT/SMC levels are drawn directly on your image.
           </p>
         </div>
         <button
@@ -258,74 +510,183 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
               </strong>
             </div>
           )}
-          <p className="muted-sm">
-            {result.disclaimer}
-          </p>
+          <p className="muted-sm">{result.disclaimer}</p>
         </div>
       )}
 
-      {result && engineOutput ? (
-        <>
-          {/* Check if engine output has any valid zones/levels */}
-          {(() => {
-            const hasValidData =
-              (engineOutput.zones?.length ?? 0) > 0 ||
-              (engineOutput.levels?.length ?? 0) > 0 ||
-              (engineOutput.liquidity?.length ?? 0) > 0 ||
-              (engineOutput.structure?.length ?? 0) > 0 ||
-              (engineOutput.setups?.length ?? 0) > 0;
+      {result && engineOutput && previewUrl && imageDims ? (
+        <div className="status-box">
+          <h3 className="section-title">3. Calibrate Price Axis</h3>
+          <p className="muted-sm text-sm mb-4">
+            Tap two points on the right-hand price axis of the image, then type
+            the price at each point. This calibrates the drawing so markers
+            appear at the correct price levels.
+          </p>
 
-            if (!hasValidData) {
-              return (
-                <div className="status-box p-8 text-center">
-                  <p className="text-red-400 font-semibold mb-2">Could not read this chart</p>
-                  <p className="muted-sm">
-                    The vision model extracted price levels but the ICT/SMC engine
-                    found no valid zones, levels, or structure. Please try a clearer
-                    chart image with visible price action and labels.
+          {/* Image with calibration overlay */}
+          <div
+            className="relative max-w-full"
+            style={{ maxWidth: 900 }}
+          >
+            <img
+              src={previewUrl}
+              alt="Chart screenshot"
+              className="max-w-full h-auto block w-full"
+              onClick={(e) => {
+                if (!calPoint1) {
+                  handleCalPointClick(e, 1);
+                } else if (!calPoint2) {
+                  handleCalPointClick(e, 2);
+                }
+              }}
+            />
+            {(!calPoint1 || !calPoint2) && (
+              <div
+                className="absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none"
+              >
+                <div className="bg-white/90 p-4 rounded-xl shadow-lg border border-border">
+                  <p className="text-sm font-medium mb-3">
+                    Tap {calPoint1 ? 'point 2' : 'point 1'} on the price axis,
+                    then enter its price below.
                   </p>
-                </div>
-              );
-            }
-            return (
-              <div className="status-box p-0">
-                {/* Screenshot image with ICT/SMC markers overlaid directly on the image */}
-                <div
-                  className="relative max-w-full"
-                  style={{ maxWidth: 900, aspectRatio: '16 / 9' }}
-                >
-                  <img
-                    src={previewUrl ?? ''}
-                    alt="Chart screenshot with analysis overlay"
-                    className="max-w-full h-auto block w-full"
-                  />
-                  {enginePriceRange && (
-                    <ScreenshotMarkerOverlay
-                      engineOutput={engineOutput}
-                      priceRange={enginePriceRange}
-                      priceToY={priceToY}
-                    />
-                  )}
+                  <div className="space-y-3">
+                    {[1, 2].map((n) => {
+                      const point = n === 1 ? calPoint1 : calPoint2;
+                      return (
+                        <div key={n} className="space-y-1">
+                          <label className="block text-xs text-muted">
+                            Point {n} ({point ? 'Y set' : 'Not tapped'})
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            placeholder="Price at this point"
+                            value={point?.price ?? ''}
+                            disabled={!point}
+                            onChange={(e) =>
+                              handleCalPriceChange(n as 1 | 2, e.target.value)
+                            }
+                            className="w-32 px-2 py-1.5 rounded border text-sm ${!point ? 'opacity-50' : ''}"
+                          />
+                        </div>
+                      );
+                    })}
+                    <label className="block text-xs text-muted mt-3 mb-1">
+                      <input
+                        type="checkbox"
+                        checked={logScale}
+                        onChange={(e) => setLogScale(e.target.checked)}
+                        className="mr-2"
+                      />
+                      Logarithmic price scale
+                    </label>
+                    <div className="mt-4 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCalPoint1(null);
+                          setCalPoint2(null);
+                        }}
+                        className="px-3 py-1.5 rounded border border-border text-sm hover:bg-surface/50"
+                      >
+                        Clear points
+                      </button>
+                      {calPoint1 && calPoint2 && calPoint1.price && calPoint2.price ? (
+                        <button
+                          type="button"
+                          onClick={handleApplyCalibration}
+                          className="px-3 py-1.5 rounded bg-accent text-slate-900 text-sm font-semibold hover:bg-accent/90"
+                        >
+                          Apply Calibration
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!calPoint1 || !calPoint2 || !calPoint1.price || !calPoint2.price}
+                          className="px-3 py-1.5 rounded bg-surface border border-border text-sm disabled:opacity-50"
+                        >
+                          Apply Calibration
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
-            );
-          })()}
-        </>
+            )}
+          </div>
+
+          {calibration ? (
+            <>
+              <div className="mt-4 flex items-center gap-4">
+                <button
+                  type="button"
+                  onClick={handleExportPng}
+                  className="btn"
+                  disabled={!previewUrl}
+                >
+                  📥 Download Annotated PNG
+                </button>
+                <span className="text-xs text-muted">
+                  {selectedMarkers.length} marker(s) drawn
+                </span>
+              </div>
+
+              <h4 className="section-title mt-6 mb-2">Markers on Image</h4>
+              <p className="muted-sm text-sm mb-3">
+                At most {MAX_MARKERS} items are drawn: setup entry/stop/target
+                first, then the nearest zones and levels to the current price.
+                Full-width bands and lines; labels at the left edge.
+              </p>
+
+              <div className="overflow-x-auto border border-border rounded-xl bg-surface">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left border-b border-border/50">
+                      <th className="px-3 py-2 text-muted font-semibold">Label</th>
+                      <th className="px-3 py-2 text-muted font-semibold">Price</th>
+                      <th className="px-3 py-2 text-muted font-semibold">Meaning</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {markerList.map((m, i) => (
+                      <tr key={i} className="border-b border-border/50 hover:bg-surface/50">
+                        <td className="px-3 py-2 font-mono text-text">
+                          {m.label}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-text">
+                          {formatPrice(m.price)}
+                        </td>
+                        <td className="px-3 py-2 text-muted">{m.meaning}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {calibration && markerList.length === 0 && (
+                <div className="mt-4 p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+                  <p className="text-sm text-amber-400">
+                    No zones, levels, or setups found in the engine output. The
+                    chart image is shown above without overlay markers.
+                  </p>
+                </div>
+              )}
+            </>
+          ) : !calibration && !calPoint1 && !calPoint2 && (
+            <div className="mt-4 p-4 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+              <p className="text-sm text-amber-400 font-semibold">
+                Calibration required
+              </p>
+              <p className="text-sm text-amber-300/80 mt-1">
+                Tap two points on the price axis above to calibrate and draw
+                ICT/SMC markers on your screenshot.
+              </p>
+            </div>
+          )}
+        </div>
       ) : null}
 
       {result && !engineOutput && (
-        <p className="muted-sm">
-          ICT/SMC analysis did not produce qualified setups from the extracted
-          chart data. The screenshot was still processed ({result.source}).
-        </p>
-      )}
-
-      {/* Show "Could not read this chart" when vision extraction failed */}
-      {result && !engineOutput && (
-        result.extractedLevels.recentHigh === null &&
-        result.extractedLevels.recentLow === null &&
-        result.extractedLevels.currentPrice === null
-      ) && (
         <div className="status-box p-8 text-center">
           <p className="text-red-400 font-semibold mb-2">Could not read this chart</p>
           <p className="muted-sm">
@@ -334,93 +695,10 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           </p>
         </div>
       )}
+
+      <p className="mt-4 text-xs text-muted text-center">
+        {result ? result.disclaimer : ''}
+      </p>
     </section>
-  );
-}
-
-/**
- * Renders ICT/SMC markers directly on top of the uploaded screenshot image.
- * Markers are positioned using price-to-Y mapping: 0% Y = high price, 100% Y = low price.
- */
-export function ScreenshotMarkerOverlay({
-  engineOutput,
-  priceRange,
-  priceToY,
-}: {
-  engineOutput: EngineOutput;
-  priceRange: { high: number; low: number; current: number };
-  priceToY: (price: number, range: { high: number; low: number }) => number;
-}) {
-  const { high, low } = priceRange;
-
-  // Zone colors by type
-  const zoneColor = (type?: string | null): string => {
-    const t = (type ?? '').toLowerCase();
-    if (t.includes('bull') || t.includes('demand') || t.includes('long')) return '#10b981'; // green
-    if (t.includes('bear') || t.includes('supply') || t.includes('short')) return '#ef4444'; // red
-    if (t.includes('fvg') || t.includes('fair')) return '#3b82f6'; // blue
-    if (t.includes('breaker') || t.includes('mitigation')) return '#8b5cf6'; // purple
-    return '#64748b'; // gray
-  };
-
-  // Impact dot colors
-  const impactColor = (impact?: string | null): string => {
-    const t = (impact ?? '').toLowerCase();
-    if (t === 'high') return '#ef4444';
-    if (t === 'medium') return '#f59e0b';
-    if (t === 'low') return '#eab308';
-    return '#64748b';
-  };
-
-  return (
-    <div
-      className="absolute inset-0 pointer-events-none overflow-hidden"
-      style={{ width: '100%', height: '100%' }}
-    >
-      {/* Zones: box bars spanning top→bottom price */}
-      {(engineOutput.zones ?? []).map((zone, i) => {
-        if (!zone || zone.top == null || zone.bottom == null) return null;
-        const yTop = priceToY(zone.top, { high, low });
-        const yBottom = priceToY(zone.bottom, { high, low });
-        const height = Math.abs(yBottom - yTop);
-        const top = Math.min(yTop, yBottom);
-        const color = zoneColor(zone.type);
-        return (
-          <div
-            key={`zone-${i}`}
-            className="absolute left-0 right-0"
-            style={{
-              top: `${top}%`,
-              height: `${Math.max(height, 3)}%`,
-              background: `${color}20`,
-              border: `1px solid ${color}`,
-              borderRadius: '1px',
-              boxShadow: `0 0 6px ${color}30`,
-            }}
-            title={`${zone.type ?? 'zone'} ${zone.top.toFixed(2)}–${zone.bottom.toFixed(2)}`}
-          />
-        );
-      })}
-
-      {/* Key levels: thin horizontal lines */}
-      {(engineOutput.levels ?? []).map((level, i) => {
-        if (!level || level.price == null) return null;
-        const y = priceToY(level.price, { high, low });
-        const color = impactColor(level.type);
-        return (
-          <div
-            key={`level-${i}`}
-            className="absolute left-0 right-0"
-            style={{
-              top: `${y}%`,
-              height: '1px',
-              background: color,
-              boxShadow: `0 0 3px ${color}60`,
-            }}
-            title={`${level.type ?? 'level'} ${level.price.toFixed(2)}`}
-          />
-        );
-      })}
-    </div>
   );
 }

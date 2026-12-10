@@ -1,0 +1,163 @@
+/**
+ * Pure price-to-Y and Y-to-price mapping functions for screenshot calibration.
+ *
+ * Supports linear and logarithmic scales. Used to convert ICT/SMC price levels
+ * (from the engine output) into pixel Y positions on the uploaded screenshot,
+ * based on a two-point calibration provided by the user.
+ *
+ * All functions are pure: no side effects, deterministic output.
+ */
+
+/** Two-point calibration provided by the user. */
+export interface PriceCalibration {
+  /** Y pixel of first calibration point (0 = top of image). */
+  y1: number;
+  /** Price at first calibration point. */
+  price1: number;
+  /** Y pixel of second calibration point (0 = top of image). */
+  y2: number;
+  /** Price at second calibration point. */
+  price2: number;
+  /** Whether to use logarithmic scale. */
+  logScale: boolean;
+}
+
+/** Result of priceToY / yToPrice with clamping info. */
+export interface PriceMappingResult {
+  /** Computed Y pixel (0 = top of image) or price value. */
+  value: number;
+  /** True if the input was outside the calibration range and was clamped. */
+  clamped: boolean;
+}
+
+/**
+ * Create a calibration object from two points.
+ * Returns null if the points are invalid (same Y, same price, or non-finite).
+ */
+export function createCalibration(
+  y1: number,
+  price1: number,
+  y2: number,
+  price2: number,
+  logScale = false,
+): PriceCalibration | null {
+  if (!Number.isFinite(y1) || !Number.isFinite(price1)) return null;
+  if (!Number.isFinite(y2) || !Number.isFinite(price2)) return null;
+  if (price1 <= 0 || price2 <= 0) return null; // prices must be positive
+  if (y1 === y2) return null; // cannot calibrate with same Y position
+  if (price1 === price2) return null; // cannot calibrate with same price
+  return { y1, price1, y2, price2, logScale };
+}
+
+/**
+ * Validate a calibration object.
+ */
+export function isValidCalibration(cal: PriceCalibration | null): boolean {
+  if (!cal) return false;
+  return (
+    Number.isFinite(cal.y1) &&
+    Number.isFinite(cal.price1) &&
+    Number.isFinite(cal.y2) &&
+    Number.isFinite(cal.price2) &&
+    cal.price1 > 0 &&
+    cal.price2 > 0 &&
+    cal.y1 !== cal.y2 &&
+    cal.price1 !== cal.price2
+  );
+}
+
+/**
+ * Map a price to a Y pixel position using the calibration.
+ * Y=0 is the top of the image; higher Y = lower on the image.
+ * For linear scale: price decreases as Y increases (price axis goes down).
+ * For log scale: uses logarithmic interpolation between the two points.
+ * Values outside the [price1, price2] range are clamped to the nearest point.
+ */
+export function priceToY(
+  price: number,
+  cal: PriceCalibration,
+): PriceMappingResult {
+  if (!isValidCalibration(cal)) {
+    return { value: 0, clamped: false };
+  }
+  if (!Number.isFinite(price) || price <= 0) {
+    return { value: 0, clamped: false };
+  }
+
+  const { y1, price1, y2, price2, logScale } = cal;
+
+  if (logScale) {
+    // Logarithmic interpolation
+    const logP1 = Math.log(price1);
+    const logP2 = Math.log(price2);
+    const logP = Math.log(price);
+
+    const t = (logP - logP1) / (logP2 - logP1);
+    let y = y1 + t * (y2 - y1);
+
+    // Clamp to calibration range
+    const minY = Math.min(y1, y2);
+    const maxY = Math.max(y1, y2);
+    const clamped = y < minY || y > maxY;
+    y = Math.min(maxY, Math.max(minY, y));
+
+    return { value: y, clamped };
+  }
+
+  // Linear interpolation
+  const t = (price - price1) / (price2 - price1);
+  let y = y1 + t * (y2 - y1);
+
+  // Clamp to calibration range
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  const clamped = y < minY || y > maxY;
+  y = Math.min(maxY, Math.max(minY, y));
+
+  return { value: y, clamped };
+}
+
+/**
+ * Map a Y pixel position to a price using the calibration.
+ * Inverse of priceToY. Values outside the [y1, y2] range are clamped.
+ */
+export function yToPrice(y: number, cal: PriceCalibration): PriceMappingResult {
+  if (!isValidCalibration(cal)) {
+    return { value: 0, clamped: false };
+  }
+  if (!Number.isFinite(y)) {
+    return { value: 0, clamped: false };
+  }
+
+  const { y1, price1, y2, price2, logScale } = cal;
+
+  // Clamp Y to calibration range
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  const clampedY = Math.min(maxY, Math.max(minY, y));
+  const clamped = clampedY !== y;
+
+  if (logScale) {
+    const logP1 = Math.log(price1);
+    const logP2 = Math.log(price2);
+    const t = (clampedY - y1) / (y2 - y1);
+    const logP = logP1 + t * (logP2 - logP1);
+    return { value: Math.exp(logP), clamped };
+  }
+
+  const t = (clampedY - y1) / (y2 - y1);
+  const price = price1 + t * (price2 - price1);
+  return { value: price, clamped };
+}
+
+/**
+ * Format a price for display with appropriate precision.
+ */
+export function formatPrice(price: number): string {
+  if (!Number.isFinite(price)) return '-';
+  const abs = Math.abs(price);
+  if (abs >= 1000) return price.toFixed(0);
+  if (abs >= 100) return price.toFixed(1);
+  if (abs >= 10) return price.toFixed(2);
+  return price.toFixed(3);
+}
