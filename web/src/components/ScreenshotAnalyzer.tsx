@@ -219,6 +219,9 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     }
   }, [result]);
 
+  /** Kinds that need a readable time axis and cannot be positioned from a screenshot alone. */
+  const SESSION_KINDS = ['session_level', 'pd_array'];
+
   /** Select at most MAX_MARKERS items: zones (boxes) and key levels (lines). */
   const selectedMarkers = useMemo<{
     kind: string;
@@ -243,9 +246,16 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
     const currentPrice = result.extractedLevels.currentPrice ?? 0;
 
-    // Add zones as boxes (top+bottom edges), sorted by distance from current price
+    // Add zones as boxes (top+bottom edges), sorted by distance from current price.
+    // Skip session-level zones: they need a readable time axis which a screenshot
+    // price-axis calibration cannot provide.
     const zones = (engineOutput.zones ?? [])
-      .filter((z) => z && Number.isFinite(z.top) && Number.isFinite(z.bottom) && z.top > z.bottom)
+      .filter((z) => {
+        if (!z || !Number.isFinite(z.top) || !Number.isFinite(z.bottom) || z.top <= z.bottom) return false;
+        const k = (z.type ?? '').toLowerCase();
+        if (SESSION_KINDS.includes(k)) return false;
+        return true;
+      })
       .map((z) => ({ z, mid: (z.top! + z.bottom!) / 2 }))
       .sort((a, b) => Math.abs(a.mid - currentPrice) - Math.abs(b.mid - currentPrice));
 
@@ -269,6 +279,8 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
     for (const l of levels) {
       if (!l) continue;
+      const k = (l.type ?? '').toLowerCase();
+      if (SESSION_KINDS.includes(k)) continue;
       items.push({
         kind: l.type ?? 'Level',
         price: l.price!,
@@ -287,6 +299,21 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
     return deduped.slice(0, MAX_MARKERS);
   }, [engineOutput, result?.extractedLevels.currentPrice]);
+
+  /** Count of session items skipped due to no readable time axis. */
+  const skippedSessionCount = useMemo(() => {
+    if (!engineOutput) return 0;
+    let count = 0;
+    for (const z of engineOutput.zones ?? []) {
+      const k = (z?.type ?? '').toLowerCase();
+      if (SESSION_KINDS.includes(k)) count++;
+    }
+    for (const l of engineOutput.levels ?? []) {
+      const k = (l?.type ?? '').toLowerCase();
+      if (SESSION_KINDS.includes(k)) count++;
+    }
+    return count;
+  }, [engineOutput]);
 
   const handleCalPointClick = useCallback(
     (e: React.MouseEvent, pointNum: 1 | 2) => {
@@ -718,6 +745,18 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                   <p className="text-sm text-amber-400">
                     No zones, levels, or setups found in the engine output. The
                     chart image is shown above without overlay markers.
+                  </p>
+                </div>
+              )}
+              {skippedSessionCount > 0 && (
+                <div className="mt-4 p-4 bg-slate-500/10 border border-slate-500/20 rounded-xl">
+                  <p className="text-sm text-slate-300 font-semibold">
+                    ⏭️ {skippedSessionCount} session item(s) skipped
+                  </p>
+                  <p className="text-sm text-slate-300/80 mt-1">
+                    Session-based items (Asia/London/New York, Silver Bullet)
+                    need a readable time axis. The screenshot only provides price
+                    axis calibration, so these items were not drawn.
                   </p>
                 </div>
               )}
