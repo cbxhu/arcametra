@@ -225,13 +225,27 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
       try {
         const img = await loadImage(imageUrl);
-        const canvas = document.createElement('canvas');
-        canvas.width = dims.width;
-        canvas.height = dims.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('Cannot create canvas context');
-        ctx.drawImage(img, 0, 0);
-        const imageData = ctx.getImageData(0, 0, dims.width, dims.height);
+
+        // Build crop URLs (data URLs) in the main thread to avoid transferring
+        // large ImageData objects to the worker (tesseract.js can't read them).
+        const cropUrls: string[] = [];
+        const w = dims.width;
+        const h = dims.height;
+
+        const crops: { srcX: number; cropW: number }[] = [
+          { srcX: Math.floor(w * 0.75), cropW: Math.floor(w * 0.25) },
+          { srcX: 0, cropW: Math.floor(w * 0.25) },
+        ];
+        for (const { srcX, cropW } of crops) {
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(cropW, 1);
+          canvas.height = Math.max(h, 1);
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Cannot create canvas context');
+          ctx.drawImage(img, srcX, 0, cropW, h, 0, 0, cropW, h);
+          const dataUrl = canvas.toDataURL('image/png');
+          cropUrls.push(dataUrl);
+        }
 
         // Lazily create the OCR worker (tesseract.js is not in the main bundle)
         if (!ocrWorkerRef.current) {
@@ -256,7 +270,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             clearTimeout(timeout);
             reject(new Error(`Worker error: ${e.message}`));
           };
-          worker.postMessage({ type: 'OCR', imageData });
+          worker.postMessage({ type: 'OCR', imageUrls: cropUrls });
         });
 
         // Convert OCR words to axis labels (parse prices)
