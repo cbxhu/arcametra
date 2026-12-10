@@ -120,7 +120,7 @@ export async function analyzeScreenshot(
             text: `Analyze this financial chart screenshot. Extract ONLY what is directly visible and readable:
 
 1. Symbol/market (e.g., BTCUSDT, ETHUSDT, XAUUSD, AAPL, SPX, or "unknown")
-2. Timeframe from toolbar text (one of: 15m, 1h, 4h, 1d, 1w, or null if unreadable)
+2. Timeframe from the chart toolbar or title text. Examples: "1m", "5m", "15m", "1h", "4h", "1D", "1W", or a title like "GOLD · 1" (meaning 1 minute). Return null if not clearly visible. NEVER default to 15m.
 3. Last/current price (the rightmost candle close, or null)
 4. Visible Y-axis minimum price (axisMin, or null)
 5. Visible Y-axis maximum price (axisMax, or null)
@@ -175,7 +175,7 @@ Respond with ONLY a raw JSON object, no markdown:
 
     // Extract and validate timeframe (nullable)
     let timeframe: string | null = null;
-    const validTimeframes = ['15m', '1h', '4h', '1d', '1w'];
+    const validTimeframes = ['1m', '5m', '15m', '30m', '1h', '4h', '1d', '1w'];
     if (parsed?.timeframe && typeof parsed.timeframe === 'string') {
       const tf = String(parsed.timeframe).trim().toLowerCase();
       if (validTimeframes.includes(tf)) {

@@ -4,10 +4,12 @@ import { uploadScreenshot, ApiError } from '../lib/api';
 import {
   formatPrice,
   buildKeyPrices,
+  buildOutlook,
   biasLabel,
   biasSentence,
   biasColor,
   type VisionResult,
+  type OutlookResult,
 } from '../lib/screenshotResult.js';
 import { CRYPTO_SYMBOLS, SUPPORTED_SYMBOLS } from '../config/symbols';
 
@@ -36,6 +38,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     limit: number | null;
     remaining: number | null;
   } | null>(null);
+  const [outlook, setOutlook] = useState<OutlookResult | null>(null);
 
   // Editable symbol / timeframe
   const [editMode, setEditMode] = useState(false);
@@ -108,6 +111,8 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       if (vision) {
         setUserSymbol(vision.symbol ?? '');
         setUserTimeframe(vision.timeframe ?? '');
+        // Compute outlook from validated vision data
+        setOutlook(buildOutlook(vision as VisionResult));
       } else {
         setUserSymbol(res.analysis.symbol ?? '');
         setUserTimeframe(res.analysis.timeframe ?? '');
@@ -141,6 +146,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setEditMode(false);
     setUserSymbol('');
     setUserTimeframe('');
+    setOutlook(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -153,6 +159,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setEditMode(false);
     setUserSymbol('');
     setUserTimeframe('');
+    setOutlook(null);
     void handleUpload();
   }, [file, handleUpload]);
 
@@ -245,6 +252,52 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       }
       y += lineH * 2;
 
+      // Outlook
+      if (outlook) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText('Outlook', pad, y);
+        y += lineH;
+
+        if (outlook.missingLevels) {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '13px sans-serif';
+          ctx.fillText('Not enough clear levels for an outlook.', pad, y);
+          y += lineH * 1.5;
+        } else if (outlook.scenarios) {
+          // Bias
+          ctx.fillStyle = biasColor(outlook.bias.toLowerCase());
+          ctx.font = 'bold 14px sans-serif';
+          ctx.fillText(`Bias: ${outlook.bias} (Confidence: ${outlook.biasConfidence})`, pad, y);
+          y += lineH * 1.3;
+
+          // Scenarios
+          ctx.font = '13px sans-serif';
+          for (const scenario of outlook.scenarios) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(scenario.label, pad, y);
+            y += lineH * 1.1;
+            ctx.fillStyle = '#d1d5db';
+            ctx.fillText(`${scenario.level} | Distance: ${scenario.distancePoints} pts (${scenario.distancePercent}%)`, pad + 10, y);
+            y += lineH * 1.1;
+          }
+
+          // Invalidation
+          if (outlook.invalidation) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = 'italic 12px sans-serif';
+            ctx.fillText(`What would change this: ${outlook.invalidation}`, pad, y);
+            y += lineH * 1.5;
+          }
+        }
+
+        // Outlook disclaimer
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'italic 11px sans-serif';
+        ctx.fillText('This is a scenario outlook, not a prediction or financial advice. Markets can move either way.', pad, y);
+        y += lineH * 2;
+      }
+
       // Disclaimer
       ctx.fillStyle = '#94a3b8';
       ctx.font = 'italic 12px sans-serif';
@@ -259,7 +312,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       link.click();
     };
     img.src = previewUrl;
-  }, [previewUrl, result]);
+  }, [previewUrl, result, outlook]);
 
   /** Build key prices list from vision data using pure helper. */
   const keyPrices = useCallback(() => {
@@ -474,7 +527,54 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             </p>
           </div>
 
-          {/* 6. Run full analysis button (for supported crypto) */}
+          {/* 6. Outlook (Scenarios) */}
+          <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
+            <h4 className="section-title">Outlook</h4>
+            {outlook?.missingLevels ? (
+              <p className="text-sm text-muted">Not enough clear levels for an outlook.</p>
+            ) : outlook?.scenarios ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 flex-wrap text-sm">
+                  <span className="font-semibold text-text">Bias:</span>
+                  <span
+                    className="px-2 py-1 rounded-full font-semibold text-slate-900 text-xs"
+                    style={{
+                      backgroundColor: biasColor(outlook.bias.toLowerCase()) + '20',
+                      color: biasColor(outlook.bias.toLowerCase()),
+                    }}
+                  >
+                    {outlook.bias}
+                  </span>
+                  <span className="px-2 py-1 rounded-full font-semibold text-slate-900 text-xs bg-muted/50">
+                    Confidence: {outlook.biasConfidence}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {outlook.scenarios.map((scenario, i) => (
+                    <div key={i} className="p-3 bg-muted/30 rounded-lg border border-border">
+                      <p className="text-sm font-medium text-text">{scenario.label}</p>
+                      <p className="text-sm text-text mt-1">{scenario.level}</p>
+                      <p className="text-xs text-muted mt-1">
+                        Distance: {scenario.distancePoints} pts ({scenario.distancePercent}%)
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                {outlook.invalidation && (
+                  <p className="text-sm text-muted mt-2">
+                    <span className="font-medium">What would change this:</span> {outlook.invalidation}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-muted">Outlook unavailable.</p>
+            )}
+            <p className="text-xs text-muted mt-3 italic">
+              This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
+            </p>
+          </div>
+
+          {/* 7. Run full analysis button (for supported crypto) */}
           {result.vision && isSupportedCrypto(result.vision.symbol) && (
             <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
               <button
@@ -485,7 +585,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                 Run full ICT/SMC analysis with live data
               </button>
               <p className="text-xs text-muted text-center mt-2">
-                Opens the Analysis page with live candles for {result.vision.symbol} {result.vision.timeframe || '15m'}.
+                Opens the Analysis page with live candles for {result.vision.symbol} {result.vision.timeframe || 'select timeframe first'}.
               </p>
             </div>
           )}

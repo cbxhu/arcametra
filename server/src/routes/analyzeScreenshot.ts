@@ -14,6 +14,150 @@ import {
 } from '../services/plans.js';
 import { checkUserCooldown, llmFriendlyError } from '../lib/llm.js';
 
+interface VisionSwingPoint {
+  price: number;
+  confidence: 'low' | 'medium' | 'high';
+}
+
+interface VisionResult {
+  symbol: string;
+  timeframe: string | null;
+  lastPrice: number | null;
+  axisMin: number | null;
+  axisMax: number | null;
+  swingHighs: VisionSwingPoint[];
+  swingLows: VisionSwingPoint[];
+  trend: 'up' | 'down' | 'range';
+}
+
+interface OutlookScenario {
+  label: string;
+  level: string;
+  distancePoints: string;
+  distancePercent: string;
+}
+
+interface OutlookResult {
+  bias: 'Bullish' | 'Bearish' | 'Neutral';
+  biasConfidence: 'Low' | 'Medium' | 'High';
+  scenarios: [OutlookScenario, OutlookScenario] | null;
+  invalidation: string | null;
+  missingLevels: boolean;
+}
+
+function formatPrice(price: number): string {
+  if (!Number.isFinite(price)) return '-';
+  const abs = Math.abs(price);
+  let decimals: number;
+  if (abs >= 1000) decimals = 0;
+  else if (abs >= 100) decimals = 1;
+  else if (abs >= 10) decimals = 2;
+  else decimals = 3;
+  return price.toFixed(decimals);
+}
+
+function calcDistance(lastPrice: number, level: number): { points: string; percent: string } {
+  const diff = level - lastPrice;
+  const points = diff >= 0 ? `+${diff.toFixed(2)}` : diff.toFixed(2);
+  const percent = ((diff / lastPrice) * 100).toFixed(2);
+  return { points, percent };
+}
+
+function buildOutlook(vision: VisionResult): OutlookResult {
+  const { trend, lastPrice, swingHighs, swingLows, axisMin, axisMax } = vision;
+
+  // Filter validated levels (confidence !== 'low' and within axis range)
+  const resistances = swingHighs
+    .filter(h => h.confidence !== 'low')
+    .filter(h => axisMin == null || axisMax == null || (h.price >= axisMin && h.price <= axisMax))
+    .map(h => h.price)
+    .sort((a, b) => a - b); // ascending: nearest resistance first
+
+  const supports = swingLows
+    .filter(l => l.confidence !== 'low')
+    .filter(l => axisMin == null || axisMax == null || (l.price >= axisMin && l.price <= axisMax))
+    .map(l => l.price)
+    .sort((a, b) => b - a); // descending: nearest support first
+
+  const last = lastPrice ?? null;
+
+  // Need at least 1 resistance AND 1 support for an outlook
+  if (resistances.length === 0 || supports.length === 0 || last == null) {
+    return {
+      bias: 'Neutral',
+      biasConfidence: 'Low',
+      scenarios: null,
+      invalidation: null,
+      missingLevels: true,
+    };
+  }
+
+  const nearestResistance = resistances[0];
+  const nearestSupport = supports[0];
+
+  // Next levels (or axis bounds)
+  const nextResistance = resistances[1] ?? axisMax ?? nearestResistance;
+  const nextSupport = supports[1] ?? axisMin ?? nearestSupport;
+
+  // Bias from trend + last price position relative to nearest levels
+  let bias: 'Bullish' | 'Bearish' | 'Neutral' = 'Neutral';
+  let biasConfidence: 'Low' | 'Medium' | 'High' = 'Low';
+
+  const hasTrend = trend !== 'range';
+  const priceAboveMid = last > (nearestSupport + nearestResistance) / 2;
+  const priceBelowMid = last < (nearestSupport + nearestResistance) / 2;
+
+  // Check if trend, price position, and swing structure agree
+  const trendAgreesWithPrice = (trend === 'up' && priceAboveMid) || (trend === 'down' && priceBelowMid);
+  const structureAgrees = resistances.length >= 2 && supports.length >= 2;
+
+  if (hasTrend && trendAgreesWithPrice && structureAgrees) {
+    biasConfidence = 'High';
+  } else if (hasTrend || (resistances.length > 0 && supports.length > 0)) {
+    biasConfidence = 'Medium';
+  } else {
+    biasConfidence = 'Low';
+  }
+
+  if (trend === 'up') bias = 'Bullish';
+  else if (trend === 'down') bias = 'Bearish';
+  else bias = 'Neutral';
+
+  // Build scenarios
+  const resDist = calcDistance(last, nearestResistance);
+  const nextResDist = calcDistance(last, nextResistance);
+  const supDist = calcDistance(last, nearestSupport);
+  const nextSupDist = calcDistance(last, nextSupport);
+
+  const scenarios: [OutlookScenario, OutlookScenario] = [
+    {
+      label: `If price closes above ${formatPrice(nearestResistance)}`,
+      level: `next area is ${formatPrice(nextResistance)}`,
+      distancePoints: resDist.points,
+      distancePercent: resDist.percent,
+    },
+    {
+      label: `If price closes below ${formatPrice(nearestSupport)}`,
+      level: `next area is ${formatPrice(nextSupport)}`,
+      distancePoints: supDist.points,
+      distancePercent: supDist.percent,
+    },
+  ];
+
+  // Invalidation sentence
+  const midLow = Math.min(nearestSupport, nearestResistance);
+  const midHigh = Math.max(nearestSupport, nearestResistance);
+  const invalidation = `A close back inside ${formatPrice(midLow)}-${formatPrice(midHigh)} means the range is intact.`;
+
+  return {
+    bias,
+    biasConfidence,
+    scenarios,
+    invalidation,
+    missingLevels: false,
+  };
+}
+
 export interface SavedAnalysis {
   id: string;
   symbol: string;
@@ -223,6 +367,19 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         trend: trend === 'up' ? 'bullish' : trend === 'down' ? 'bearish' : 'range',
       };
 
+      // Build outlook from validated vision data
+      const visionForOutlook: VisionResult = {
+        symbol: normalizedSymbol,
+        timeframe,
+        lastPrice,
+        axisMin,
+        axisMax,
+        swingHighs,
+        swingLows,
+        trend,
+      };
+      const outlook = buildOutlook(visionForOutlook);
+
       res.status(201).json({
         analysis,
         plan: planInfo.effectivePlan,
@@ -242,6 +399,7 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
           swingLows,
           trend,
         },
+        outlook,
       });
     } catch (err) {
       const { statusCode, message } = llmFriendlyError(err);
@@ -306,15 +464,4 @@ function buildExplanationFromVision(input: {
   sentences.push('This is an AI read of your screenshot — prices are approximate and this is not financial advice.');
 
   return sentences.slice(0, 5).join(' ');
-}
-
-function formatPrice(price: number): string {
-  if (!Number.isFinite(price)) return '-';
-  const abs = Math.abs(price);
-  let decimals: number;
-  if (abs >= 1000) decimals = 0;
-  else if (abs >= 100) decimals = 1;
-  else if (abs >= 10) decimals = 2;
-  else decimals = 3;
-  return price.toFixed(decimals);
 }
