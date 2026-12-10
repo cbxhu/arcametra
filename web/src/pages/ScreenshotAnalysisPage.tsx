@@ -36,9 +36,8 @@ export function ScreenshotAnalysisPage() {
               <div>
                 <CardTitle className="text-xl text-gradient">Chart Screenshot Analysis</CardTitle>
                 <CardDescription>
-                  Upload a screenshot of any trading chart (crypto, gold, forex,
-                  stocks, indices), calibrate the price axis, and ICT/SMC levels
-                  are drawn directly on your image.
+                  Upload a chart screenshot and get the key levels and a trade
+                  idea in plain English.
                 </CardDescription>
               </div>
             </div>
