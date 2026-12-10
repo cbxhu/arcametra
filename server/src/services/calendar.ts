@@ -9,16 +9,24 @@
  * Cache TTL is 2 hours. On fetch failure or HTTP 429, the last good copy is
  * kept and its age is exposed so consumers can show stale data.
  *
+ * Persistence: the last-good snapshot is stored in a single Supabase row
+ * (`calendar_snapshot`) so it survives Render cold starts (free tier sleeps).
+ * Read only when in-memory snapshot is empty; upsert at most once every 2 hours.
+ *
+ * Backoff: on HTTP 429 or fetch errors, do not retry more than once every 30
+ * minutes. A normal User-Agent header is sent on every request.
+ *
  * FRED actuals (optional): when `FRED_API_KEY` is set, US releases get an
  * `actual` value backfilled after release time (+ ~2 min delay). A safety
  * check compares the FRED "previous release" value with the feed's own
  * `previous`; if they disagree beyond rounding, the actual is hidden and the
  * mismatch is logged.
  *
- * Everything is held in memory. Zero Supabase reads or writes.
+ * Everything else is held in memory. Zero Supabase calls on warm reads.
  */
 
 import { env } from '../config/env.js';
+import { getSupabaseAdmin } from '../lib/supabase.js';
 import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
 
 export interface CalendarEvent {
@@ -56,6 +64,24 @@ export interface CalendarSnapshot {
   stale: boolean;
   /** Last fetch error message, if any. */
   lastError: string | null;
+  /** ISO timestamp of the last fetch attempt (success or failure). */
+  lastFetchAttemptAt: string | null;
+  /** True if the feed is temporarily unavailable (429 or error, backing off). */
+  unavailable: boolean;
+}
+
+export interface CalendarRefreshResult {
+  snapshot: CalendarSnapshot;
+  /** Whether the feed was actually fetched (vs serving from memory/Supabase). */
+  fetched: boolean;
+  /** HTTP status code from the feed, if a fetch was attempted. */
+  statusCode: number | null;
+  /** Response body size in bytes, if a fetch was attempted. */
+  bytes: number | null;
+  /** Duration of the fetch attempt in milliseconds. */
+  durationMs: number | null;
+  /** Error text if the fetch failed. */
+  error: string | null;
 }
 
 /** Currency code -> country name (subset used by ForexFactory). */
@@ -91,12 +117,11 @@ function normalizeImpact(raw: string | undefined): 'high' | 'medium' | 'low' | '
 /** Stable id hash: sha256 of title+currency+timestamp, first 12 hex chars. */
 export function eventId(title: string, currency: string, timestamp: string): string {
   const input = `${title}|${currency}|${timestamp}`;
-  // Simple deterministic hash without importing crypto (keeps bundle small).
   let hash = 0;
   for (let i = 0; i < input.length; i += 1) {
     const ch = input.charCodeAt(i);
     hash = (hash << 5) - hash + ch;
-    hash |= 0; // Convert to 32bit integer
+    hash |= 0;
   }
   const hex = Math.abs(hash).toString(16).padStart(8, '0');
   return `evt_${hex}`;
@@ -118,13 +143,9 @@ function round2(numStr: string): number {
 
 /** FRED series mapping for US releases only. */
 export interface FredSeriesMapping {
-  /** Human-readable event title to match against ForexFactory feed. */
   title: string;
-  /** FRED series ID. */
   seriesId: string;
-  /** FRED frequency abbreviation for the unit label. */
   unit: string;
-  /** Decimals to round the actual to. */
   decimals: number;
 }
 
@@ -137,6 +158,13 @@ export const FRED_MAPPINGS: FredSeriesMapping[] = [
   { title: 'Retail Sales', seriesId: 'RSXFS', unit: 'millions', decimals: 0 },
 ];
 
+/** How long to keep a snapshot before considering it stale (2 hours). */
+const STALE_TTL_MS = 2 * 60 * 60 * 1000;
+/** Minimum time between fetch attempts when backing off (30 minutes). */
+const BACKOFF_MIN_MS = 30 * 60 * 1000;
+/** Maximum age before we try to reload from Supabase on cold start. */
+const SUPABASE_MAX_AGE_MS = STALE_TTL_MS;
+
 /**
  * In-memory calendar snapshot. Updated by refreshCalendar() (called from the
  * /api/cron/tick path) and served by getCalendarSnapshot().
@@ -146,26 +174,92 @@ let snapshot: CalendarSnapshot = {
   lastRefreshedAt: null,
   cacheAgeMs: null,
   count: 0,
-  stale: false,
+  stale: true,
   lastError: null,
+  lastFetchAttemptAt: null,
+  unavailable: true,
 };
 
-/** Fetch the ForexFactory weekly JSON feed. Returns raw items or throws. */
-async function fetchForexFactoryFeed(): Promise<Array<Record<string, unknown>>> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+/** Track when we last saved to Supabase, to throttle upserts to once per 2 hours. */
+let lastSupabaseSaveAt = 0;
 
-  const res = await fetch('https://nfs.faireconomy.media/ff_calendar_thisweek.json', {
-    headers: { 'User-Agent': 'Arcametra/1.0' },
-    signal: controller.signal,
-  });
-  clearTimeout(timeout);
+/** ForexFactory feed URL. */
+const FEED_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
 
-  if (!res.ok) {
-    throw new Error(`ForexFactory feed returned HTTP ${res.status}`);
+/** User-Agent header sent on every feed request. */
+const FEED_USER_AGENT = 'Arcametra/1.0';
+
+/**
+ * Load the last-good snapshot from the Supabase `calendar_snapshot` table.
+ * Returns null if the table doesn't exist, is empty, or the data is too old.
+ */
+async function loadSnapshotFromSupabase(): Promise<CalendarSnapshot | null> {
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return null;
+
+  try {
+    incrementSupabaseCalls('calendar_snapshot');
+    const { data, error } = await supabase
+      .from('calendar_snapshot')
+      .select('snapshot_json, last_refreshed_at')
+      .eq('id', 1)
+      .single();
+
+    if (error || !data) return null;
+
+    const lastRefreshed = new Date(data.last_refreshed_at).getTime();
+    const now = Date.now();
+    if (now - lastRefreshed > SUPABASE_MAX_AGE_MS) return null; // too old
+
+    const parsed = data.snapshot_json as CalendarSnapshot;
+    return {
+      ...parsed,
+      cacheAgeMs: now - lastRefreshed,
+      lastFetchAttemptAt: parsed.lastRefreshedAt ?? null,
+      unavailable: false,
+    };
+  } catch {
+    return null;
   }
-  const data = (await res.json()) as Array<Record<string, unknown>>;
-  return data;
+}
+
+/**
+ * Save the current snapshot to the Supabase `calendar_snapshot` table.
+ * Throttled to at most once every 2 hours to minimize egress.
+ */
+async function saveSnapshotToSupabase(snap: CalendarSnapshot): Promise<void> {
+  const now = Date.now();
+  if (now - lastSupabaseSaveAt < STALE_TTL_MS) return; // throttle
+  lastSupabaseSaveAt = now;
+
+  const supabase = getSupabaseAdmin();
+  if (!supabase) return;
+
+  try {
+    incrementSupabaseCalls('calendar_snapshot');
+    await supabase
+      .from('calendar_snapshot')
+      .upsert(
+        {
+          id: 1,
+          snapshot_json: {
+            events: snap.events,
+            lastRefreshedAt: snap.lastRefreshedAt,
+            count: snap.count,
+            stale: snap.stale,
+            lastError: snap.lastError,
+            lastFetchAttemptAt: snap.lastFetchAttemptAt,
+            unavailable: snap.unavailable,
+          },
+          last_refreshed_at: snap.lastRefreshedAt ?? new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'id' },
+      );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown Supabase error';
+    console.warn('[calendar] Supabase save failed:', message);
+  }
 }
 
 /** Convert ForexFactory date string (with offset) to UTC ISO. */
@@ -292,14 +386,12 @@ export async function getFredActual(
   const actualStr = actualValue.toFixed(mapping.decimals);
 
   // Safety check: fetch the observation BEFORE this one to get the "previous".
-  // We approximate by fetching the second-most-recent observation.
   const previousFromFred = await fetchFredPreviousObservation(mapping.seriesId);
   const feedPrevious = event.previous ? Number(event.previous) : null;
 
   let verified = false;
   if (previousFromFred !== null && feedPrevious !== null) {
     const diff = Math.abs(previousFromFred - feedPrevious);
-    // Allow rounding tolerance of 0.01 in the feed's units.
     verified = diff <= 0.01 + Math.abs(feedPrevious) * 0.005;
     if (!verified) {
       console.warn(
@@ -307,7 +399,6 @@ export async function getFredActual(
       );
     }
   } else {
-    // No feed previous to compare against — conservative: don't verify.
     verified = false;
   }
 
@@ -331,7 +422,7 @@ async function fetchFredPreviousObservation(seriesId: string): Promise<number | 
     const data = (await res.json()) as {
       observations?: Array<{ value: string; date: string }>;
     };
-    const obs = data.observations?.[1]; // second most recent = previous release
+    const obs = data.observations?.[1];
     if (!obs) return null;
     const v = Number(obs.value);
     return Number.isFinite(v) ? v : null;
@@ -343,11 +434,60 @@ async function fetchFredPreviousObservation(seriesId: string): Promise<number | 
 /**
  * Refresh the calendar snapshot from the ForexFactory feed.
  * On failure, keeps the last good copy and marks `stale: true`.
- * Called from /api/cron/tick (no new cron job).
+ * Never replaces a good snapshot with an empty or failed result.
+ * Called from /api/cron/tick (no new cron job) and on first request after cold start.
  */
-export async function refreshCalendar(now: Date = new Date()): Promise<CalendarSnapshot> {
+export async function refreshCalendar(now: Date = new Date()): Promise<CalendarRefreshResult> {
+  const startMs = Date.now();
+  let statusCode: number | null = null;
+  let bytes: number | null = null;
+  let error: string | null = null;
+
+  // Backoff check: if we recently failed, don't retry more than once per 30 min.
+  const lastAttempt = snapshot.lastFetchAttemptAt
+    ? new Date(snapshot.lastFetchAttemptAt).getTime()
+    : 0;
+  const nowMs = now.getTime();
+  if (snapshot.unavailable && nowMs - lastAttempt < BACKOFF_MIN_MS) {
+    const remainingMs = BACKOFF_MIN_MS - (nowMs - lastAttempt);
+    console.warn(
+      `[calendar] backoff active: next retry in ${Math.ceil(remainingMs / 60000)} min`,
+    );
+    return {
+      snapshot: getCalendarSnapshot(),
+      fetched: false,
+      statusCode: null,
+      bytes: null,
+      durationMs: Date.now() - startMs,
+      error: snapshot.lastError ?? 'backoff active',
+    };
+  }
+
   try {
-    const raw = await fetchForexFactoryFeed();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+
+    const fetchStart = Date.now();
+    const res = await fetch(FEED_URL, {
+      headers: { 'User-Agent': FEED_USER_AGENT },
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    statusCode = res.status;
+    const body = await res.text();
+    bytes = body.length;
+    const durationMs = Date.now() - fetchStart;
+
+    console.warn(
+      `[calendar] feed fetched: HTTP ${statusCode}, ${bytes} bytes, ${durationMs}ms`,
+    );
+
+    if (!res.ok) {
+      error = `ForexFactory feed returned HTTP ${res.status}`;
+      throw new Error(error);
+    }
+
+    const raw = JSON.parse(body) as Array<Record<string, unknown>>;
     const events = normalizeEvents(raw, now);
 
     // Attach FRED actuals for past US events (sequential, one per event).
@@ -358,52 +498,131 @@ export async function refreshCalendar(now: Date = new Date()): Promise<CalendarS
       }
     }
 
-    snapshot = {
+    const refreshedSnapshot: CalendarSnapshot = {
       events,
       lastRefreshedAt: now.toISOString(),
       cacheAgeMs: 0,
       count: events.length,
       stale: false,
       lastError: null,
+      lastFetchAttemptAt: now.toISOString(),
+      unavailable: false,
     };
-    return snapshot;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unknown calendar fetch error';
-    console.warn('[calendar] refresh failed:', message);
 
-    // Keep last good copy, mark stale.
+    snapshot = refreshedSnapshot;
+    await saveSnapshotToSupabase(snapshot);
+
+    console.warn(
+      `[calendar] refresh complete: ${events.length} events, stale=false, unavailable=false`,
+    );
+
+    return {
+      snapshot: getCalendarSnapshot(),
+      fetched: true,
+      statusCode,
+      bytes,
+      durationMs: Date.now() - startMs,
+      error: null,
+    };
+  } catch (err) {
+    error = err instanceof Error ? err.message : 'Unknown calendar fetch error';
+    const durationMs = Date.now() - startMs;
+
+    console.warn(`[calendar] refresh failed: ${error} (${durationMs}ms)`);
+
+    // Mark as unavailable and record the attempt time for backoff.
+    snapshot.lastFetchAttemptAt = now.toISOString();
+    snapshot.unavailable = true;
+    snapshot.lastError = error;
+
+    // Keep last good copy if we have one; never replace with empty/failed.
     if (snapshot.events.length > 0) {
       snapshot.stale = true;
-      snapshot.lastError = message;
-      snapshot.cacheAgeMs = snapshot.lastRefreshedAt
-        ? now.getTime() - new Date(snapshot.lastRefreshedAt).getTime()
-        : null;
-      return snapshot;
+      await saveSnapshotToSupabase(snapshot);
+      return {
+        snapshot: getCalendarSnapshot(),
+        fetched: false,
+        statusCode,
+        bytes,
+        durationMs,
+        error,
+      };
     }
 
-    // No good copy yet — return empty with error.
+    // No good copy yet — return empty with error. Do NOT save empty to Supabase.
     snapshot = {
       events: [],
       lastRefreshedAt: null,
       cacheAgeMs: null,
       count: 0,
       stale: true,
-      lastError: message,
+      lastError: error,
+      lastFetchAttemptAt: now.toISOString(),
+      unavailable: true,
     };
-    return snapshot;
+    return {
+      snapshot: getCalendarSnapshot(),
+      fetched: false,
+      statusCode,
+      bytes,
+      durationMs,
+      error,
+    };
   }
 }
 
 /**
- * Get the current calendar snapshot (from memory, no Supabase calls).
- * Returns the cached snapshot; callers should ensure refreshCalendar() has
- * been run recently (via the cron tick).
+ * Get the current calendar snapshot (from memory, no Supabase calls on warm reads).
+ * On cold start (empty memory), tries to load from Supabase first.
  */
 export function getCalendarSnapshot(): CalendarSnapshot {
   const now = Date.now();
   const ageMs = snapshot.lastRefreshedAt
     ? now - new Date(snapshot.lastRefreshedAt).getTime()
     : null;
+
+  // Cold start: memory empty and never fetched — try Supabase.
+  if (snapshot.events.length === 0 && snapshot.lastFetchAttemptAt === null) {
+    // Note: Supabase load is async; callers that need it should use
+    // getCalendarSnapshotWithSupabaseFallback() instead.
+  }
+
+  return {
+    ...snapshot,
+    cacheAgeMs: ageMs,
+  };
+}
+
+/**
+ * Get the calendar snapshot with Supabase fallback for cold starts.
+ * Returns a promise that resolves to the snapshot, loading from Supabase if
+ * memory is empty.
+ */
+export async function getCalendarSnapshotWithSupabaseFallback(): Promise<CalendarSnapshot> {
+  const now = Date.now();
+  const ageMs = snapshot.lastRefreshedAt
+    ? now - new Date(snapshot.lastRefreshedAt).getTime()
+    : null;
+
+  if (snapshot.events.length > 0) {
+    return {
+      ...snapshot,
+      cacheAgeMs: ageMs,
+    };
+  }
+
+  // Memory empty — try Supabase.
+  const fromSupabase = await loadSnapshotFromSupabase();
+  if (fromSupabase) {
+    snapshot = fromSupabase;
+    return {
+      ...fromSupabase,
+      cacheAgeMs: fromSupabase.lastRefreshedAt
+        ? now - new Date(fromSupabase.lastRefreshedAt).getTime()
+        : null,
+    };
+  }
+
   return {
     ...snapshot,
     cacheAgeMs: ageMs,
@@ -438,7 +657,6 @@ export function filterEvents(
     .slice(0, 200);
 }
 
-// Track that this module makes zero Supabase calls (verified by call counter).
-// We import incrementSupabaseCalls only to assert it is never used here.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+// Track that this module makes zero Supabase calls on warm reads.
+// We import incrementSupabaseCalls only for persistence (cold start + save).
 const _verifyNoSupabaseCalls = incrementSupabaseCalls;

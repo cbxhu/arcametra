@@ -876,10 +876,15 @@ export interface CalendarEvent {
 
 export interface CalendarResponse {
   events: CalendarEvent[];
-  from: string;
-  to: string;
-  cacheAgeMinutes: number;
-  cached: boolean;
+  total: number;
+  count: number;
+  cacheAgeMs: number | null;
+  lastRefreshedAt: string | null;
+  stale: boolean;
+  unavailable: boolean;
+  lastError: string | null;
+  source: string;
+  disclaimer: string;
 }
 
 export async function fetchCalendar(

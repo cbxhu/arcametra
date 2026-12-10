@@ -64,6 +64,13 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [calendarMeta, setCalendarMeta] = useState<{
+    unavailable: boolean;
+    lastError: string | null;
+    lastRefreshedAt: string | null;
+    cacheAgeMs: number | null;
+    total: number;
+  } | null>(null);
   const [filterImpact, setFilterImpact] = useState<string>('all');
   const [filterCurrency, setFilterCurrency] = useState<string>('all');
   const [autoRefreshTimer, setAutoRefreshTimer] = useState<ReturnType<typeof setInterval> | null>(null);
@@ -85,6 +92,13 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
 
       const data = await fetchCalendar(accessToken, params);
       setEvents(data.events);
+      setCalendarMeta({
+        unavailable: data.unavailable,
+        lastError: data.lastError,
+        lastRefreshedAt: data.lastRefreshedAt,
+        cacheAgeMs: data.cacheAgeMs,
+        total: data.total,
+      });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.payload.message || err.message);
@@ -164,7 +178,35 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
         </button>
       </div>
 
-      {error && (
+      {calendarMeta?.unavailable && (
+        <div className="p-6 mb-4 flex items-start gap-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+          <AlertCircle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+          <div>
+            <p className="text-sm text-amber-400 font-medium">
+              Calendar temporarily unavailable
+            </p>
+            {calendarMeta.lastError && (
+              <p className="text-sm text-amber-300/80 mt-1">
+                {calendarMeta.lastError}
+              </p>
+            )}
+            {calendarMeta.lastRefreshedAt && (
+              <p className="text-xs text-amber-300/80 mt-1">
+                Last updated:{' '}
+                {new Date(calendarMeta.lastRefreshedAt).toLocaleString()}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadCalendar()}
+              className="mt-2 text-xs text-amber-400 hover:underline font-medium"
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+      {!calendarMeta?.unavailable && error && (
         <div className="p-6 mb-4 flex items-start gap-3 bg-red-500/10 border border-red-500/20 rounded-xl">
           <AlertCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
           <div>
@@ -237,12 +279,20 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
         </div>
       )}
 
-      {!loading && events.length === 0 && (
+      {!loading && events.length === 0 && !calendarMeta?.unavailable && (
         <div className="p-16 text-center">
           <div className="placeholder-box h-48 flex flex-col items-center justify-center gap-3">
             <Info className="w-10 h-10 text-muted mx-auto" />
             <p className="text-lg text-muted font-medium">No calendar events found.</p>
-            <p className="text-muted text-sm">Try adjusting your impact or currency filters.</p>
+            {calendarMeta?.total === 0 ? (
+              <p className="text-muted text-sm">
+                The ForexFactory feed returned no events. Try again later.
+              </p>
+            ) : (
+              <p className="text-muted text-sm">
+                Try adjusting your impact or currency filters.
+              </p>
+            )}
           </div>
         </div>
       )}

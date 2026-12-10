@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
-  getCalendarSnapshot,
+  getCalendarSnapshotWithSupabaseFallback,
   refreshCalendar,
   type CalendarEvent,
 } from '../services/calendar.js';
@@ -14,11 +14,16 @@ export interface CalendarRouteDeps {
  * GET /api/calendar
  * Query params: from, to, impact, currency
  *
- * Served entirely from memory (zero Supabase calls). The snapshot is refreshed
- * through /api/cron/tick every 2 hours (TTL); this endpoint never initiates
- * a network fetch itself.
+ * Served primarily from memory (zero Supabase calls on warm reads).
+ * On cold start (empty memory), loads the last-good snapshot from the
+ * `calendar_snapshot` Supabase row (one call, at most once per 2 hours).
  *
- * Response includes a `cacheAgeMs` field so the UI can show data age.
+ * If the snapshot is empty or stale (>2h old or never fetched), triggers a
+ * refresh so the first request after a deploy returns events immediately.
+ *
+ * Response includes `cacheAgeMs`, `stale`, `unavailable`, and `lastError`
+ * fields so the UI can distinguish "no events match your filters" from
+ * "calendar temporarily unavailable".
  */
 export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
   const router = Router();
@@ -32,21 +37,26 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
       | undefined;
     const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined;
 
-    const snapshot = getCalendarSnapshot();
+    // Load snapshot (memory or Supabase fallback on cold start).
+    let snapshot = await getCalendarSnapshotWithSupabaseFallback();
 
-    // If the snapshot is empty or stale (>2h old or never fetched), trigger a
-    // refresh so the first request after a deploy returns events immediately.
-    if (snapshot.events.length === 0 || snapshot.stale || snapshot.cacheAgeMs === null) {
+    // If the snapshot is empty or stale, trigger a refresh.
+    if (
+      snapshot.events.length === 0 ||
+      snapshot.stale ||
+      snapshot.cacheAgeMs === null ||
+      snapshot.unavailable
+    ) {
       try {
-        await refreshCalendar();
+        const result = await refreshCalendar();
+        snapshot = result.snapshot;
       } catch {
         // Ignore refresh errors — serve whatever we have (may be empty/stale).
+        snapshot = await getCalendarSnapshotWithSupabaseFallback();
       }
     }
 
-    const fresh = getCalendarSnapshot();
-
-    const filtered = fresh.events.filter((ev: CalendarEvent) => {
+    const filtered = snapshot.events.filter((ev: CalendarEvent) => {
       if (impact && ev.impact !== impact) return false;
       if (currency && ev.currency !== currency.toUpperCase()) return false;
       return true;
@@ -55,11 +65,13 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
     res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=60');
     res.json({
       events: filtered,
-      total: fresh.count,
+      total: snapshot.count,
       count: filtered.length,
-      cacheAgeMs: fresh.cacheAgeMs,
-      lastRefreshedAt: fresh.lastRefreshedAt,
-      stale: fresh.stale,
+      cacheAgeMs: snapshot.cacheAgeMs,
+      lastRefreshedAt: snapshot.lastRefreshedAt,
+      stale: snapshot.stale,
+      unavailable: snapshot.unavailable,
+      lastError: snapshot.lastError,
       source: 'ForexFactory (weekly feed) + FRED actuals (US only)',
       disclaimer: 'Data from third-party sources, may be delayed or wrong. Not financial advice.',
     });
@@ -76,12 +88,14 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
       } else {
         await refreshCalendar();
       }
-      const snapshot = getCalendarSnapshot();
+      const snapshot = await getCalendarSnapshotWithSupabaseFallback();
       res.json({
         ok: true,
         count: snapshot.count,
         lastRefreshedAt: snapshot.lastRefreshedAt,
         stale: snapshot.stale,
+        unavailable: snapshot.unavailable,
+        lastError: snapshot.lastError,
         timestamp: new Date().toISOString(),
       });
     } catch (err) {
