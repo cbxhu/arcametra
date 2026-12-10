@@ -138,6 +138,7 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
 
       // Symbol and timeframe are labels only — accepted as-is from the vision model.
       // No allowlist: the screenshot page supports any symbol.
+      // Preserve original timeframe (may be null) for the vision response; use default for explanation.
       const normalizedSymbol = (symbol ?? 'unknown').trim() || 'unknown';
       const normalizedTimeframe = (timeframe ?? '15m').trim() || '15m';
 
@@ -230,9 +231,10 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         source: 'screenshot',
         disclaimer: 'Not financial advice. Prices are read from your screenshot and are approximate.',
         // Add vision-specific fields for the new UI
+        // Preserve original timeframe (may be null) so UI can show "Timeframe not detected"
         vision: {
           symbol: normalizedSymbol,
-          timeframe: normalizedTimeframe,
+          timeframe,
           lastPrice,
           axisMin,
           axisMax,

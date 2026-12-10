@@ -363,7 +363,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                 {result.vision?.symbol?.toUpperCase() ?? result.analysis.symbol?.toUpperCase() ?? userSymbol?.toUpperCase() ?? 'unknown'}
               </span>
               <span className="font-mono text-accent">
-                {', ' + (result.vision?.timeframe ?? result.analysis.timeframe ?? userTimeframe ?? '15m')}
+                {', ' + (result.vision?.timeframe ?? result.analysis.timeframe ?? userTimeframe ?? (result.vision?.timeframe == null ? 'Timeframe not detected' : '15m'))}
               </span>
               <span className="font-mono text-accent">
                 {', last price ' +
@@ -383,13 +383,18 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                   className="px-2 py-1 rounded border text-sm font-mono w-20"
                   placeholder="SYMBOL"
                 />
-                <input
-                  type="text"
+                <select
                   value={userTimeframe}
                   onChange={(e) => setUserTimeframe(e.target.value)}
-                  className="px-2 py-1 rounded border text-sm font-mono w-16"
-                  placeholder="15m"
-                />
+                  className="px-2 py-1 rounded border text-sm font-mono w-24"
+                >
+                  <option value="">Timeframe not detected</option>
+                  <option value="15m">15m</option>
+                  <option value="1h">1h</option>
+                  <option value="4h">4h</option>
+                  <option value="1d">1d</option>
+                  <option value="1w">1w</option>
+                </select>
                 <button
                   type="button"
                   onClick={() => {
