@@ -31,6 +31,9 @@
 | E | E1 | Multi-timeframe engine with contextual markers | ✅ Done |
 | E | E1-a2 | Live Engine for CRYPTO (BTCUSDT, ETHUSDT) — worker-based, no server load | ✅ Done |
 | E | E1-b | Vision model for screenshot chart analysis (Groq vision, provider-agnostic) | ✅ Done |
+| F | F1 | Economic calendar: Supabase snapshot persistence, 429 backoff, unavailable vs empty UI distinction | ✅ Done |
+| F | F2 | Screenshot analysis: calibration step, price-to-Y mapping, max 6 labeled markers, PNG export | ✅ Done |
+| F | F3 | Navbar: logo/nav overlap fix on narrow screens (360px) | ✅ Done |
 
 ---
 
