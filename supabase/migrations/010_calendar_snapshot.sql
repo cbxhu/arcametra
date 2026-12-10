@@ -17,7 +17,8 @@ create table if not exists public.calendar_snapshot (
 alter table public.calendar_snapshot enable row level security;
 
 -- 3. Policy: service role can do everything (server-side only)
-create policy if not exists "Service role full access on calendar_snapshot"
+drop policy if exists "Service role full access on calendar_snapshot" on public.calendar_snapshot;
+create policy "Service role full access on calendar_snapshot"
   on public.calendar_snapshot
   for all
   to service_role
@@ -25,7 +26,8 @@ create policy if not exists "Service role full access on calendar_snapshot"
   with check (true);
 
 -- 4. Policy: no access for authenticated or anon roles
-create policy if not exists "No public access to calendar_snapshot"
+drop policy if exists "No public access to calendar_snapshot" on public.calendar_snapshot;
+create policy "No public access to calendar_snapshot"
   on public.calendar_snapshot
   for all
   to authenticated, anon

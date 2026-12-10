@@ -1,30 +1,27 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import type { EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
+import { useCallback, useRef, useState } from 'react';
+import type { ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot, ApiError } from '../lib/api';
 import {
-  buildKeyLevels,
-  findValidSetup,
   formatPrice,
-  levelColor,
-  levelMeaning,
-  shortLabel,
+  buildKeyPrices,
+  biasLabel,
+  biasSentence,
+  biasColor,
+  type VisionResult,
 } from '../lib/screenshotResult.js';
+import { CRYPTO_SYMBOLS, SUPPORTED_SYMBOLS } from '../config/symbols';
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_IMAGE_MB = 8;
-const MAX_LEVELS = 8;
-const MIN_RR = 2;
 
 interface ScreenshotAnalyzerProps {
   accessToken: string;
 }
 
-/** Bias color. */
-function biasColor(trend: string): string {
-  const k = (trend ?? '').toLowerCase();
-  if (k === 'bullish') return '#22c55e';
-  if (k === 'bearish') return '#ef4444';
-  return '#f59e0b';
+/** Check if a symbol is a supported crypto pair for the "Run full analysis" button. */
+function isSupportedCrypto(symbol: string): boolean {
+  const upper = symbol.toUpperCase();
+  return SUPPORTED_SYMBOLS.includes(upper);
 }
 
 export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
@@ -44,7 +41,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const [editMode, setEditMode] = useState(false);
   const [userSymbol, setUserSymbol] = useState('');
   const [userTimeframe, setUserTimeframe] = useState('');
-  const [newsBlocked, setNewsBlocked] = useState(false);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -99,7 +95,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const res = await uploadScreenshot(accessToken, base64, file.type);
 
       setResult(res);
-      setNewsBlocked(!!res.news?.blocked);
       if (res.quota) {
         setRemainingQuota({
           used: res.quota.used ?? 0,
@@ -109,8 +104,14 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       }
 
       // Initialize editable symbol/timeframe from vision result
-      setUserSymbol(res.analysis.symbol ?? '');
-      setUserTimeframe(res.analysis.timeframe ?? '');
+      const vision = res.vision;
+      if (vision) {
+        setUserSymbol(vision.symbol ?? '');
+        setUserTimeframe(vision.timeframe ?? '');
+      } else {
+        setUserSymbol(res.analysis.symbol ?? '');
+        setUserTimeframe(res.analysis.timeframe ?? '');
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 402) {
@@ -160,7 +161,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
     const img = new Image();
     img.onload = () => {
-      // Canvas width: 800px, height scales with content
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
@@ -171,7 +171,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const pad = 24;
 
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(0, 0, W, 900); // dark background
+      ctx.fillRect(0, 0, W, 900);
 
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 20px sans-serif';
@@ -180,7 +180,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
       ctx.font = '14px sans-serif';
       ctx.fillStyle = '#94a3b8';
-      ctx.fillText('Upload a chart screenshot and get the key levels and a trade idea in plain English.', pad, y);
+      ctx.fillText('Upload a chart screenshot to get an AI read of the trend and key prices.', pad, y);
       y += lineH * 2;
 
       // Screenshot image (scaled to fit width)
@@ -190,74 +190,45 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       y += imgH + lineH;
 
       // Read line
-      const sym = (result.analysis.symbol || userSymbol || 'unknown').toUpperCase();
-      const tf = result.analysis.timeframe || userTimeframe || '15m';
-      const cp = result.extractedLevels.currentPrice;
+      const vision = result.vision;
+      const sym = (vision?.symbol || result.analysis.symbol || userSymbol || 'unknown').toUpperCase();
+      const tf = vision?.timeframe || result.analysis.timeframe || userTimeframe || '15m';
+      const cp = vision?.lastPrice ?? result.extractedLevels.currentPrice;
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 16px sans-serif';
       ctx.fillText(`Read from your chart: ${sym}, ${tf}, last price ${cp != null ? formatPrice(cp) : '—'}`, pad, y);
       y += lineH * 1.5;
 
-      // Bias
-      const trend = result.extractedLevels.trend;
+      // Bias card
+      const trend = vision?.trend || result.extractedLevels.trend;
       ctx.fillStyle = biasColor(trend);
       ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(`Bias: ${trend.charAt(0).toUpperCase() + trend.slice(1)}`, pad, y);
+      ctx.fillText(`Trend: ${biasLabel(trend)}`, pad, y);
       y += lineH;
-
       ctx.fillStyle = '#94a3b8';
       ctx.font = '14px sans-serif';
-      const why =
-        trend === 'bullish'
-          ? 'Price is trending upward with higher highs and higher lows.'
-          : trend === 'bearish'
-          ? 'Price is trending downward with lower highs and lower lows.'
-          : 'Price is moving sideways in a range.';
-      ctx.fillText(why, pad, y);
+      ctx.fillText(biasSentence(trend), pad, y);
       y += lineH * 2;
 
-      // Key levels
+      // Key prices
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 16px sans-serif';
-      ctx.fillText('Key Levels', pad, y);
+      ctx.fillText('Key Prices', pad, y);
       y += lineH;
 
-      const levels = buildKeyLevels(result);
+      const keyPrices = result.vision ? buildKeyPrices(result.vision as VisionResult) : [];
       ctx.font = '13px sans-serif';
-      for (const lv of levels) {
-        ctx.fillStyle = lv.color;
+      for (const kp of keyPrices) {
+        ctx.fillStyle = kp.color;
         ctx.fillRect(pad, y - 12, 8, 8);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(lv.label, pad + 16, y);
+        ctx.fillText(kp.label, pad + 16, y);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '12px sans-serif';
-        ctx.fillText(lv.price, W - pad - 80, y);
+        ctx.fillText(kp.price, W - pad - 80, y);
         y += lineH * 0.9;
       }
       y += lineH;
-
-      // Trade idea
-      const setup = result.analysis.result_json as EngineOutput | undefined;
-      const validSetup = setup?.setups?.find(
-        (s) => Number.isFinite(s.rr) && s.rr >= MIN_RR && Number.isFinite(s.entry) && Number.isFinite(s.stop) && s.targets.length > 0,
-      );
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(validSetup ? 'Trade Idea' : 'No Clear Setup', pad, y);
-      y += lineH;
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '13px sans-serif';
-      if (validSetup) {
-        const rrStr = `1:${validSetup.rr.toFixed(1)}`;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(`Entry ${formatPrice(validSetup.entry)}  Stop ${formatPrice(validSetup.stop)}  Target ${formatPrice(validSetup.targets[0])}  RR ${rrStr}`, pad, y);
-        y += lineH;
-        ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`Invalidated if price reaches ${formatPrice(validSetup.stop)}`, pad, y);
-      } else {
-        ctx.fillText('The engine did not find a setup with at least 1:2 risk-to-reward.', pad, y);
-      }
-      y += lineH * 2;
 
       // Explanation
       const explanation = result.analysis.explanation || '';
@@ -272,7 +243,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         ctx.fillText(s.trim(), pad, y);
         y += lineH * 1.1;
       }
-      y += lineH;
+      y += lineH * 2;
 
       // Disclaimer
       ctx.fillStyle = '#94a3b8';
@@ -288,80 +259,22 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       link.click();
     };
     img.src = previewUrl;
-  }, [previewUrl, result, userSymbol, userTimeframe]);
+  }, [previewUrl, result]);
 
-  /** Build key levels list: zones + levels, sorted high to low, max 8. */
-  const keyLevels = useMemo(() => {
-    if (!result) return [];
-    const eng = result.analysis.result_json as EngineOutput | undefined;
-    const currentPrice = result.extractedLevels.currentPrice ?? 0;
-    const items: {
-      label: string;
-      price: string;
-      color: string;
-      meaning: string;
-      sortPrice: number;
-    }[] = [];
-
-    if (eng?.zones) {
-      for (const z of eng.zones) {
-        if (!Number.isFinite(z.top) || !Number.isFinite(z.bottom) || z.top <= z.bottom) continue;
-        items.push({
-          label: shortLabel(z.type),
-          price: `${formatPrice(z.bottom)} – ${formatPrice(z.top)}`,
-          color: levelColor(z.type),
-          meaning: levelMeaning(z.type),
-          sortPrice: (z.top + z.bottom) / 2,
-        });
-      }
-    }
-
-    if (eng?.levels) {
-      for (const l of eng.levels) {
-        if (!Number.isFinite(l.price)) continue;
-        items.push({
-          label: shortLabel(l.type),
-          price: formatPrice(l.price),
-          color: levelColor(l.type),
-          meaning: levelMeaning(l.type),
-          sortPrice: l.price,
-        });
-      }
-    }
-
-    items.sort((a, b) => b.sortPrice - a.sortPrice);
-    return items.slice(0, MAX_LEVELS);
+  /** Build key prices list from vision data using pure helper. */
+  const keyPrices = useCallback(() => {
+    if (!result?.vision) return [];
+    return buildKeyPrices(result.vision as VisionResult);
   }, [result]);
 
-  /** Best valid setup with RR >= 2. */
-  const validSetup = useMemo(() => {
-    if (!result) return null;
-    const eng = result.analysis.result_json as EngineOutput | undefined;
-    return (
-      eng?.setups?.find(
-        (s) =>
-          Number.isFinite(s.rr) && s.rr >= MIN_RR && Number.isFinite(s.entry) && Number.isFinite(s.stop) && s.targets.length > 0,
-      ) ?? null
-    );
-  }, [result]);
-
-  /** Truncated explanation (max 5 sentences). */
-  const shortExplanation = useMemo(() => {
-    if (!result?.analysis?.explanation) return '';
-    return result.analysis.explanation
-      .split(/(?<=[.!?])\s+/)
-      .slice(0, 5)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .join(' ');
-  }, [result]);
-
-  /** Bias sentence. */
-  const biasSentence = useMemo(() => {
-    const t = result?.extractedLevels.trend;
-    if (t === 'bullish') return 'Price is trending upward with higher highs and higher lows.';
-    if (t === 'bearish') return 'Price is trending downward with lower highs and lower lows.';
-    return 'Price is moving sideways in a range.';
+  const handleOpenFullAnalysis = useCallback(() => {
+    if (!result) return;
+    const vision = result.vision;
+    if (!vision) return;
+    const symbol = vision.symbol;
+    const timeframe = vision.timeframe || '15m';
+    if (!isSupportedCrypto(symbol)) return;
+    window.open(`/analysis?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(timeframe)}`, '_blank');
   }, [result]);
 
   return (
@@ -370,8 +283,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         <div>
           <h2 className="section-title">Chart Screenshot Analysis</h2>
           <p className="muted-sm">
-            Upload a chart screenshot and get the key levels and a trade idea in
-            plain English.
+            Upload a chart screenshot to get an AI read of the trend and key prices.
           </p>
         </div>
         <button
@@ -431,7 +343,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           <div
             className="relative max-w-full cursor-pointer"
             onClick={() => {
-              // Tap to enlarge — open image in new tab
               if (previewUrl) window.open(previewUrl, '_blank');
             }}
           >
@@ -446,23 +357,25 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
           {/* 2. Read line */}
           <div className="mt-4 p-3 bg-surface border border-border rounded-xl">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-semibold text-text">Read from your chart:</span>
               <span className="font-mono text-accent">
-                {result.analysis.symbol?.toUpperCase() ?? userSymbol?.toUpperCase() ?? 'unknown'}
+                {result.vision?.symbol?.toUpperCase() ?? result.analysis.symbol?.toUpperCase() ?? userSymbol?.toUpperCase() ?? 'unknown'}
               </span>
               <span className="font-mono text-accent">
-                {', ' + (result.analysis.timeframe ?? userTimeframe ?? '15m')}
+                {', ' + (result.vision?.timeframe ?? result.analysis.timeframe ?? userTimeframe ?? '15m')}
               </span>
               <span className="font-mono text-accent">
                 {', last price ' +
-                  (result.extractedLevels.currentPrice != null
+                  (result.vision?.lastPrice != null
+                    ? formatPrice(result.vision.lastPrice)
+                    : result.extractedLevels.currentPrice != null
                     ? formatPrice(result.extractedLevels.currentPrice)
                     : '—')}
               </span>
             </div>
             {editMode ? (
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex gap-2 flex-wrap">
                 <input
                   type="text"
                   value={userSymbol}
@@ -506,98 +419,71 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
             )}
           </div>
 
-          {/* 3. Bias card */}
+          {/* 3. Trend card */}
           <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <span
                 className={`px-3 py-1 rounded-full font-semibold text-slate-900 text-sm`}
-                style={{ backgroundColor: biasColor(result.extractedLevels.trend) + '20', color: biasColor(result.extractedLevels.trend) }}
+                style={{
+                  backgroundColor: biasColor(result.vision?.trend || result.extractedLevels.trend) + '20',
+                  color: biasColor(result.vision?.trend || result.extractedLevels.trend),
+                }}
               >
-                {result.extractedLevels.trend.charAt(0).toUpperCase() + result.extractedLevels.trend.slice(1)}
+                {biasLabel(result.vision?.trend || result.extractedLevels.trend)}
               </span>
-              <p className="text-sm text-text">{biasSentence}</p>
+              <p className="text-sm text-text">
+                {biasSentence(result.vision?.trend || result.extractedLevels.trend)}
+              </p>
             </div>
           </div>
 
-          {/* 4. Key levels list */}
+          {/* 4. Key prices list */}
           <div className="mt-4">
-            <h4 className="section-title">Key Levels</h4>
+            <h4 className="section-title">Key Prices</h4>
             <div className="space-y-2">
-              {keyLevels.map((lv, i) => {
-                const isCurrent =
-                  result.extractedLevels.currentPrice != null &&
-                  Math.abs(lv.sortPrice - result.extractedLevels.currentPrice!) / lv.sortPrice < 0.002;
-                return (
-                  <div
-                    key={i}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-lg border border-border bg-surface ${
-                      isCurrent ? 'bg-accent/10 border-accent/30' : ''
-                    } cursor-pointer hover:bg-surface/50`}
-                    onClick={() => {
-                      // Tap shows meaning — could use a toast or just rely on the label
-                    }}
-                  >
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: lv.color }} />
-                    <span className="flex-1 text-sm font-mono text-text">{lv.label}</span>
-                    <span className="text-sm font-mono text-text">{lv.price}</span>
-                    <span className="text-xs text-muted">{lv.meaning}</span>
-                  </div>
-                );
-              })}
-              {keyLevels.length === 0 && (
+              {keyPrices().map((kp, i) => (
+                <div
+                  key={i}
+                  className={`flex items-center gap-3 px-3 py-2 rounded-lg border border-border bg-surface ${
+                    kp.isCurrent ? 'bg-accent/10 border-accent/30' : ''
+                  }`}
+                >
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: kp.color }} />
+                  <span className="flex-1 text-sm font-mono text-text">{kp.label}</span>
+                  <span className="text-sm font-mono text-text">{kp.price}</span>
+                </div>
+              ))}
+              {keyPrices().length === 0 && (
                 <div className="p-4 text-center text-muted text-sm">
-                  No key levels detected in this screenshot.
+                  No key prices detected in this screenshot.
                 </div>
               )}
             </div>
           </div>
 
-          {/* 5. Trade idea card */}
-          <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
-            <h4 className="section-title">Trade Idea</h4>
-            {newsBlocked ? (
-              <div className="text-center text-muted text-sm py-4">
-                <span className="pill pill-warn inline-block mb-2">Paused for news</span>
-                <p>High-impact event nearby — new trade setups are paused.</p>
-              </div>
-            ) : validSetup ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-text">
-                    Entry {formatPrice(validSetup.entry)}
-                  </span>
-                  <span className="font-mono text-text">
-                    Stop {formatPrice(validSetup.stop)}
-                  </span>
-                  <span className="font-mono text-text">
-                    Target {formatPrice(validSetup.targets[0])}
-                  </span>
-                  <span className="font-mono font-bold text-accent">
-                    1:{validSetup.rr.toFixed(1)}
-                  </span>
-                </div>
-                <p className="text-sm text-text">
-                  Invalidated if price reaches{' '}
-                  <span className="font-mono text-accent">
-                    {formatPrice(validSetup.stop)}
-                  </span>
-                  .
-                </p>
-              </div>
-            ) : (
-              <div className="text-center text-muted text-sm py-4">
-                No clear setup — the engine did not find a trade with at least 1:2 risk-to-reward.
-              </div>
-            )}
-          </div>
-
-          {/* 6. Explanation */}
+          {/* 5. Explanation */}
           <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
             <h4 className="section-title">Explanation</h4>
             <p className="text-sm text-text leading-relaxed">
-              {shortExplanation || 'No explanation available.'}
+              {result.analysis.explanation || 'No explanation available.'}
             </p>
           </div>
+
+          {/* 6. Run full analysis button (for supported crypto) */}
+          {result.vision && isSupportedCrypto(result.vision.symbol) && (
+            <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
+              <button
+                type="button"
+                className="w-full btn"
+                onClick={handleOpenFullAnalysis}
+              >
+                Run full ICT/SMC analysis with live data
+              </button>
+              <p className="text-xs text-muted text-center mt-2">
+                Opens the Analysis page with live candles for {result.vision.symbol} {result.vision.timeframe || '15m'}.
+              </p>
+            </div>
+          )}
 
           {/* 7. Disclaimer */}
           <div className="mt-4 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl">
@@ -637,5 +523,3 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     </section>
   );
 }
-
-

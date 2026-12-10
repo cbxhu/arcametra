@@ -284,6 +284,16 @@ export interface ScreenshotAnalysisResponse {
     eventTitle?: string | null;
     minutesUntil?: number | null;
   };
+  vision?: {
+    symbol: string;
+    timeframe: string | null;
+    lastPrice: number | null;
+    axisMin: number | null;
+    axisMax: number | null;
+    swingHighs: { price: number; confidence: 'low' | 'medium' | 'high' }[];
+    swingLows: { price: number; confidence: 'low' | 'medium' | 'high' }[];
+    trend: 'up' | 'down' | 'range';
+  };
 }
 
 export interface ApiErrorPayload {

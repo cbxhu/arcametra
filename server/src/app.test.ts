@@ -62,6 +62,21 @@ function makeProfile(overrides: Partial<ProfileRow> = {}): ProfileRow {
   };
 }
 
+function makeScreenshotResult(overrides: Record<string, unknown> = {}) {
+  return {
+    symbol: 'BTCUSDT',
+    timeframe: '15m',
+    lastPrice: 67450,
+    axisMin: 67000,
+    axisMax: 68000,
+    swingHighs: [{ price: 67800, confidence: 'high' as const }],
+    swingLows: [{ price: 67200, confidence: 'high' as const }],
+    trend: 'up' as const,
+    rawLlmResponse: '{}',
+    ...overrides,
+  };
+}
+
 test('GET /health reports not_configured when Supabase env vars are absent', async () => {
   const server = await startTestServer();
   try {
@@ -504,14 +519,12 @@ test('POST /api/analyze-screenshot rejects missing image with 400', async () => 
         explanation: null,
         created_at: new Date().toISOString(),
       }),
-      analyzeScreenshot: async () => ({
-        candles: [
-          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-        ],
+      analyzeScreenshot: async () => makeScreenshotResult({
         symbol: 'BTCUSDT',
         timeframe: '15m',
-        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawLlmResponse: '{}',
+        lastPrice: 2005,
+        axisMin: 1995,
+        axisMax: 2010,
       }),
     },
   });
@@ -569,14 +582,12 @@ test('POST /api/analyze-screenshot enforces monthly quota and refuses at the lim
         explanation,
         created_at: new Date().toISOString(),
       }),
-      analyzeScreenshot: async () => ({
-        candles: [
-          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-        ],
+      analyzeScreenshot: async () => makeScreenshotResult({
         symbol: 'BTCUSDT',
         timeframe: '15m',
-        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawLlmResponse: '{}',
+        lastPrice: 2005,
+        axisMin: 1995,
+        axisMax: 2010,
       }),
     },
   });
@@ -634,14 +645,12 @@ test('POST /api/analyze-screenshot super admin bypasses quota entirely', async (
         explanation,
         created_at: new Date().toISOString(),
       }),
-      analyzeScreenshot: async () => ({
-        candles: [
-          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-        ],
+      analyzeScreenshot: async () => makeScreenshotResult({
         symbol: 'BTCUSDT',
         timeframe: '15m',
-        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawLlmResponse: '{}',
+        lastPrice: 2005,
+        axisMin: 1995,
+        axisMax: 2010,
       }),
     },
   });
@@ -680,14 +689,12 @@ test('POST /api/analyze-screenshot returns analysis with extracted levels', asyn
         explanation,
         created_at: new Date().toISOString(),
       }),
-      analyzeScreenshot: async () => ({
-        candles: [
-          { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-        ],
+      analyzeScreenshot: async () => makeScreenshotResult({
         symbol: 'BTCUSDT',
         timeframe: '15m',
-        extractedLevels: { recentHigh: 2010, recentLow: 1995, currentPrice: 2005, trend: 'bullish' },
-        rawLlmResponse: '{}',
+        lastPrice: 2005,
+        axisMin: 1995,
+        axisMax: 2010,
       }),
     },
   });

@@ -1,56 +1,42 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  buildKeyLevels,
-  findValidSetup,
+  buildKeyPrices,
   formatPrice,
-  levelColor,
-  levelMeaning,
-  shortLabel,
+  biasLabel,
+  biasSentence,
+  biasColor,
 } from '../src/lib/screenshotResult.ts';
 
-type Zone = { type: string; top: number; bottom: number };
-type Level = { type: string; price: number };
-type Setup = {
-  direction: 'long' | 'short' | 'neutral';
-  entry: number;
-  stop: number;
-  targets: number[];
-  rr: number;
+type VisionResult = {
+  symbol: string;
+  timeframe: string | null;
+  lastPrice: number | null;
+  axisMin: number | null;
+  axisMax: number | null;
+  swingHighs: { price: number; confidence: 'low' | 'medium' | 'high' }[];
+  swingLows: { price: number; confidence: 'low' | 'medium' | 'high' }[];
+  trend: 'up' | 'down' | 'range';
 };
 
-function makeResult(overrides: {
-  zones?: Zone[];
-  levels?: Level[];
-  setups?: Setup[];
-  currentPrice?: number;
-  symbol?: string;
-  timeframe?: string;
-}) {
+function makeVision(overrides: Partial<VisionResult> = {}): VisionResult {
   return {
-    analysis: {
-      id: 'test',
-      symbol: overrides.symbol ?? 'BTCUSDT',
-      timeframe: overrides.timeframe ?? '15m',
-      result_json: {
-        zones: overrides.zones ?? [],
-        levels: overrides.levels ?? [],
-        setups: overrides.setups ?? [],
-      },
-      explanation: '',
-      created_at: '2024-01-01T00:00:00Z',
-    },
-    plan: 'free' as const,
-    quota: { month: '2024-01', limit: 5, used: 1, remaining: 4, unlimited: false },
-    extractedLevels: {
-      recentHigh: 100,
-      recentLow: 90,
-      currentPrice: overrides.currentPrice ?? 95,
-      trend: 'bullish',
-    },
-    source: 'screenshot',
-    disclaimer: 'Not financial advice. Screenshot-extracted prices are approximate.',
-  } as any;
+    symbol: 'BTCUSDT',
+    timeframe: '15m',
+    lastPrice: 67450,
+    axisMin: 67000,
+    axisMax: 68000,
+    swingHighs: [
+      { price: 67800, confidence: 'high' },
+      { price: 67650, confidence: 'medium' },
+    ],
+    swingLows: [
+      { price: 67200, confidence: 'high' },
+      { price: 67350, confidence: 'medium' },
+    ],
+    trend: 'up',
+    ...overrides,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -81,116 +67,193 @@ test('formatPrice: auto-detect for small prices', () => {
 });
 
 // ---------------------------------------------------------------------------
-// shortLabel / levelColor / levelMeaning
+// biasLabel / biasSentence / biasColor
 // ---------------------------------------------------------------------------
 
-test('shortLabel: known types', () => {
-  assert.equal(shortLabel('fvg'), 'FVG');
-  assert.equal(shortLabel('ob'), 'Order Block');
-  assert.equal(shortLabel('breaker'), 'Breaker');
-  assert.equal(shortLabel('resistance'), 'Resistance');
-  assert.equal(shortLabel('support'), 'Support');
-  assert.equal(shortLabel('unknown_type'), 'Level');
+test('biasLabel: up/down/range', () => {
+  assert.equal(biasLabel('up'), 'Bullish');
+  assert.equal(biasLabel('bullish'), 'Bullish');
+  assert.equal(biasLabel('down'), 'Bearish');
+  assert.equal(biasLabel('bearish'), 'Bearish');
+  assert.equal(biasLabel('range'), 'Range');
 });
 
-test('levelColor: returns hex colors', () => {
-  assert.equal(levelColor('fvg'), '#22c55e');
-  assert.equal(levelColor('ob'), '#f97316');
-  assert.equal(levelColor('breaker'), '#3b82f6');
-  assert.equal(levelColor('unknown'), '#94a3b8');
+test('biasSentence: returns correct sentence for each trend', () => {
+  assert.equal(biasSentence('up'), 'The visible candles form an uptrend with higher highs and higher lows.');
+  assert.equal(biasSentence('down'), 'The visible candles form a downtrend with lower highs and lower lows.');
+  assert.equal(biasSentence('range'), 'The visible candles are moving sideways in a range.');
 });
 
-test('levelMeaning: returns non-empty strings', () => {
-  assert.ok(levelMeaning('fvg').length > 0);
-  assert.ok(levelMeaning('ob').length > 0);
+test('biasColor: returns correct hex colors', () => {
+  assert.equal(biasColor('up'), '#22c55e');
+  assert.equal(biasColor('down'), '#ef4444');
+  assert.equal(biasColor('range'), '#f59e0b');
 });
 
 // ---------------------------------------------------------------------------
-// buildKeyLevels: sorting (high to low), max 8, current price highlight
+// buildKeyPrices: sorting (high to low), max 6, current price included
 // ---------------------------------------------------------------------------
 
-test('buildKeyLevels: sorts high to low', () => {
-  const res = makeResult({
-    zones: [{ type: 'ob', top: 110, bottom: 105 }],
-    levels: [
-      { type: 'resistance', price: 100 },
-      { type: 'support', price: 90 },
-      { type: 'swing_high', price: 105 },
+test('buildKeyPrices: sorts high to low', () => {
+  const vision = makeVision({
+    lastPrice: 67450,
+    swingHighs: [
+      { price: 67800, confidence: 'high' },
+      { price: 67650, confidence: 'high' },
     ],
-    currentPrice: 95,
+    swingLows: [
+      { price: 67200, confidence: 'high' },
+      { price: 67350, confidence: 'high' },
+    ],
   });
-  const levels = buildKeyLevels(res, 2);
-  const prices = levels.map((l) => parseFloat(l.price.split(' – ')[0]));
-  for (let i = 1; i < prices.length; i++) {
-    assert.ok(prices[i - 1] >= prices[i], `not sorted: ${prices[i-1]} < ${prices[i]}`);
+  const prices = buildKeyPrices(vision);
+  const priceVals = prices.map((p) => parseFloat(p.price));
+  for (let i = 1; i < priceVals.length; i++) {
+    assert.ok(priceVals[i - 1] >= priceVals[i], `not sorted: ${priceVals[i - 1]} < ${priceVals[i]}`);
   }
 });
 
-test('buildKeyLevels: max 8 rows', () => {
-  const levels: Level[] = [];
-  for (let i = 0; i < 15; i++) {
-    levels.push({ type: 'support', price: 100 - i });
-  }
-  const res = makeResult({ levels, currentPrice: 95 });
-  const out = buildKeyLevels(res, 0);
-  assert.equal(out.length, 8);
-});
-
-test('buildKeyLevels: any symbol accepted (no allowlist)', () => {
-  const gold = makeResult({ symbol: 'XAUUSD', currentPrice: 2648.75 });
-  const levels = buildKeyLevels(gold, 2);
-  assert.ok(levels.length >= 0); // no rejection based on symbol
-
-  const forex = makeResult({ symbol: 'EURUSD', currentPrice: 1.08500 });
-  const fLevels = buildKeyLevels(forex, 5);
-  assert.ok(fLevels.length >= 0);
-
-  const stock = makeResult({ symbol: 'AAPL', currentPrice: 150.25 });
-  const sLevels = buildKeyLevels(stock, 2);
-  assert.ok(sLevels.length >= 0);
-});
-
-test('buildKeyLevels: empty input returns empty array', () => {
-  const res = makeResult({ zones: [], levels: [], currentPrice: 95 });
-  assert.equal(buildKeyLevels(res, 2).length, 0);
-});
-
-test('buildKeyLevels: formats prices with decimals', () => {
-  const res = makeResult({
-    levels: [{ type: 'resistance', price: 2648.75 }],
-    currentPrice: 2645.30,
+test('buildKeyPrices: max 6 rows', () => {
+  const vision = makeVision({
+    swingHighs: Array.from({ length: 5 }, (_, i) => ({ price: 68000 - i * 10, confidence: 'high' as const })),
+    swingLows: Array.from({ length: 5 }, (_, i) => ({ price: 67000 + i * 10, confidence: 'high' as const })),
+    lastPrice: 67450,
   });
-  const levels = buildKeyLevels(res, 2);
-  assert.equal(levels[0].price, '2648.75');
+  const out = buildKeyPrices(vision);
+  assert.equal(out.length, 6);
 });
 
-// ---------------------------------------------------------------------------
-// valid setup detection (RR >= 2)
-// ---------------------------------------------------------------------------
-
-test('setup card: hidden when no valid setup', () => {
-  const res = makeResult({
-    setups: [
-      { direction: 'long', entry: 100, stop: 95, targets: [105], rr: 1.0 }, // RR < 2
+test('buildKeyPrices: drops low-confidence items', () => {
+  const vision = makeVision({
+    swingHighs: [
+      { price: 67800, confidence: 'high' },
+      { price: 67700, confidence: 'low' }, // should be dropped
     ],
-    currentPrice: 100,
+    swingLows: [
+      { price: 67200, confidence: 'medium' },
+    ],
+    lastPrice: 67450,
   });
-  const eng = res.analysis.result_json as any;
-  const valid = eng.setups.find(
-    (s: any) => Number.isFinite(s.rr) && s.rr >= 2 && Number.isFinite(s.entry) && Number.isFinite(s.stop) && s.targets.length > 0,
-  );
-  assert.equal(valid, undefined);
+  const out = buildKeyPrices(vision);
+  assert.equal(out.length, 3); // 1 high + 1 low + current
+  assert.ok(!out.some((p) => p.price === '67,700'));
 });
 
-test('setup card: shown when RR >= 2', () => {
-  const res = makeResult({
-    setups: [{ direction: 'long', entry: 100, stop: 95, targets: [115], rr: 3.0 }],
-    currentPrice: 100,
+test('buildKeyPrices: any symbol accepted (no allowlist)', () => {
+  const gold = makeVision({ symbol: 'XAUUSD', lastPrice: 2648.75 });
+  const g = buildKeyPrices(gold);
+  assert.ok(g.length >= 0);
+
+  const forex = makeVision({ symbol: 'EURUSD', lastPrice: 1.085 });
+  const f = buildKeyPrices(forex);
+  assert.ok(f.length >= 0);
+
+  const stock = makeVision({ symbol: 'AAPL', lastPrice: 150.25 });
+  const s = buildKeyPrices(stock);
+  assert.ok(s.length >= 0);
+});
+
+test('buildKeyPrices: empty vision returns empty array', () => {
+  const vision = makeVision({
+    swingHighs: [],
+    swingLows: [],
+    lastPrice: null,
   });
-  const eng = res.analysis.result_json as any;
-  const valid = eng.setups.find(
-    (s: any) => Number.isFinite(s.rr) && s.rr >= 2 && Number.isFinite(s.entry) && Number.isFinite(s.stop) && s.targets.length > 0,
-  );
-  assert.ok(valid);
-  assert.equal(valid.rr, 3.0);
+  assert.equal(buildKeyPrices(vision).length, 0);
+});
+
+test('buildKeyPrices: includes current price when present', () => {
+  const vision = makeVision({
+    lastPrice: 67450,
+    swingHighs: [],
+    swingLows: [],
+  });
+  const out = buildKeyPrices(vision);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].isCurrent);
+  assert.equal(out[0].label, 'Last price');
+});
+
+test('buildKeyPrices: labels swing highs as "Possible resistance"', () => {
+  const vision = makeVision({
+    swingHighs: [{ price: 67800, confidence: 'high' }],
+    swingLows: [],
+    lastPrice: 67450,
+  });
+  const out = buildKeyPrices(vision);
+  const res = out.find((p) => p.price === '67800');
+  assert.ok(res);
+  assert.equal(res!.label, 'Possible resistance');
+  assert.equal(res!.color, '#ef4444');
+});
+
+test('buildKeyPrices: labels swing lows as "Possible support"', () => {
+  const vision = makeVision({
+    swingHighs: [],
+    swingLows: [{ price: 67200, confidence: 'high' }],
+    lastPrice: 67450,
+  });
+  const out = buildKeyPrices(vision);
+  const sup = out.find((p) => p.price === '67200');
+  assert.ok(sup);
+  assert.equal(sup!.label, 'Possible support');
+  assert.equal(sup!.color, '#22c55e');
+});
+
+test('buildKeyPrices: current price uses blue color', () => {
+  const vision = makeVision({
+    lastPrice: 67450,
+    swingHighs: [],
+    swingLows: [],
+  });
+  const out = buildKeyPrices(vision);
+  assert.equal(out[0].color, '#3b82f6');
+});
+
+// ---------------------------------------------------------------------------
+// Validation: out-of-range prices dropped
+// ---------------------------------------------------------------------------
+
+test('buildKeyPrices: drops prices outside axis range', () => {
+  const vision = makeVision({
+    axisMin: 67000,
+    axisMax: 68000,
+    swingHighs: [
+      { price: 67800, confidence: 'high' }, // inside
+      { price: 69000, confidence: 'high' }, // outside -> dropped
+    ],
+    swingLows: [
+      { price: 67200, confidence: 'high' }, // inside
+      { price: 66000, confidence: 'high' }, // outside -> dropped
+    ],
+    lastPrice: 67450,
+  });
+  const out = buildKeyPrices(vision);
+  // Should have: 1 high (67800), 1 low (67200), current (67450) = 3
+  assert.equal(out.length, 3);
+  const prices = out.map((p) => parseFloat(p.price));
+  assert.ok(!prices.includes(69000));
+  assert.ok(!prices.includes(66000));
+});
+
+// ---------------------------------------------------------------------------
+// Timeframe null path
+// ---------------------------------------------------------------------------
+
+test('biasLabel: works with trend from vision (up/down/range)', () => {
+  assert.equal(biasLabel('up'), 'Bullish');
+  assert.equal(biasLabel('down'), 'Bearish');
+  assert.equal(biasLabel('range'), 'Range');
+});
+
+// ---------------------------------------------------------------------------
+// Explanation matches trend (tested via biasSentence which is used in explanation)
+// ---------------------------------------------------------------------------
+
+test('explanation sentences contain trend-appropriate language', () => {
+  // The explanation is built from the vision data on the server.
+  // Here we verify the bias sentence (used in the explanation) matches the trend.
+  assert.ok(biasSentence('up').includes('uptrend'));
+  assert.ok(biasSentence('down').includes('downtrend'));
+  assert.ok(biasSentence('range').includes('sideways'));
 });

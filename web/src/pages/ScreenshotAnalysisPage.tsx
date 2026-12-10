@@ -36,8 +36,7 @@ export function ScreenshotAnalysisPage() {
               <div>
                 <CardTitle className="text-xl text-gradient">Chart Screenshot Analysis</CardTitle>
                 <CardDescription>
-                  Upload a chart screenshot and get the key levels and a trade
-                  idea in plain English.
+                  Upload a chart screenshot to get an AI read of the trend and key prices.
                 </CardDescription>
               </div>
             </div>

@@ -1,10 +1,5 @@
 import { Router, type Response } from 'express';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
-import {
-  getCachedEngineOutput,
-  setCachedEngineOutput,
-} from '../lib/engineCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { analyzeScreenshot, type ScreenshotAnalysisResult } from '../services/screenshotAnalysis.js';
 import {
@@ -17,9 +12,7 @@ import {
   type ConsumeQuotaResult,
   type ProfileRow,
 } from '../services/plans.js';
-import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { checkUserCooldown, llmFriendlyError } from '../lib/llm.js';
-import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 
 export interface SavedAnalysis {
   id: string;
@@ -72,7 +65,6 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
       return;
     }
 
-    // Strip data: URL prefix if present
     const imageBase64 = image.replace(/^data:image\/[a-zA-Z]+;base64,/, '');
 
     if (!mimeType || !mimeType.startsWith('image/')) {
@@ -100,8 +92,7 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
 
       const planInfo = resolveEffectivePlan(profile);
 
-      // Per-user cooldown (10s) on screenshot analysis to stay inside free-tier
-      // rate limits. Super admins bypass.
+      // Per-user cooldown (10s) on screenshot analysis
       if (!planInfo.isSuperAdmin) {
         const cooldown = checkUserCooldown(user.id, 10_000);
         if (!cooldown.ok) {
@@ -114,8 +105,7 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         }
       }
 
-      // Pre-check quota (read only). Quota is consumed only after the provider
-      // call succeeds, so a failed analysis never deducts the monthly limit.
+      // Pre-check quota (read only). Quota consumed only after vision call succeeds.
       if (!planInfo.isSuperAdmin && !usingCustomDeps) {
         const used = await getMonthlyUsage(supabase!, user.id, month);
         if (planInfo.monthlyLimit !== null && used >= planInfo.monthlyLimit) {
@@ -130,103 +120,40 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         }
       }
 
-      // Step 1: Analyze the screenshot with the configured vision model to extract price levels.
-      // If this fails, no quota is consumed (see consume step below).
+      // Step 1: Analyze the screenshot with the vision model
       const screenshotResult = deps.analyzeScreenshot
         ? await deps.analyzeScreenshot(imageBase64, mimeType)
         : await analyzeScreenshot(imageBase64, mimeType);
 
-      const { candles, symbol, timeframe, extractedLevels } = screenshotResult;
+      const {
+        symbol,
+        timeframe,
+        lastPrice,
+        axisMin,
+        axisMax,
+        swingHighs,
+        swingLows,
+        trend,
+      } = screenshotResult;
 
       // Symbol and timeframe are labels only — accepted as-is from the vision model.
-      // No allowlist: the screenshot page supports any symbol (crypto, gold, forex, stocks, indices).
+      // No allowlist: the screenshot page supports any symbol.
       const normalizedSymbol = (symbol ?? 'unknown').trim() || 'unknown';
       const normalizedTimeframe = (timeframe ?? '15m').trim() || '15m';
 
-      // Fetch calendar events from in-memory snapshot for the NEWS layer.
-      let calendarEvents: CalendarEvent[] = [];
-      try {
-        const snapshot = await getCalendarSnapshotWithSupabaseFallback();
-        calendarEvents = snapshot.events;
-      } catch (err) {
-        console.warn('[screenshot] calendar snapshot unavailable:', err instanceof Error ? err.message : err);
-      }
-
-      // Step 3: Run ICT/SMC engine on the extracted candles
-      // Use cached output if available (same extracted candles = same result).
-      const cachedEngine = getCachedEngineOutput(normalizedSymbol, normalizedTimeframe, candles);
-      const result: EngineOutput = cachedEngine
-        ? cachedEngine
-        : (() => {
-            const r = analyzeIctSmc(
-              normalizedSymbol,
-              normalizedTimeframe,
-              candles,
-              3,
-              calendarEvents,
-              new Date().toISOString(),
-            );
-            setCachedEngineOutput(normalizedSymbol, normalizedTimeframe, candles, r);
-            return r;
-          })();
-
-      // Validate engine output zones/levels for sanity
-      const engineValidationErrors: string[] = [];
-      result.zones?.forEach((z, idx) => {
-        if (z.top != null && z.bottom != null && z.top <= z.bottom) {
-          engineValidationErrors.push(`Zone ${idx}: top (${z.top}) must be > bottom (${z.bottom})`);
-        }
-        if (z.top != null && (!Number.isFinite(z.top) || z.top < 0.01 || z.top > 1_000_000)) {
-          engineValidationErrors.push(`Zone ${idx}: top (${z.top}) outside sane range`);
-        }
-        if (z.bottom != null && (!Number.isFinite(z.bottom) || z.bottom < 0.01 || z.bottom > 1_000_000)) {
-          engineValidationErrors.push(`Zone ${idx}: bottom (${z.bottom}) outside sane range`);
-        }
-      });
-      result.levels?.forEach((l, idx) => {
-        if (l.price != null && (!Number.isFinite(l.price) || l.price < 0.01 || l.price > 1_000_000)) {
-          engineValidationErrors.push(`Level ${idx}: price (${l.price}) outside sane range`);
-        }
-      });
-      result.liquidity?.forEach((l, idx) => {
-        if (l.price != null && (!Number.isFinite(l.price) || l.price < 0.01 || l.price > 1_000_000)) {
-          engineValidationErrors.push(`Liquidity ${idx}: price (${l.price}) outside sane range`);
-        }
-      });
-      result.structure?.forEach((s, idx) => {
-        if (s.price != null && (!Number.isFinite(s.price) || s.price < 0.01 || s.price > 1_000_000)) {
-          engineValidationErrors.push(`Structure ${idx}: price (${s.price}) outside sane range`);
-        }
-      });
-      result.setups?.forEach((s, idx) => {
-        if (s.entry != null && (!Number.isFinite(s.entry) || s.entry < 0.01 || s.entry > 1_000_000)) {
-          engineValidationErrors.push(`Setup ${idx}: entry (${s.entry}) outside sane range`);
-        }
-        if (s.stop != null && (!Number.isFinite(s.stop) || s.stop < 0.01 || s.stop > 1_000_000)) {
-          engineValidationErrors.push(`Setup ${idx}: stop (${s.stop}) outside sane range`);
-        }
-        s.targets.forEach((t, ti) => {
-          if (!Number.isFinite(t) || t < 0.01 || t > 1_000_000) {
-            engineValidationErrors.push(`Setup ${idx} TP${ti}: price (${t}) outside sane range`);
-          }
-        });
+      // Step 2: Generate a short plain-language explanation from the validated JSON
+      const explanation = buildExplanationFromVision({
+        symbol: normalizedSymbol,
+        timeframe: normalizedTimeframe,
+        lastPrice,
+        axisMin,
+        axisMax,
+        swingHighs,
+        swingLows,
+        trend,
       });
 
-      if (engineValidationErrors.length > 0) {
-        console.warn(`[screenshot] Engine output validation warnings: ${engineValidationErrors.join('; ')}`);
-        // Don't fail - just log warnings. The chart will handle invalid data gracefully.
-      }
-
-      const resultJson = result as unknown as Record<string, unknown>;
-
-      // Step 4: Generate explanation (LLM or deterministic fallback).
-      // LLM failure is covered by the deterministic fallback, so analysis
-      // still counts as successful and consumes quota.
-      const explanation =
-        (await generateLlmExplanation(result, normalizedSymbol, normalizedTimeframe)) ??
-        deterministicExplanation(result, normalizedSymbol, normalizedTimeframe);
-
-      // Step 5: Consume quota only after the provider call succeeded.
+      // Step 3: Consume quota only after the vision call succeeded.
       let quotaResult: ConsumeQuotaResult;
       if (planInfo.isSuperAdmin) {
         quotaResult = { allowed: true, quota: buildQuotaSummary(month, null, 0) };
@@ -241,13 +168,24 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
           error: 'quota_exceeded',
           message:
             'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: quotaResult.quota,
+        plan: planInfo.effectivePlan,
+        quota: quotaResult.quota,
         });
         return;
       }
 
-      // Step 6: Save analysis record
+      // Step 4: Save analysis record
+      const resultJson = {
+        symbol: normalizedSymbol,
+        timeframe: normalizedTimeframe,
+        lastPrice,
+        axisMin,
+        axisMax,
+        swingHighs,
+        swingLows,
+        trend,
+      };
+
       let analysis: SavedAnalysis;
       if (deps.saveAnalysis) {
         analysis = await deps.saveAnalysis({
@@ -276,18 +214,34 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         analysis = data;
       }
 
+      // Build extractedLevels for backward compatibility with existing UI
+      const extractedLevels = {
+        recentHigh: axisMax,
+        recentLow: axisMin,
+        currentPrice: lastPrice,
+        trend: trend === 'up' ? 'bullish' : trend === 'down' ? 'bearish' : 'range',
+      };
+
       res.status(201).json({
         analysis,
         plan: planInfo.effectivePlan,
         quota: quotaResult.quota,
         extractedLevels,
         source: 'screenshot',
-        disclaimer: 'Not financial advice. Screenshot-extracted prices are approximate.',
-        news: result.news,
+        disclaimer: 'Not financial advice. Prices are read from your screenshot and are approximate.',
+        // Add vision-specific fields for the new UI
+        vision: {
+          symbol: normalizedSymbol,
+          timeframe: normalizedTimeframe,
+          lastPrice,
+          axisMin,
+          axisMax,
+          swingHighs,
+          swingLows,
+          trend,
+        },
       });
     } catch (err) {
-      // Never surface raw provider JSON to the client. Log full details
-      // server-side and return a short friendly message.
       const { statusCode, message } = llmFriendlyError(err);
       res.status(statusCode).json({
         error: 'analyze_screenshot_failed',
@@ -297,4 +251,68 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
   });
 
   return router;
+}
+
+/**
+ * Build a short plain-language explanation strictly from the vision model's validated output.
+ * No engine analysis, no external data. Max 5 sentences.
+ */
+function buildExplanationFromVision(input: {
+  symbol: string;
+  timeframe: string;
+  lastPrice: number | null;
+  axisMin: number | null;
+  axisMax: number | null;
+  swingHighs: { price: number; confidence: string }[];
+  swingLows: { price: number; confidence: string }[];
+  trend: 'up' | 'down' | 'range';
+}): string {
+  const { symbol, timeframe, lastPrice, axisMin, axisMax, swingHighs, swingLows, trend } = input;
+
+  const sentences: string[] = [];
+
+  // Sentence 1: What we read
+  const tf = timeframe || 'unknown timeframe';
+  const priceStr = lastPrice != null ? formatPrice(lastPrice) : 'unknown';
+  sentences.push(`${symbol} ${tf} chart shows a last price of ${priceStr}.`);
+
+  // Sentence 2: Trend
+  if (trend === 'up') {
+    sentences.push('The visible candles form an uptrend with higher highs and higher lows.');
+  } else if (trend === 'down') {
+    sentences.push('The visible candles form a downtrend with lower highs and lower lows.');
+  } else {
+    sentences.push('The visible candles are moving sideways in a range.');
+  }
+
+  // Sentence 3: Axis range
+  if (axisMin != null && axisMax != null) {
+    sentences.push(`The visible price scale runs from ${formatPrice(axisMin)} to ${formatPrice(axisMax)}.`);
+  }
+
+  // Sentence 4: Key levels (swing highs/lows)
+  const highs = swingHighs.filter(h => h.confidence !== 'low').map(h => formatPrice(h.price));
+  const lows = swingLows.filter(l => l.confidence !== 'low').map(l => formatPrice(l.price));
+  if (highs.length > 0 || lows.length > 0) {
+    const parts: string[] = [];
+    if (highs.length > 0) parts.push(`${highs.length} swing high${highs.length > 1 ? 's' : ''} at ${highs.join(', ')}`);
+    if (lows.length > 0) parts.push(`${lows.length} swing low${lows.length > 1 ? 's' : ''} at ${lows.join(', ')}`);
+    sentences.push(`Key levels: ${parts.join('; ')}.`);
+  }
+
+  // Sentence 5: Disclaimer reminder
+  sentences.push('This is an AI read of your screenshot — prices are approximate and this is not financial advice.');
+
+  return sentences.slice(0, 5).join(' ');
+}
+
+function formatPrice(price: number): string {
+  if (!Number.isFinite(price)) return '-';
+  const abs = Math.abs(price);
+  let decimals: number;
+  if (abs >= 1000) decimals = 0;
+  else if (abs >= 100) decimals = 1;
+  else if (abs >= 10) decimals = 2;
+  else decimals = 3;
+  return price.toFixed(decimals);
 }

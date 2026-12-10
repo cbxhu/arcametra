@@ -1,27 +1,20 @@
-import type { EngineCandle } from '../engine/ictSmc.js';
 import { generateStrictJson, isVisionAvailable, resolveProvider } from '../lib/llm.js';
 
-
-const MAX_CANDLES_FROM_SCREENSHOT = 200;
 const MAX_IMAGE_BYTES = 1_000_000; // ~1 MB server-side rejection threshold
 
 /**
  * Result of analyzing a user-uploaded chart screenshot.
- * The extracted OHLC data is approximate — NVIDIA NIM vision reads price labels
- * and trends from the image, then we synthesize a candle series that matches
- * the visible range. It is good enough for ICT/SMC overlay demonstration,
- * but should not be treated as precise exchange data.
+ * Returns only what is directly readable from the image — no engine analysis.
  */
 export interface ScreenshotAnalysisResult {
-  candles: EngineCandle[];
   symbol: string;
-  timeframe: string;
-  extractedLevels: {
-    recentHigh: number | null;
-    recentLow: number | null;
-    currentPrice: number | null;
-    trend: 'bullish' | 'bearish' | 'range';
-  };
+  timeframe: string | null;
+  lastPrice: number | null;
+  axisMin: number | null;
+  axisMax: number | null;
+  swingHighs: { price: number; confidence: 'low' | 'medium' | 'high' }[];
+  swingLows: { price: number; confidence: 'low' | 'medium' | 'high' }[];
+  trend: 'up' | 'down' | 'range';
   rawLlmResponse: string;
 }
 
@@ -35,126 +28,77 @@ export function parsePriceJson(text: string): Record<string, unknown> | null {
   }
 }
 
-export function extractPricesFromText(text: string): {
-  high: number | null;
-  low: number | null;
-  current: number | null;
-} {
-  // Look for price-like numbers (2-7 digits, optional decimals)
-  const priceRegex = /\b\d{2,6}(?:\.\d{1,4})?\b/g;
-  const matches = text.match(priceRegex);
-  if (!matches) return { high: null, low: null, current: null };
-
-  const prices = matches
-    .map((m) => Number(m))
-    .filter((n) => Number.isFinite(n) && n > 1 && n < 1_000_000);
-
-  if (prices.length === 0) return { high: null, low: null, current: null };
-
-  return {
-    high: Math.max(...prices),
-    low: Math.min(...prices),
-    current: prices[prices.length - 1] ?? null,
-  };
-}
-
-export function generateSyntheticCandles(
-  extracted: { high: number | null; low: number | null; current: number | null },
-  count: number,
-): EngineCandle[] {
-  const now = Date.now();
-  const candles: EngineCandle[] = [];
-
-  // No usable price data — generate neutral candles around a base price
-  if (!extracted.high || !extracted.low || !extracted.current) {
-    const basePrice = 100;
-    for (let i = 0; i < count; i += 1) {
-      const ts = new Date(now - (count - i) * 15 * 60 * 1000);
-      const open = basePrice + (Math.random() - 0.5) * 2;
-      const close = open + (Math.random() - 0.5) * 2;
-      const high = Math.max(open, close) + Math.random() * 1;
-      const low = Math.min(open, close) - Math.random() * 1;
-      candles.push({ ts, open, high, low, close, volume: 1000 });
-    }
-    return candles;
-  }
-
-  // Synthesize a series that moves from the low toward the current price
-  const range = extracted.high - extracted.low;
-  let price = extracted.low;
-
-  for (let i = 0; i < count; i += 1) {
-    const ts = new Date(now - (count - i) * 15 * 60 * 1000);
-    const open = price;
-    const drift = (extracted.current - price) / Math.max(1, count - i);
-    const noise = (Math.random() - 0.5) * range * 0.02;
-    const close = Math.max(open + drift + noise, extracted.low * 0.995);
-    const high = Math.max(open, close) + Math.random() * range * 0.03;
-    const low = Math.min(open, close) - Math.random() * range * 0.03;
-
-    candles.push({
-      ts,
-      open: Number(open.toFixed(4)),
-      high: Number(Math.max(high, open, close).toFixed(4)),
-      low: Number(Math.min(low, open, close).toFixed(4)),
-      close: Number(close.toFixed(4)),
-      volume: 1000 + Math.floor(Math.random() * 500),
-    });
-    price = close;
-  }
-
-  return candles;
-}
-
 /**
  * Strict JSON schema for the screenshot vision response.
+ * Only what can be directly read from the chart image.
  */
 const SCREENSHOT_VISION_SCHEMA: Record<string, unknown> = {
   type: 'object',
-  required: ['symbol', 'timeframe', 'recentHigh', 'recentLow', 'currentPrice', 'trend'],
+  required: [
+    'symbol',
+    'timeframe',
+    'lastPrice',
+    'axisMin',
+    'axisMax',
+    'swingHighs',
+    'swingLows',
+    'trend',
+  ],
   properties: {
     symbol: { type: 'string' },
-    timeframe: { type: 'string' },
-    recentHigh: { type: ['number', 'null'] },
-    recentLow: { type: ['number', 'null'] },
-    currentPrice: { type: ['number', 'null'] },
-    trend: { type: 'string' },
+    timeframe: { type: ['string', 'null'] },
+    lastPrice: { type: ['number', 'null'] },
+    axisMin: { type: ['number', 'null'] },
+    axisMax: { type: ['number', 'null'] },
+    swingHighs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['price', 'confidence'],
+        properties: {
+          price: { type: 'number' },
+          confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
+        },
+      },
+    },
+    swingLows: {
+      type: 'array',
+      items: {
+        type: 'object',
+        required: ['price', 'confidence'],
+        properties: {
+          price: { type: 'number' },
+          confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
+        },
+      },
+    },
+    trend: { type: 'string', enum: ['up', 'down', 'range'] },
   },
 };
 
 /**
- * Send a chart screenshot to the configured vision model, extract approximate price levels,
- * and synthesize a candle series that matches the visible chart range.
+ * Send a chart screenshot to the configured vision model, extract only directly readable data.
+ * No synthetic candles, no engine analysis.
  * Logs: vision model used, HTTP status, time taken (no image data, no keys).
  */
 export async function analyzeScreenshot(
   imageBase64: string,
   mimeType: string,
 ): Promise<ScreenshotAnalysisResult> {
-  // If vision is not configured on the active LLM provider, return a neutral
-  // fallback instead of throwing. The frontend still works — it shows the
-  // uploaded image, reports that extraction is unavailable, and renders a
-  // neutral chart.
   if (!isVisionAvailable()) {
-    const neutralCandles = generateSyntheticCandles(
-      { high: null, low: null, current: null },
-      MAX_CANDLES_FROM_SCREENSHOT,
-    );
     return {
-      candles: neutralCandles,
       symbol: 'unknown',
-      timeframe: '15m',
-      extractedLevels: {
-        recentHigh: null,
-        recentLow: null,
-        currentPrice: null,
-        trend: 'range',
-      },
+      timeframe: null,
+      lastPrice: null,
+      axisMin: null,
+      axisMax: null,
+      swingHighs: [],
+      swingLows: [],
+      trend: 'range',
       rawLlmResponse: 'Vision model not configured on server (set GROQ_VISION_MODEL or NVIDIA_VISION_MODEL)',
     };
   }
 
-  // Reject oversized images server-side (saves bandwidth and tokens).
   const imageByteSize = Math.ceil((imageBase64.length * 3) / 4);
   if (imageByteSize > MAX_IMAGE_BYTES) {
     throw new Error('Image too large for analysis. Please upload a smaller screenshot (under 1 MB).');
@@ -173,18 +117,39 @@ export async function analyzeScreenshot(
       contents: [{
         parts: [
           {
-            text: `Analyze this financial chart screenshot. Extract:
-1. The symbol/market being traded (e.g. XAUUSD, BTCUSDT, ETHUSDT, GOLD, or unknown)
-2. The approximate timeframe (one of: 15m, 1h, 4h, 1d, or unknown)
-3. The highest price visible on the chart (recentHigh)
-4. The lowest price visible on the chart (recentLow)
-5. The current/most recent price (currentPrice)
-6. The overall trend (bullish, bearish, or range)
+            text: `Analyze this financial chart screenshot. Extract ONLY what is directly visible and readable:
 
-Respond with ONLY a raw JSON object, no markdown formatting:
-{"symbol": "XAUUSD", "timeframe": "15m", "recentHigh": 2648.75, "recentLow": 2640.50, "currentPrice": 2645.30, "trend": "bullish"}
+1. Symbol/market (e.g., BTCUSDT, ETHUSDT, XAUUSD, AAPL, SPX, or "unknown")
+2. Timeframe from toolbar text (one of: 15m, 1h, 4h, 1d, 1w, or null if unreadable)
+3. Last/current price (the rightmost candle close, or null)
+4. Visible Y-axis minimum price (axisMin, or null)
+5. Visible Y-axis maximum price (axisMax, or null)
+6. Up to 3 swing highs visible on the chart, each with:
+   - price (read from axis)
+   - confidence: "high" (clear label), "medium" (inferred), or "low" (estimated)
+7. Up to 3 swing lows visible on the chart, each with:
+   - price (read from axis)
+   - confidence: "high" / "medium" / "low"
+8. Overall trend over visible candles: "up" (higher highs/lows), "down" (lower highs/lows), or "range" (sideways)
 
-If a value cannot be determined, use null.`,
+Rules:
+- Every price MUST be readable from the Y-axis scale. Do not guess.
+- If a value cannot be read, use null.
+- Swing highs/lows: max 3 each. Drop any you cannot clearly identify.
+- Confidence: "high" = price label directly visible next to the swing point; "medium" = inferred from grid; "low" = rough estimate.
+- Trend: judge from the visible candle sequence only.
+
+Respond with ONLY a raw JSON object, no markdown:
+{
+  "symbol": "BTCUSDT",
+  "timeframe": "15m",
+  "lastPrice": 67450.25,
+  "axisMin": 67000,
+  "axisMax": 68000,
+  "swingHighs": [{"price": 67800, "confidence": "high"}, {"price": 67650, "confidence": "medium"}],
+  "swingLows": [{"price": 67200, "confidence": "high"}, {"price": 67350, "confidence": "medium"}],
+  "trend": "up"
+}`,
           },
           {
             inlineData: {
@@ -200,77 +165,91 @@ If a value cannot be determined, use null.`,
     console.log(`[screenshot] visionModel=${visionModel} provider=${provider.type} latencyMs=${latencyMs} model=${result.model}`);
 
     const rawLlmResponse = result.text;
-
-    // Parse structured JSON from the LLM response
     const parsed = result.parsed as Record<string, unknown> | null;
 
+    // Extract and validate symbol
     let symbol = 'unknown';
     if (parsed?.symbol && typeof parsed.symbol === 'string' && parsed.symbol.trim().length > 0) {
       symbol = String(parsed.symbol).trim().toUpperCase();
     }
 
-    let timeframe = '15m';
-    if (parsed?.timeframe && ['15m', '1h', '4h', '1d'].includes(String(parsed.timeframe).toLowerCase())) {
-      timeframe = String(parsed.timeframe).toLowerCase();
+    // Extract and validate timeframe (nullable)
+    let timeframe: string | null = null;
+    const validTimeframes = ['15m', '1h', '4h', '1d', '1w'];
+    if (parsed?.timeframe && typeof parsed.timeframe === 'string') {
+      const tf = String(parsed.timeframe).trim().toLowerCase();
+      if (validTimeframes.includes(tf)) {
+        timeframe = tf;
+      }
     }
 
-    const textPrices = extractPricesFromText(rawLlmResponse);
-    const recentHigh =
-      parsed?.recentHigh != null ? Number(parsed.recentHigh) : textPrices.high;
-    const recentLow =
-      parsed?.recentLow != null ? Number(parsed.recentLow) : textPrices.low;
-    const currentPrice =
-      parsed?.currentPrice != null ? Number(parsed.currentPrice) : textPrices.current;
-
-    // Validate extracted price levels
-    const validationErrors: string[] = [];
-    const MIN_PRICE = 0.01;
-    const MAX_PRICE = 1_000_000;
-
-    if (recentHigh != null) {
-      if (!Number.isFinite(recentHigh)) validationErrors.push('recentHigh is not a valid number');
-      else if (recentHigh < MIN_PRICE || recentHigh > MAX_PRICE) validationErrors.push(`recentHigh ${recentHigh} outside sane range [${MIN_PRICE}, ${MAX_PRICE}]`);
-    }
-    if (recentLow != null) {
-      if (!Number.isFinite(recentLow)) validationErrors.push('recentLow is not a valid number');
-      else if (recentLow < MIN_PRICE || recentLow > MAX_PRICE) validationErrors.push(`recentLow ${recentLow} outside sane range [${MIN_PRICE}, ${MAX_PRICE}]`);
-    }
-    if (currentPrice != null) {
-      if (!Number.isFinite(currentPrice)) validationErrors.push('currentPrice is not a valid number');
-      else if (currentPrice < MIN_PRICE || currentPrice > MAX_PRICE) validationErrors.push(`currentPrice ${currentPrice} outside sane range [${MIN_PRICE}, ${MAX_PRICE}]`);
-    }
-    if (recentHigh != null && recentLow != null && recentHigh <= recentLow) {
-      validationErrors.push(`recentHigh (${recentHigh}) must be > recentLow (${recentLow})`);
+    // Extract and validate lastPrice
+    let lastPrice: number | null = null;
+    if (parsed?.lastPrice != null && Number.isFinite(parsed.lastPrice)) {
+      lastPrice = Number(parsed.lastPrice);
     }
 
-    if (validationErrors.length > 0) {
-      throw new Error(`Invalid price levels extracted: ${validationErrors.join('; ')}`);
+    // Extract and validate axisMin/axisMax
+    let axisMin: number | null = null;
+    let axisMax: number | null = null;
+    if (parsed?.axisMin != null && Number.isFinite(parsed.axisMin)) {
+      axisMin = Number(parsed.axisMin);
+    }
+    if (parsed?.axisMax != null && Number.isFinite(parsed.axisMax)) {
+      axisMax = Number(parsed.axisMax);
     }
 
-    const candles = generateSyntheticCandles(
-      {
-        high: Number.isFinite(recentHigh) ? recentHigh : null,
-        low: Number.isFinite(recentLow) ? recentLow : null,
-        current: Number.isFinite(currentPrice) ? currentPrice : null,
-      },
-      MAX_CANDLES_FROM_SCREENSHOT,
-    );
+    // Validate axis range
+    if (axisMin != null && axisMax != null && axisMin >= axisMax) {
+      axisMin = null;
+      axisMax = null;
+    }
 
-    let trend: 'bullish' | 'bearish' | 'range' = 'range';
-    if (parsed?.trend && ['bullish', 'bearish', 'range'].includes(String(parsed.trend).toLowerCase())) {
-      trend = String(parsed.trend).toLowerCase() as 'bullish' | 'bearish' | 'range';
+    // Extract and validate swing highs
+    const swingHighs: { price: number; confidence: 'low' | 'medium' | 'high' }[] = [];
+    if (Array.isArray(parsed?.swingHighs)) {
+      for (const item of parsed.swingHighs) {
+        if (!item || typeof item !== 'object') continue;
+        const price = Number(item.price);
+        const conf = String(item.confidence).toLowerCase();
+        if (!Number.isFinite(price) || !['low', 'medium', 'high'].includes(conf)) continue;
+        // Validate against axis range
+        if (axisMin != null && axisMax != null && (price < axisMin || price > axisMax)) continue;
+        swingHighs.push({ price, confidence: conf as 'low' | 'medium' | 'high' });
+        if (swingHighs.length >= 3) break;
+      }
+    }
+
+    // Extract and validate swing lows
+    const swingLows: { price: number; confidence: 'low' | 'medium' | 'high' }[] = [];
+    if (Array.isArray(parsed?.swingLows)) {
+      for (const item of parsed.swingLows) {
+        if (!item || typeof item !== 'object') continue;
+        const price = Number(item.price);
+        const conf = String(item.confidence).toLowerCase();
+        if (!Number.isFinite(price) || !['low', 'medium', 'high'].includes(conf)) continue;
+        // Validate against axis range
+        if (axisMin != null && axisMax != null && (price < axisMin || price > axisMax)) continue;
+        swingLows.push({ price, confidence: conf as 'low' | 'medium' | 'high' });
+        if (swingLows.length >= 3) break;
+      }
+    }
+
+    // Extract and validate trend
+    let trend: 'up' | 'down' | 'range' = 'range';
+    if (parsed?.trend && ['up', 'down', 'range'].includes(String(parsed.trend).toLowerCase())) {
+      trend = String(parsed.trend).toLowerCase() as 'up' | 'down' | 'range';
     }
 
     return {
-      candles,
       symbol,
       timeframe,
-      extractedLevels: {
-        recentHigh: Number.isFinite(recentHigh) ? recentHigh : null,
-        recentLow: Number.isFinite(recentLow) ? recentLow : null,
-        currentPrice: Number.isFinite(currentPrice) ? currentPrice : null,
-        trend,
-      },
+      lastPrice,
+      axisMin,
+      axisMax,
+      swingHighs,
+      swingLows,
+      trend,
       rawLlmResponse,
     };
   } catch (err) {
