@@ -3,24 +3,50 @@ import { useEffect, useRef, useState } from 'react';
 /**
  * Safely removes a TradingView widget, handling cases where the widget
  * may have already removed its own DOM nodes or the container is gone.
+ * Handles React 18 Strict Mode double-invoke in development.
  */
 function safeRemoveWidget(widget: any): void {
+  if (!widget) return;
+  
   try {
-    // Check if widget has a valid container before removing
-    if (widget._container_id) {
-      const container = document.getElementById(widget._container_id);
+    // First check if the widget's container still exists in the DOM
+    // TradingView widget stores container id in _containerId (not _container_id)
+    const containerId = widget._containerId || widget._container_id;
+    if (containerId) {
+      const container = document.getElementById(containerId);
       if (!container || !container.parentNode) {
         // Container already removed from DOM, widget likely cleaned itself up
         return;
       }
     }
-    widget.remove();
+    // Call widget's remove method
+    if (typeof widget.remove === 'function') {
+      widget.remove();
+    }
   } catch (err) {
-    // Ignore "node not a child" errors - widget already cleaned up
+    // Ignore "node not a child" / "removeChild" errors - widget already cleaned up
     const msg = err instanceof Error ? err.message : String(err);
     if (!msg.includes('not a child') && !msg.includes('removeChild')) {
       console.warn('[TradingViewChart] Widget remove warning:', msg);
     }
+  }
+}
+
+/**
+ * Force cleanup any leftover TradingView DOM nodes
+ * Used as a last resort when normal cleanup fails
+ */
+function forceCleanupContainer(containerId: string): void {
+  try {
+    const container = document.getElementById(containerId);
+    if (container) {
+      // Remove all children
+      while (container.firstChild) {
+        container.removeChild(container.firstChild);
+      }
+    }
+  } catch {
+    // Ignore - best effort cleanup
   }
 }
 
@@ -40,13 +66,22 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
   const widgetRef = useRef<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Track initialization to handle React 18 Strict Mode double-invoke
+  const initializedRef = useRef(false);
+  const cleanupInProgressRef = useRef(false);
 
   useEffect(() => {
+    // Skip if already initialized for this symbol/theme/height (React 18 Strict Mode double-invoke)
+    if (initializedRef.current && widgetRef.current) {
+      return;
+    }
+    
     let mounted = true;
     let scriptLoaded = false;
+    let widgetCreated = false;
 
     const loadWidget = async () => {
-      // Clean up previous widget
+      // Clean up previous widget if any
       if (widgetRef.current) {
         safeRemoveWidget(widgetRef.current);
         widgetRef.current = null;
@@ -105,6 +140,9 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
           enabled_features: [],
         });
 
+        widgetCreated = true;
+        initializedRef.current = true;
+
         // Widget loaded callback
         widgetRef.current.onChartReady(() => {
           if (mounted) setIsLoading(false);
@@ -131,15 +169,31 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
 
     return () => {
       mounted = false;
-      if (widgetRef.current) {
+      // Prevent concurrent cleanup calls
+      if (cleanupInProgressRef.current) return;
+      cleanupInProgressRef.current = true;
+      
+      // Only cleanup if widget was actually created
+      if (widgetRef.current && widgetCreated) {
         safeRemoveWidget(widgetRef.current);
-        widgetRef.current = null;
+      } else if (widgetRef.current) {
+        // Widget ref exists but wasn't fully created - force cleanup container
+        forceCleanupContainer(containerRef.current?.id ?? '');
       }
+      widgetRef.current = null;
+      
+      // Reset initialization flag when symbol/theme/height changes
+      // (This effect re-runs with new deps, so we allow re-initialization)
+      if (!mounted) {
+        initializedRef.current = false;
+      }
+      cleanupInProgressRef.current = false;
     };
   }, [symbol, theme, height]);
 
-  // Generate unique container ID
-  const containerId = useRef(`tv-chart-${symbol}`).current;
+  // Use a STABLE container ID that doesn't change with symbol
+  // This prevents React from creating a new DOM element on symbol change
+  const containerId = useRef('tv-chart-container').current;
 
   if (error) {
     return (
