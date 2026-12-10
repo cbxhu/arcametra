@@ -402,6 +402,57 @@ test('GET /api/cron/payments requires x-cron-secret and returns watcher summary'
   }
 });
 
+test('GET /api/calendar never triggers a feed fetch (read-only snapshot)', async () => {
+  let feedFetchCalls = 0;
+  const origFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = (async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const u = String(input);
+    if (u.includes('faireconomy.media')) {
+      feedFetchCalls += 1;
+      return new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return origFetch(input, { ...(_init as RequestInit) });
+  }) as typeof globalThis.fetch;
+
+  const server = await startTestServer({
+    verifyToken: async (token) =>
+      token === 'valid-token' ? { id: 'user-1', email: 'a@b.com' } : null,
+    notBannedDeps: {
+      checkBanned: async () => ({ banned: false, reason: null }),
+    },
+  });
+
+  try {
+    // No auth -> 401, and no fetch attempt.
+    const noAuth = await requestJson(server, '/api/calendar');
+    assert.equal(noAuth.status, 401);
+    assert.equal(feedFetchCalls, 0);
+
+    // With auth -> returns cached snapshot (empty on cold start), no fetch.
+    const ok = await requestJson(server, '/api/calendar', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(feedFetchCalls, 0, 'GET /api/calendar must not trigger a feed fetch');
+    assert.ok(Array.isArray(ok.body.events));
+    assert.ok(typeof ok.body.cacheAgeMs === 'number' || ok.body.cacheAgeMs === null);
+    assert.ok(typeof ok.body.stale === 'boolean');
+
+    // Calling again still does not fetch (read-only, no refresh trigger).
+    const again = await requestJson(server, '/api/calendar', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(again.status, 200);
+    assert.equal(feedFetchCalls, 0, 'repeat GET /api/calendar must not fetch');
+  } finally {
+    globalThis.fetch = origFetch;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRET= prefix', async () => {
   assert.equal(
     normalizeSecret(' "CRON_SECRET=5c90f60fd9a7a859\u200B" ', 'CRON_SECRET'),

@@ -3,7 +3,7 @@
 --
 -- Persists the last-good ForexFactory calendar snapshot in a single Supabase row
 -- so it survives Render cold starts (free tier sleeps). Read only when in-memory
--- snapshot is empty; upsert at most once every 2 hours.
+-- snapshot is empty; upsert at most once every 60 minutes.
 
 -- 1. Create the calendar_snapshot table (single row)
 create table if not exists public.calendar_snapshot (

@@ -6,6 +6,8 @@ import {
   eventId,
   filterEvents,
   FRED_MAPPINGS,
+  refreshCalendar,
+  resetCalendarStateForTests,
   type CalendarEvent,
 } from './calendar.js';
 
@@ -79,7 +81,7 @@ const RAW_FEED: Array<Record<string, unknown>> = [
 ];
 
 test.beforeEach(() => {
-  // No state to clear between tests for pure functions.
+  resetCalendarStateForTests();
 });
 
 test('normalizeEvents: valid rows are parsed with correct fields', () => {
@@ -243,4 +245,107 @@ test('getCalendarSnapshot: returns shape even before any refresh', () => {
   assert.equal(typeof snap.count, 'number');
   assert.ok(snap.lastRefreshedAt === null || typeof snap.lastRefreshedAt === 'string');
   assert.ok(typeof snap.stale === 'boolean');
+});
+
+// --- fetch-throttle / backoff tests ---
+
+/** Tracks how many times the mocked fetch was called (shared between mock and test). */
+interface FetchCounter {
+  count: number;
+}
+
+function mockFeedFetch(
+  status: number,
+  body: string,
+  counter: FetchCounter,
+): typeof globalThis.fetch {
+  const origFetch = globalThis.fetch.bind(globalThis);
+  const mock = async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> => {
+    counter.count += 1;
+    return new Response(body, { status, headers: { 'content-type': 'application/json' } });
+  };
+  globalThis.fetch = mock as typeof globalThis.fetch;
+  return origFetch;
+}
+
+test('refreshCalendar: fetches feed at most once per 60 minutes (TTL respected)', async () => {
+  const counter: FetchCounter = { count: 0 };
+  const origFetch = mockFeedFetch(200, JSON.stringify(RAW_FEED), counter);
+  try {
+    const first = await refreshCalendar(NOW);
+    assert.equal(counter.count, 1, 'first call should fetch');
+    assert.equal(first.fetched, true);
+
+    // Second call 30 minutes later — still within 60-min TTL, should NOT refetch.
+    const later = new Date(NOW.getTime() + 30 * 60 * 1000);
+    const second = await refreshCalendar(later);
+    assert.equal(counter.count, 1, 'second call within TTL should not refetch');
+    assert.equal(second.fetched, false);
+
+    // Third call 61 minutes later — outside TTL, should refetch.
+    const muchLater = new Date(NOW.getTime() + 61 * 60 * 1000);
+    const third = await refreshCalendar(muchLater);
+    assert.equal(counter.count, 2, 'third call outside TTL should refetch');
+    assert.equal(third.fetched, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('refreshCalendar: after HTTP 429, waits at least 10 minutes before retry', async () => {
+  const counter: FetchCounter = { count: 0 };
+  const origFetch = mockFeedFetch(429, 'Too Many Requests', counter);
+  try {
+    const first = await refreshCalendar(NOW);
+    assert.equal(counter.count, 1);
+    assert.equal(first.fetched, false);
+    assert.equal(first.snapshot.unavailable, true);
+
+    // Immediate retry — backoff active, no new fetch.
+    const second = await refreshCalendar(NOW);
+    assert.equal(counter.count, 1, 'immediate retry should not fetch (backoff)');
+    assert.equal(second.fetched, false);
+
+    // Retry 9 minutes later — still within 10-min backoff, no fetch.
+    const nineMinLater = new Date(NOW.getTime() + 9 * 60 * 1000);
+    const third = await refreshCalendar(nineMinLater);
+    assert.equal(counter.count, 1, '9-min retry should not fetch (backoff)');
+    assert.equal(third.fetched, false);
+
+    // Retry 10 minutes later — backoff elapsed, fetch is allowed (but 429s again).
+    const tenMinLater = new Date(NOW.getTime() + 10 * 60 * 1000);
+    const fourth = await refreshCalendar(tenMinLater);
+    assert.equal(counter.count, 2, '10-min retry should attempt fetch (backoff elapsed)');
+    assert.equal(fourth.fetched, false, '429 again: fetch attempted but not successful');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('refreshCalendar: on fetch failure keeps last good copy and marks stale', async () => {
+  // First: successful fetch populates snapshot.
+  const counter1: FetchCounter = { count: 0 };
+  const orig1 = mockFeedFetch(200, JSON.stringify(RAW_FEED), counter1);
+  try {
+    const first = await refreshCalendar(NOW);
+    assert.equal(first.fetched, true);
+    assert.equal(first.snapshot.stale, false);
+    assert.equal(first.snapshot.events.length, 6); // 8 raw - 1 empty title - 1 invalid date = 6 valid
+  } finally {
+    globalThis.fetch = orig1;
+  }
+
+  // Then: TTL expired (61 min later), fetch fails (500). Last good copy should be served, stale=true.
+  const counter2: FetchCounter = { count: 0 };
+  const orig2 = mockFeedFetch(500, 'Server Error', counter2);
+  try {
+    const second = await refreshCalendar(new Date(NOW.getTime() + 61 * 60 * 1000));
+    assert.equal(counter2.count, 1, 'fetch was attempted after TTL expiry');
+    assert.equal(second.fetched, false);
+    assert.equal(second.snapshot.stale, true, 'should mark stale on failure');
+    assert.equal(second.snapshot.events.length, 6, 'should keep last good events');
+    assert.ok(second.snapshot.lastError, 'should record last error');
+  } finally {
+    globalThis.fetch = orig2;
+  }
 });

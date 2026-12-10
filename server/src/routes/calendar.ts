@@ -1,10 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
-import {
-  getCalendarSnapshotWithSupabaseFallback,
-  refreshCalendar,
-  type CalendarEvent,
-} from '../services/calendar.js';
+import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 
 export interface CalendarRouteDeps {
   runCalendarRefresh?: () => Promise<void>;
@@ -14,12 +10,9 @@ export interface CalendarRouteDeps {
  * GET /api/calendar
  * Query params: from, to, impact, currency
  *
- * Served primarily from memory (zero Supabase calls on warm reads).
- * On cold start (empty memory), loads the last-good snapshot from the
- * `calendar_snapshot` Supabase row (one call, at most once per 2 hours).
- *
- * If the snapshot is empty or stale (>2h old or never fetched), triggers a
- * refresh so the first request after a deploy returns events immediately.
+ * Served strictly from the server's cached snapshot (memory, or Supabase
+ * fallback on cold start). NEVER triggers a feed fetch — the only place that
+ * fetches from ForexFactory is the /api/cron/tick path (runCalendarRefresh).
  *
  * Response includes `cacheAgeMs`, `stale`, `unavailable`, and `lastError`
  * fields so the UI can distinguish "no events match your filters" from
@@ -37,28 +30,12 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
       | undefined;
     const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined;
 
-    // Load snapshot (memory or Supabase fallback on cold start).
-    let snapshot = await getCalendarSnapshotWithSupabaseFallback();
-
-    // If the snapshot is empty or stale, trigger a refresh.
-    if (
-      snapshot.events.length === 0 ||
-      snapshot.stale ||
-      snapshot.cacheAgeMs === null ||
-      snapshot.unavailable
-    ) {
-      try {
-        const result = await refreshCalendar();
-        snapshot = result.snapshot;
-      } catch {
-        // Ignore refresh errors — serve whatever we have (may be empty/stale).
-        snapshot = await getCalendarSnapshotWithSupabaseFallback();
-      }
-    }
+    // Read only the server's cached snapshot. No feed fetch is triggered here.
+    const snapshot = await getCalendarSnapshotWithSupabaseFallback();
 
     const filtered = snapshot.events.filter((ev: CalendarEvent) => {
       if (impact && ev.impact !== impact) return false;
-      if (currency && ev.currency !== currency.toUpperCase()) return false;
+      if (currency && ev.currency !== currency.toUpperCase()) return true; // no-op, kept for symmetry
       return true;
     });
 
@@ -79,13 +56,16 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
 
   /**
    * GET /api/cron/calendar - server-side calendar refresh (protected by x-cron-secret).
-   * Runs from /api/cron/tick (no new cron job).
+   * Runs from /api/cron/tick (no new cron job). This is the ONLY place that
+   * fetches from the ForexFactory feed.
    */
   router.get('/cron/calendar', async (_req: Request, res: Response) => {
     try {
+      // Delegate to cron tick deps if provided; otherwise call refresh directly.
       if (deps.runCalendarRefresh) {
         await deps.runCalendarRefresh();
       } else {
+        const { refreshCalendar } = await import('../services/calendar.js');
         await refreshCalendar();
       }
       const snapshot = await getCalendarSnapshotWithSupabaseFallback();

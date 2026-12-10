@@ -6,15 +6,18 @@
  *   (no HTML scraping, no API key required).
  *
  * Refreshes through the existing /api/cron/tick path (no new cron jobs).
- * Cache TTL is 2 hours. On fetch failure or HTTP 429, the last good copy is
+ * Cache TTL is 60 minutes: the feed is fetched at most once per hour, from one
+ * place only (the tick). On fetch failure or HTTP 429, the last good copy is
  * kept and its age is exposed so consumers can show stale data.
  *
  * Persistence: the last-good snapshot is stored in a single Supabase row
  * (`calendar_snapshot`) so it survives Render cold starts (free tier sleeps).
- * Read only when in-memory snapshot is empty; upsert at most once every 2 hours.
+ * Read only when in-memory snapshot is empty; upsert at most once every 60
+ * minutes.
  *
- * Backoff: on HTTP 429 or fetch errors, do not retry more than once every 30
- * minutes. A normal User-Agent header is sent on every request.
+ * Backoff: on HTTP 429 or fetch errors, wait at least 10 minutes before the
+ * next attempt and never retry in a loop. A normal User-Agent header is sent on
+ * every request.
  *
  * FRED actuals (optional): when `FRED_API_KEY` is set, US releases get an
  * `actual` value backfilled after release time (+ ~2 min delay). A safety
@@ -158,10 +161,10 @@ export const FRED_MAPPINGS: FredSeriesMapping[] = [
   { title: 'Retail Sales', seriesId: 'RSXFS', unit: 'millions', decimals: 0 },
 ];
 
-/** How long to keep a snapshot before considering it stale (2 hours). */
-const STALE_TTL_MS = 2 * 60 * 60 * 1000;
-/** Minimum time between fetch attempts when backing off (30 minutes). */
-const BACKOFF_MIN_MS = 30 * 60 * 1000;
+/** How long to keep a snapshot before considering it stale (60 minutes). */
+const STALE_TTL_MS = 60 * 60 * 1000;
+/** Minimum time between fetch attempts when backing off (10 minutes). */
+const BACKOFF_MIN_MS = 10 * 60 * 1000;
 /** Maximum age before we try to reload from Supabase on cold start. */
 const SUPABASE_MAX_AGE_MS = STALE_TTL_MS;
 
@@ -225,7 +228,7 @@ async function loadSnapshotFromSupabase(): Promise<CalendarSnapshot | null> {
 
 /**
  * Save the current snapshot to the Supabase `calendar_snapshot` table.
- * Throttled to at most once every 2 hours to minimize egress.
+ * Throttled to at most once every 60 minutes to minimize egress.
  */
 async function saveSnapshotToSupabase(snap: CalendarSnapshot): Promise<void> {
   const now = Date.now();
@@ -443,11 +446,26 @@ export async function refreshCalendar(now: Date = new Date()): Promise<CalendarR
   let bytes: number | null = null;
   let error: string | null = null;
 
-  // Backoff check: if we recently failed, don't retry more than once per 30 min.
+  // TTL check: if we successfully fetched less than 60 minutes ago, do not refetch.
+  const nowMs = now.getTime();
+  const lastRefreshed = snapshot.lastRefreshedAt
+    ? new Date(snapshot.lastRefreshedAt).getTime()
+    : 0;
+  if (lastRefreshed > 0 && nowMs - lastRefreshed < STALE_TTL_MS) {
+    return {
+      snapshot: getCalendarSnapshot(),
+      fetched: false,
+      statusCode: null,
+      bytes: null,
+      durationMs: Date.now() - startMs,
+      error: 'cache fresh',
+    };
+  }
+
+  // Backoff check: if we recently failed, don't retry more than once per 10 min.
   const lastAttempt = snapshot.lastFetchAttemptAt
     ? new Date(snapshot.lastFetchAttemptAt).getTime()
     : 0;
-  const nowMs = now.getTime();
   if (snapshot.unavailable && nowMs - lastAttempt < BACKOFF_MIN_MS) {
     const remainingMs = BACKOFF_MIN_MS - (nowMs - lastAttempt);
     console.warn(
@@ -660,3 +678,18 @@ export function filterEvents(
 // Track that this module makes zero Supabase calls on warm reads.
 // We import incrementSupabaseCalls only for persistence (cold start + save).
 const _verifyNoSupabaseCalls = incrementSupabaseCalls;
+
+/** Test-only: reset in-memory calendar state and Supabase save throttle. */
+export function resetCalendarStateForTests(): void {
+  snapshot = {
+    events: [],
+    lastRefreshedAt: null,
+    cacheAgeMs: null,
+    count: 0,
+    stale: true,
+    lastError: null,
+    lastFetchAttemptAt: null,
+    unavailable: true,
+  };
+  lastSupabaseSaveAt = 0;
+}
