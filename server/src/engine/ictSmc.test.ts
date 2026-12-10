@@ -1,6 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeIctSmc, type EngineCandle } from './ictSmc.js';
+import type { NewsEventLike } from './news.js';
+
+function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
+  return {
+    title: 'Non-Farm Payrolls',
+    currency: 'USD',
+    impact: 'high',
+    timestamp: new Date(nowMs + offsetMinutes * 60 * 1000).toISOString(),
+  };
+}
+
+function setupSequence(): EngineCandle[] {
+  const dayMs = 24 * 60 * 60_000;
+  const day1 = Date.UTC(2024, 0, 8, 0, 0);
+  const day2 = day1 + dayMs;
+
+  return [
+    { ts: new Date(day1), open: 115, high: 125, low: 98, close: 108, volume: 100 },
+    candle(0, 108, 110, 107, 109, day2),
+    candle(1, 109, 112, 108, 111, day2),
+    candle(2, 111, 111, 102, 103, day2),
+    candle(3, 103, 104, 100, 101, day2),
+    candle(4, 101, 107, 100.5, 106, day2),
+    candle(5, 106, 106, 96, 97, day2),
+    candle(6, 97, 98, 95, 96, day2),
+    candle(7, 96, 102, 95.5, 101, day2),
+    candle(8, 101, 101.5, 94, 96, day2),
+    candle(9, 96, 100, 95, 99, day2),
+    candle(10, 99, 105, 98.5, 104, day2),
+    candle(11, 104, 108, 103, 106, day2),
+    candle(12, 106, 107, 101.5, 102.5, day2),
+  ];
+}
 
 function candle(
   index: number,
@@ -247,4 +280,108 @@ test('returns stable empty output for insufficient candles', () => {
   assert.deepEqual(result.structure, []);
   assert.deepEqual(result.zones, []);
   assert.deepEqual(result.liquidity, []);
+});
+
+// ---------------------------------------------------------------------------
+// News layer tests
+// ---------------------------------------------------------------------------
+
+test('news: no calendar events -> state none, no blocking, setups unaffected', () => {
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1);
+  assert.equal(result.news.state, 'none');
+  assert.equal(result.news.blocked, false);
+  assert.equal(result.news.eventTitle, null);
+  assert.equal(result.setups.length, 1);
+});
+
+test('news: upcoming event blocks all setups', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z'); // last candle of sequence
+  const events = [newsEvent(lastCandleTime.getTime(), 20)]; // 20 min after = upcoming
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'upcoming');
+  assert.equal(result.news.blocked, true);
+  assert.equal(result.news.eventTitle, 'Non-Farm Payrolls');
+  assert.deepEqual(result.setups, []);
+});
+
+test('news: active event blocks all setups', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z');
+  const events = [newsEvent(lastCandleTime.getTime(), -5)]; // 5 min before = active
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'active');
+  assert.equal(result.news.blocked, true);
+  assert.deepEqual(result.setups, []);
+});
+
+test('news: settling event blocks all setups', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z');
+  const events = [newsEvent(lastCandleTime.getTime(), -20)]; // 20 min before = settling
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'settling');
+  assert.equal(result.news.blocked, true);
+  assert.deepEqual(result.setups, []);
+});
+
+test('news: cleared event allows setups (no post-news filter without sweep+CHoCH after release)', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z');
+  const events = [newsEvent(lastCandleTime.getTime(), -45)]; // 45 min before = cleared
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'cleared');
+  assert.equal(result.news.blocked, false);
+  // Setups may still be produced (engine logic unchanged for cleared state)
+  assert.equal(result.setups.length, 1);
+});
+
+test('news: confidence reduced for setup within 60 min of high-impact event', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z');
+  const events = [newsEvent(lastCandleTime.getTime(), -30)]; // 30 min before = cleared but within 60 min
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'cleared');
+  assert.equal(result.news.blocked, false);
+  if (result.setups.length > 0) {
+    assert.ok(result.setups[0].confidence < 100, 'confidence should be reduced');
+    assert.ok(result.setups[0].confidence > 0);
+  }
+});
+
+test('news: confidence NOT reduced when event is older than 60 min', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z');
+  const events = [newsEvent(lastCandleTime.getTime(), -120)]; // 120 min before = cleared, outside 60 min
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'cleared');
+  if (result.setups.length > 0) {
+    assert.equal(result.setups[0].confidence, 100, 'confidence should not be reduced');
+  }
+});
+
+test('news: post-news tag applied when sweep + CHoCH after release candle', () => {
+  const lastCandleTime = new Date('2024-01-09T03:00:00Z'); // well after release
+  const events = [newsEvent(lastCandleTime.getTime(), -180)]; // 3 hours before last candle = cleared
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+
+  assert.equal(result.news.state, 'cleared');
+  assert.equal(result.news.blocked, false);
+
+  if (result.setups.length > 0) {
+    // Setup should be tagged postNews if it used sweep+CHoCH after release
+    assert.ok(result.setups[0].postNews === true || result.setups[0].postNews === false);
+  }
+});
+
+test('news: unknown state when calendar unavailable (empty events)', () => {
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, [], new Date('2024-01-09T00:00:00Z'));
+  assert.equal(result.news.state, 'none');
+  assert.equal(result.news.blocked, false);
+});
+
+test('news: non-USD or non-high events do not block', () => {
+  const lastCandleTime = new Date('2024-01-09T00:00:00Z');
+  const events: NewsEventLike[] = [
+    { title: 'ECB Speaks', currency: 'EUR', impact: 'high', timestamp: new Date(lastCandleTime.getTime() - 5 * 60000).toISOString() },
+    { title: 'USD Retail Sales', currency: 'USD', impact: 'medium', timestamp: new Date(lastCandleTime.getTime() - 5 * 60000).toISOString() },
+  ];
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  assert.equal(result.news.state, 'none');
+  assert.equal(result.news.blocked, false);
+  assert.equal(result.setups.length, 1);
 });

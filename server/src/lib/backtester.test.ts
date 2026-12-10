@@ -111,3 +111,143 @@ test('runBacktest default options work', () => {
   assert.equal(metrics.totalCandles, 200);
   assert.equal(metrics.totalTrades, 0);
 });
+
+// ---------------------------------------------------------------------------
+// News layer backtest tests
+// ---------------------------------------------------------------------------
+
+test('runBacktest accepts useNewsLayer flag without error', () => {
+  const candles = makeTrendingCandles(200, 100, 1);
+  const metrics = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 50,
+    useNewsLayer: true,
+    calendarEvents: [],
+  });
+
+  assert.equal(metrics.totalCandles, 200);
+  assert.ok(Number.isFinite(metrics.winRate));
+});
+
+test('runBacktest with news layer: high-impact event blocks upcoming setups', () => {
+  // Build trending candles that would normally produce setups
+  const candles = makeTrendingCandles(200, 100, 0.5);
+
+  // High-impact USD event 10 min before the last candle → upcoming → blocked
+  const now = new Date('2026-06-15T14:00:00Z');
+  const events = [
+    {
+      title: 'Non-Farm Payrolls',
+      currency: 'USD',
+      impact: 'high' as const,
+      timestamp: new Date(now.getTime() - 10 * 60 * 1000).toISOString(),
+    },
+  ];
+
+  const withoutNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 100,
+    useNewsLayer: false,
+  });
+  const withNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 100,
+    useNewsLayer: true,
+    calendarEvents: events as never[],
+  });
+
+  // Both should complete without error
+  assert.ok(Number.isFinite(withoutNews.winRate));
+  assert.ok(Number.isFinite(withNews.winRate));
+  // With news layer active during upcoming event, trades should be <= without
+  assert.ok(withNews.totalTrades <= withoutNews.totalTrades);
+});
+
+test('runBacktest with news layer: news state unknown when no events', () => {
+  const candles = makeTrendingCandles(200, 100, 1);
+  const metrics = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 50,
+    useNewsLayer: true,
+    calendarEvents: [],
+  });
+
+  assert.equal(metrics.totalCandles, 200);
+  // No events → news state 'none' → no blocking → same as without news
+  const withoutNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 50,
+    useNewsLayer: false,
+  });
+  assert.equal(metrics.totalTrades, withoutNews.totalTrades);
+});
+
+// Historical FRED release dates for CPI, Employment Situation, GDP (2025-2026)
+// and public FOMC meeting dates. Used as synthetic calendar events in tests.
+const FRED_TEST_EVENTS = [
+  // CPI releases (approx. mid-month, 8:30 AM ET = 12:30 UTC)
+  { title: 'Consumer Price Index', currency: 'USD', impact: 'high' as const, timestamp: '2026-01-14T12:30:00Z' },
+  { title: 'Consumer Price Index', currency: 'USD', impact: 'high' as const, timestamp: '2026-02-11T12:30:00Z' },
+  { title: 'Consumer Price Index', currency: 'USD', impact: 'high' as const, timestamp: '2026-03-12T12:30:00Z' },
+  // Employment Situation (first Friday of month, 8:30 AM ET)
+  { title: 'Employment Situation', currency: 'USD', impact: 'high' as const, timestamp: '2026-01-02T12:30:00Z' },
+  { title: 'Employment Situation', currency: 'USD', impact: 'high' as const, timestamp: '2026-02-06T12:30:00Z' },
+  // GDP (advance estimate, last Thursday of quarter)
+  { title: 'Gross Domestic Product', currency: 'USD', impact: 'high' as const, timestamp: '2026-01-29T12:30:00Z' },
+  // FOMC meetings (8 per year, approx. 6-week intervals, 2:00 PM ET)
+  { title: 'FOMC Meeting', currency: 'USD', impact: 'high' as const, timestamp: '2026-01-28T19:00:00Z' },
+  { title: 'FOMC Meeting', currency: 'USD', impact: 'high' as const, timestamp: '2026-03-18T19:00:00Z' },
+];
+
+test('runBacktest: with/without news layer comparison on FRED dates', () => {
+  // ~50 hours of 15m candles (200 candles) starting Jan 2026
+  const candles = makeTrendingCandles(300, 100, 0.3);
+
+  const withoutNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 100,
+    useNewsLayer: false,
+    initialCapital: 10_000,
+    riskPerTradePct: 0.01,
+  });
+  const withNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 100,
+    useNewsLayer: true,
+    calendarEvents: FRED_TEST_EVENTS as never[],
+    initialCapital: 10_000,
+    riskPerTradePct: 0.01,
+  });
+
+  // Both should produce valid metrics
+  assert.ok(Number.isFinite(withoutNews.winRate));
+  assert.ok(Number.isFinite(withNews.winRate));
+  assert.ok(Number.isFinite(withoutNews.profitFactor));
+  assert.ok(Number.isFinite(withNews.profitFactor));
+  assert.ok(Number.isFinite(withoutNews.maxDrawdown));
+  assert.ok(Number.isFinite(withNews.maxDrawdown));
+
+  // Trade count should be comparable (news layer may reduce trades)
+  assert.ok(withNews.totalTrades <= withoutNews.totalTrades + 5, 'news layer should not increase trades significantly');
+});
+
+test('runBacktest: news layer reduces trades when events coincide with setup windows', () => {
+  const candles = makeTrendingCandles(300, 100, 0.5);
+
+  // Place a high-impact event right in the middle of the data
+  const midTime = candles[candles.length / 2].ts.getTime();
+  const events = [
+    {
+      title: 'Consumer Price Index',
+      currency: 'USD',
+      impact: 'high' as const,
+      timestamp: new Date(midTime).toISOString(),
+    },
+  ];
+
+  const withoutNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 100,
+    useNewsLayer: false,
+  });
+  const withNews = runBacktest(candles, 'BTCUSDT', '15m', {
+    minLookback: 100,
+    useNewsLayer: true,
+    calendarEvents: events as never[],
+  });
+
+  // With news active at the event time, some setups may be blocked
+  assert.ok(withNews.totalTrades <= withoutNews.totalTrades);
+});

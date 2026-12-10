@@ -14,6 +14,7 @@
  */
 
 import type { EngineCandle, EngineOutput } from './ictSmc.js';
+import type { NewsEventLike } from './news.js';
 import { analyzeIctSmc } from './ictSmc.js';
 import { analyzeIctSmcWithHtfBias } from './ictSmcEnhancements.js';
 import { extractMarkers, extractAllMarkers, type EngineMarker } from './markers.js';
@@ -111,11 +112,15 @@ export function runMultiTfAnalysis(
   options?: {
     lookback?: number; // max bars per timeframe (default 500)
     swingSize?: number;
+    newsEvents?: NewsEventLike[]; // calendar events for news layer (in-memory snapshot only)
+    now?: Date | string; // reference time for news state (defaults to last candle time)
   },
 ): MultiTfResult {
   const startTime = Date.now();
   const lookback = options?.lookback ?? 500;
   const swingSize = options?.swingSize ?? 3;
+  const newsEvents = options?.newsEvents;
+  const now = options?.now;
 
   // Cap lookback at 500 per TF
   const cappedLookback = Math.min(lookback, 500);
@@ -133,24 +138,27 @@ export function runMultiTfAnalysis(
   const candles4h = aggregateCandlesToTimeframe(sourceCandles15m, '4h').slice(-cappedLookback);
   const candles1d = aggregateCandlesToTimeframe(sourceCandles15m, '1d').slice(-cappedLookback);
 
+  // Reference time: last 15m candle time, or provided `now`
+  const nowTime = now ?? (recent15m.length > 0 ? recent15m[recent15m.length - 1].ts : new Date());
+
   // Run engine on each timeframe with HTF bias
   // 15m has no HTF (it's the base), 1h uses 4h, 4h uses 1d, 1d uses 1d
   const outputs = new Map<string, EngineOutput>();
 
   // 1d - highest, no HTF bias
-  const out1d = analyzeIctSmc(symbol, '1d', candles1d, swingSize);
+  const out1d = analyzeIctSmc(symbol, '1d', candles1d, swingSize, newsEvents, nowTime);
   outputs.set('1d', out1d);
 
   // 4h - HTF is 1d
-  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize);
+  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime);
   outputs.set('4h', out4h);
 
   // 1h - HTF is 4h
-  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize);
+  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime);
   outputs.set('1h', out1h);
 
   // 15m - HTF is 1h
-  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize);
+  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime);
   outputs.set('15m', out15m);
 
   // Build candles map for marker extraction

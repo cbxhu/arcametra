@@ -34,6 +34,7 @@ import {
 } from '../services/plans.js';
 import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { llmFriendlyError } from '../lib/llm.js';
+import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 import {
   consumeLiveSessionQuota,
   getLiveSessionQuota,
@@ -89,6 +90,14 @@ interface AnalyzeResponse {
       }>;
       setupFlow: TopDownResult['setupFlow'];
     };
+  };
+  // NEWS layer (from in-memory calendar snapshot only)
+  news?: {
+    state: 'none' | 'upcoming' | 'active' | 'settling' | 'cleared' | 'unknown';
+    eventTitle: string | null;
+    eventTimeUtc: string | null;
+    minutesUntil: number | null;
+    blocked: boolean;
   };
 }
 
@@ -215,13 +224,26 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
 
       const lastCandleTime15m = sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString();
 
+      // Fetch calendar events from in-memory snapshot (no new fetch, no Supabase on warm reads).
+      let calendarEvents: CalendarEvent[] = [];
+      try {
+        const snapshot = await getCalendarSnapshotWithSupabaseFallback();
+        calendarEvents = snapshot.events;
+      } catch (err) {
+        // Calendar unavailable → engine will treat as 'none' state (no blocking).
+        console.warn('[analyze] calendar snapshot unavailable:', err instanceof Error ? err.message : err);
+      }
+
       // Use multi-TF cache keyed by symbol|lastCandleTime15m
       const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m);
       let multiTfResult: MultiTfResult;
       if (cachedMultiTf) {
         multiTfResult = cachedMultiTf;
       } else {
-        multiTfResult = runMultiTfAnalysis(rawSymbol, sourceCandles15m);
+        multiTfResult = runMultiTfAnalysis(rawSymbol, sourceCandles15m, {
+          newsEvents: calendarEvents,
+          now: lastCandleTime15m,
+        });
         setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult);
       }
 
@@ -338,6 +360,11 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           },
         },
       };
+
+      // NEWS layer from the engine output (requested timeframe)
+      if (requestedOutput?.news) {
+        responsePayload.news = requestedOutput.news;
+      }
 
       // ETag/304 support
       const etag = generateETag(responsePayload);

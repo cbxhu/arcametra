@@ -32,8 +32,15 @@ function createMockOutput(overrides: Partial<EngineOutput> = {}): EngineOutput {
       { type: 'CHoCH', price: 1985, ts: '2024-01-01T03:00:00.000Z' },
     ],
     setups: [
-      { direction: 'long', entry: 1993, stop: 1980, targets: [2010], rr: 2.5 },
+      { direction: 'long', entry: 1993, stop: 1980, targets: [2010], rr: 2.5, confidence: 100, postNews: false },
     ],
+    news: {
+      state: 'none',
+      eventTitle: null,
+      eventTimeUtc: null,
+      minutesUntil: null,
+      blocked: false,
+    },
     htfTrend: 'bullish',
     ...overrides,
   };

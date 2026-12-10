@@ -42,6 +42,8 @@ interface AnalysisChartProps {
   fetchedAt?: string | null;
   /** Whether the market for this symbol is currently open (used for staleness badge). */
   marketOpen?: boolean;
+  /** NEWS layer state from the server. */
+  news?: { state: string; blocked: boolean; eventTitle?: string | null; minutesUntil?: number | null } | null;
   onRefresh: () => void;
   onTimeframeChange?: (timeframe: string) => void;
   forceResetView?: number;
@@ -413,6 +415,7 @@ export function AnalysisChart({
   lastCandleTime = null,
   fetchedAt = null,
   marketOpen = false,
+  news = null,
   onRefresh,
   onTimeframeChange,
   forceResetView,
@@ -1141,6 +1144,16 @@ export function AnalysisChart({
                 {feedStatus === 'error' && <span className="pill pill-warn">Feed error</span>}
                 {livePriceError && <span className="pill pill-warn">Price error</span>}
                 {workerReady && <span className="pill pill-info">Worker: Active</span>}
+                {news?.blocked && news?.eventTitle && (
+                  <span className="pill pill-warn">
+                    {news.state === 'upcoming'
+                      ? `High-impact event in ${news.minutesUntil} min: ${news.eventTitle}`
+                      : `News active: ${news.eventTitle}`}
+                  </span>
+                )}
+                {news?.blocked && !news?.eventTitle && (
+                  <span className="pill pill-warn">Paused for news</span>
+                )}
               </>
             ) : (
               <span className="pill pill-warn">No analysis run yet</span>
@@ -1216,31 +1229,47 @@ export function AnalysisChart({
       })()}
 
       {/* Setup Stage Card */}
-      {workerReady && activeSetup && (
-        <div className="setup-stage-card">
+      {news?.blocked ? (
+        <div className="setup-stage-card setup-paused">
           <div className="setup-stage-header">
-            <span className="setup-model-badge">{activeSetup.model.toUpperCase()}</span>
-            <span className="setup-stage-label">{activeSetup.stage.toUpperCase()}</span>
-          </div>
-          <div className="setup-stage-progress">
-            <div
-              className="setup-stage-bar"
-              style={{ width: `${((getStageProgress(activeSetup.stage) / 4) * 100)}%` }}
-            />
-            <span className="setup-stage-steps">{getStageProgress(activeSetup.stage)}/4</span>
+            <span className="setup-model-badge">NEWS</span>
+            <span className="setup-stage-label">PAUSED</span>
           </div>
           <div className="setup-stage-details">
-            {activeSetup.direction !== 'neutral' && (
-              <span className={`setup-dir ${activeSetup.direction}`}>{activeSetup.direction.toUpperCase()}</span>
-            )}
-            {activeSetup.entryPrice && <span>Entry: {formatPrice(activeSetup.entryPrice)}</span>}
-            {activeSetup.stopPrice && <span>SL: {formatPrice(activeSetup.stopPrice)}</span>}
-            {activeSetup.targetPrice && <span>TP: {formatPrice(activeSetup.targetPrice)}</span>}
-            {activeSetup.sweptPool && Number.isFinite(activeSetup.sweptPool.price) && (
-              <span>Swept: {Number(activeSetup.sweptPool.price).toFixed(2)} ({String(activeSetup.sweptPool.timeframe ?? '')})</span>
-            )}
+            <span className="paused-msg">
+              {news.state === 'upcoming'
+                ? `High-impact event in ${news.minutesUntil} min. New setups paused.`
+                : `Market reacting to news. New setups paused.`}
+            </span>
           </div>
         </div>
+      ) : (
+        workerReady && activeSetup && (
+          <div className="setup-stage-card">
+            <div className="setup-stage-header">
+              <span className="setup-model-badge">{activeSetup.model.toUpperCase()}</span>
+              <span className="setup-stage-label">{activeSetup.stage.toUpperCase()}</span>
+            </div>
+            <div className="setup-stage-progress">
+              <div
+                className="setup-stage-bar"
+                style={{ width: `${((getStageProgress(activeSetup.stage) / 4) * 100)}%` }}
+              />
+              <span className="setup-stage-steps">{getStageProgress(activeSetup.stage)}/4</span>
+            </div>
+            <div className="setup-stage-details">
+              {activeSetup.direction !== 'neutral' && (
+                <span className={`setup-dir ${activeSetup.direction}`}>{activeSetup.direction.toUpperCase()}</span>
+              )}
+              {activeSetup.entryPrice && <span>Entry: {formatPrice(activeSetup.entryPrice)}</span>}
+              {activeSetup.stopPrice && <span>SL: {formatPrice(activeSetup.stopPrice)}</span>}
+              {activeSetup.targetPrice && <span>TP: {formatPrice(activeSetup.targetPrice)}</span>}
+              {activeSetup.sweptPool && Number.isFinite(activeSetup.sweptPool.price) && (
+                <span>Swept: {Number(activeSetup.sweptPool.price).toFixed(2)} ({String(activeSetup.sweptPool.timeframe ?? '')})</span>
+              )}
+            </div>
+          </div>
+        )
       )}
 
       {/* Timeframe bar */}

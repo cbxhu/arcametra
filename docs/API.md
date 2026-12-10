@@ -53,6 +53,13 @@ Quota-gated. Server fetches candles itself from exchange (Binance/Coinbase). Cli
   "quota": { "monthlyLimit": 5, "used": 1, "remaining": 4 },
   "liveSessionQuota": { "windowMinutes": 60, "limit": 3, "used": 1, "remaining": 2, "unlimited": false },
   "disclaimer": "Not financial advice.",
+  "news": {
+    "state": "none|upcoming|active|settling|cleared|unknown",
+    "eventTitle": "Non-Farm Payrolls",
+    "eventTimeUtc": "2026-12-11T13:30:00Z",
+    "minutesUntil": 20,
+    "blocked": true
+  },
   "multiTf": {
     "timeframes": {
       "15m": { "symbol": "BTCUSDT", "timeframe": "15m", "trend": "bullish", "levels": [], "zones": [], "liquidity": [], "structure": [], "setups": [], "htfTrend": "bullish" },
@@ -130,6 +137,54 @@ Quota-gated. Server fetches candles itself. NVIDIA NIM vision extracts levels fr
 ### Quota consumption
 - User monthly analysis quota is consumed ONLY after a successful provider call.
 - Provider failures do NOT reduce quota.
+
+## NEWS layer (ICT/SMC engine)
+
+The engine consults the in-memory economic calendar snapshot before emitting setups.
+Only **high-impact USD** events count by default (configurable). Times are UTC.
+
+### `newsState(now, events)` — pure function
+
+Returns one of: `none`, `upcoming`, `active`, `settling`, `cleared`, `unknown`.
+
+| State | Meaning | Blocked? |
+|-------|---------|----------|
+| `none` | No relevant events in calendar | No |
+| `upcoming` | High-impact USD event within next 30 min | **Yes** |
+| `active` | First 15 min after release | **Yes** |
+| `settling` | Past active window; first 15m candle after release not yet cleared | **Yes** |
+| `cleared` | Event old enough; no blocking | No |
+| `unknown` | Calendar unavailable/empty — do not block or change anything | No |
+
+### Engine behavior
+
+- **upcoming / active**: No new entry setups are emitted. `news.blocked = true` with event name and time.
+- **settling**: No new entries.
+- **cleared + recent event**: A setup is allowed only if there was a liquidity sweep + CHoCH after the release candle. Tagged `"post-news"`. Stop is recalculated beyond the news wick; RR recomputed; dropped if RR < 2.
+- **Confidence**: Any setup within 60 min of a high-impact USD event has its confidence score reduced (~30%).
+
+### Response field
+
+`POST /api/analyze` and `POST /api/analyze-screenshot` include a top-level `news` object:
+```json
+{
+  "news": {
+    "state": "upcoming",
+    "eventTitle": "Non-Farm Payrolls",
+    "eventTimeUtc": "2026-12-11T13:30:00Z",
+    "minutesUntil": 20,
+    "blocked": true
+  }
+}
+```
+
+The UI shows a banner ("High-impact USD event in 20 min. New setups paused.") and the trade idea card shows "Paused for news" instead of entry/stop/target when blocked.
+
+### Backtester
+
+`POST /api/backtest` accepts `useNewsLayer` (boolean). When true, the news layer is applied on each engine run. Historical FRED release dates (CPI, Employment Situation, GDP) and public FOMC meeting dates are used as test calendar events.
+
+---
 
 ## POST /api/chat — AI chat (cloud, NVIDIA NIM)
 

@@ -251,6 +251,12 @@ export interface AnalyzeSuccessResponse {
   disclaimer: string;
   multiTf?: MultiTfResult;
   liveSessionQuota?: MeResponse['liveSessionQuota'];
+  news?: {
+    state: string;
+    blocked: boolean;
+    eventTitle?: string | null;
+    minutesUntil?: number | null;
+  };
 }
 
 export interface ScreenshotAnalysisResponse {
@@ -272,6 +278,12 @@ export interface ScreenshotAnalysisResponse {
   };
   source: string;
   disclaimer: string;
+  news?: {
+    state: string;
+    blocked: boolean;
+    eventTitle?: string | null;
+    minutesUntil?: number | null;
+  };
 }
 
 export interface ApiErrorPayload {

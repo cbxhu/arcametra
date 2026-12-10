@@ -15,6 +15,7 @@
  */
 
 import type { EngineCandle } from '../engine/ictSmc.js';
+import type { NewsEventLike } from '../engine/news.js';
 import { analyzeIctSmc } from '../engine/ictSmc.js';
 
 export interface BacktestTrade {
@@ -147,11 +148,15 @@ export function runBacktest(
     minLookback?: number;
     initialCapital?: number;
     riskPerTradePct?: number;
+    useNewsLayer?: boolean; // when true, apply the NEWS layer to each engine run
+    calendarEvents?: NewsEventLike[]; // calendar events (from in-memory snapshot or test data)
   },
 ): BacktestMetrics {
   const minLookback = options?.minLookback ?? 50;
   const initialCapital = options?.initialCapital ?? 10_000;
   const riskPerTradePct = options?.riskPerTradePct ?? 0.01;
+  const useNewsLayer = options?.useNewsLayer ?? false;
+  const calendarEvents = options?.calendarEvents ?? [];
 
   const trades: BacktestTrade[] = [];
   let inTrade = false;
@@ -214,7 +219,10 @@ export function runBacktest(
 
     // No open trade: run engine on candles[0..i] to check for a setup.
     const window = candles.slice(0, i + 1);
-    const output = analyzeIctSmc(symbol, timeframe, window);
+    const now = candles[i].ts;
+    const output = useNewsLayer && calendarEvents.length > 0
+      ? analyzeIctSmc(symbol, timeframe, window, 3, calendarEvents, now)
+      : analyzeIctSmc(symbol, timeframe, window);
     const setup = output.setups[0];
     if (!setup) continue;
 

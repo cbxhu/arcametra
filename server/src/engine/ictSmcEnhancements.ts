@@ -5,6 +5,7 @@ import type {
   EngineSetup,
   EngineZone,
 } from './ictSmc.js';
+import type { NewsEventLike } from './news.js';
 import { analyzeIctSmc, averageTrueRange } from './ictSmc.js';
 
 /**
@@ -96,15 +97,18 @@ export function analyzeIctSmcWithHtfBias(
   candles: EngineCandle[],
   htfCandles?: EngineCandle[],
   swingSize = 3,
+  newsEvents?: NewsEventLike[],
+  now?: Date | string,
 ): EngineOutput {
-  const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize);
+  const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize, newsEvents, now);
 
   // No HTF candles → no bias filter, but still attach confidence scores
   if (!htfCandles || htfCandles.length < 50) {
-    const setupsWithConfidence = ltfOutput.setups.map((setup) => ({
+    let setupsWithConfidence = ltfOutput.setups.map((setup) => ({
       ...setup,
       confidence: computeSetupConfidence(setup, candles, ltfOutput),
     }));
+    setupsWithConfidence = applyNewsConfidence(setupsWithConfidence, newsEvents, now);
     return { ...ltfOutput, setups: setupsWithConfidence, htfTrend: 'range' };
   }
 
@@ -121,10 +125,11 @@ export function analyzeIctSmcWithHtfBias(
   // 'range' → no filter
 
   // Attach confidence scores to each setup
-  const setupsWithConfidence = filteredSetups.map((setup) => ({
+  let setupsWithConfidence = filteredSetups.map((setup) => ({
     ...setup,
     confidence: computeSetupConfidence(setup, candles, ltfOutput),
   }));
+  setupsWithConfidence = applyNewsConfidence(setupsWithConfidence, newsEvents, now);
 
   return {
     ...ltfOutput,
@@ -134,13 +139,38 @@ export function analyzeIctSmcWithHtfBias(
 }
 
 /**
+ * Reduce confidence for setups within 60 minutes of a high-impact USD event.
+ */
+function applyNewsConfidence(
+  setups: EngineSetup[],
+  newsEvents?: NewsEventLike[],
+  now?: Date | string,
+): EngineSetup[] {
+  if (!newsEvents || newsEvents.length === 0 || setups.length === 0) return setups;
+
+  const nowRaw = now ?? new Date();
+  const nowTime = nowRaw instanceof Date ? nowRaw : new Date(nowRaw);
+  const nowMs = nowTime.getTime();
+
+  for (const setup of setups) {
+    for (const ev of newsEvents) {
+      if (ev.impact !== 'high' || ev.currency !== 'USD') continue;
+      const eventTimeMs = new Date(ev.timestamp).getTime();
+      const minsSince = Math.abs(nowMs - eventTimeMs) / 60000;
+      if (minsSince <= 60) {
+        setup.confidence = Math.round(setup.confidence * 0.7);
+        break; // only reduce once
+      }
+    }
+  }
+
+  return setups;
+}
+
+/**
  * Extended interfaces via declaration merging on the existing engine module.
  */
 declare module './ictSmc.js' {
-  interface EngineSetup {
-    /** Confidence score 0-100 based on confluence factors (zone, sweep, CHoCH, equilibrium, RR). */
-    confidence?: number;
-  }
   interface EngineOutput {
     /** Higher-timeframe trend used as a bias filter (range = no bias). */
     htfTrend?: 'bullish' | 'bearish' | 'range';

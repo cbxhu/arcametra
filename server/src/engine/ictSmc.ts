@@ -41,6 +41,18 @@ export interface EngineSetup {
   stop: number;
   targets: number[];
   rr: number;
+  /** Confidence score 0-100. Reduced for setups near high-impact news. */
+  confidence: number;
+  /** True if this setup qualified under post-news rules (sweep + CHoCH after release candle). */
+  postNews: boolean;
+}
+
+export interface EngineNews {
+  state: 'none' | 'upcoming' | 'active' | 'settling' | 'cleared' | 'unknown';
+  eventTitle: string | null;
+  eventTimeUtc: string | null;
+  minutesUntil: number | null;
+  blocked: boolean;
 }
 
 export interface EngineOutput {
@@ -52,6 +64,7 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  news: EngineNews;
 }
 
 interface Swing {
@@ -76,6 +89,8 @@ interface InternalLiquidity extends EngineLiquidity {
   sweptIndex: number | null;
   source: 'equal' | 'pdh' | 'pdl' | 'pwh' | 'pwl' | 'swing';
 }
+
+import { newsState, type NewsEventLike, type NewsState } from './news.js';
 
 function roundPrice(value: number): number {
   return Number(value.toFixed(8));
@@ -571,18 +586,102 @@ function buildSetup(
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
       rr,
+      confidence: 100,
+      postNews: false,
     },
   ];
 }
 
 /**
+ * Apply post-news rules to a set of candidate setups.
+ *
+ * Requires: liquidity sweep + CHoCH after the release candle.
+ * Recalculates stop beyond the news wick, recomputes RR, drops if RR < 2.
+ * Tags qualifying setups with postNews: true.
+ */
+function applyPostNewsRules(
+  setups: EngineSetup[],
+  candles: EngineCandle[],
+  event: NewsEventLike,
+  internalStructure: InternalStructure[],
+  internalLiquidity: InternalLiquidity[],
+): EngineSetup[] {
+  const eventTimeMs = new Date(event.timestamp).getTime();
+
+  // Find the release candle (the 15m candle containing the event time).
+  const releaseCandleIdx = candles.findIndex((c) => {
+    const cStart = c.ts.getTime();
+    const cEnd = cStart + 15 * 60 * 1000; // 15-minute candle
+    return eventTimeMs >= cStart && eventTimeMs < cEnd;
+  });
+
+  if (releaseCandleIdx === -1) return setups;
+
+  const releaseCandle = candles[releaseCandleIdx];
+  const newsHigh = releaseCandle.high;
+  const newsLow = releaseCandle.low;
+
+  const filtered: EngineSetup[] = [];
+  for (const setup of setups) {
+    const direction = setup.direction;
+
+    // CHoCH must exist for this direction and be after the release candle.
+    const choch = [...internalStructure]
+      .reverse()
+      .find((e) => e.type === 'CHoCH' && e.direction === direction);
+    if (!choch || choch.eventIndex <= releaseCandleIdx) continue;
+
+    // Must have a liquidity sweep on the required side after the release candle.
+    const requiredSweepSide: 'high' | 'low' = direction === 'long' ? 'low' : 'high';
+    const sweep = internalLiquidity.find(
+      (l) =>
+        l.side === requiredSweepSide &&
+        l.swept &&
+        l.sweptIndex !== null &&
+        l.sweptIndex > releaseCandleIdx,
+    );
+    if (!sweep) continue;
+
+    // Recalculate stop beyond the news wick.
+    let newStop: number;
+    if (direction === 'long') {
+      newStop = Math.min(setup.stop, newsLow * 0.999);
+    } else {
+      newStop = Math.max(setup.stop, newsHigh * 1.001);
+    }
+
+    const risk = direction === 'long' ? setup.entry - newStop : newStop - setup.entry;
+    if (!Number.isFinite(risk) || risk <= 0) continue;
+
+    const reward = Math.abs(setup.targets[0] - setup.entry);
+    const newRr = roundPrice(reward / risk);
+    if (!Number.isFinite(newRr) || newRr < 2) continue;
+
+    filtered.push({
+      ...setup,
+      stop: roundPrice(newStop),
+      rr: newRr,
+      postNews: true,
+    });
+  }
+
+  return filtered;
+}
+
+/**
  * Pure ICT/SMC analysis engine: candles in, structured analysis JSON out.
+ *
+ * @param newsEvents - Optional calendar events (from the in-memory snapshot only).
+ *   Only high-impact USD events count by default.
+ * @param now - Optional reference time (defaults to last candle time). Used for news state.
  */
 export function analyzeIctSmc(
   symbol: string,
   timeframe: string,
   input: EngineCandle[],
   swingSize = 3,
+  newsEvents?: NewsEventLike[],
+  now?: Date | string,
 ): EngineOutput {
   const candles = [...input]
     .filter(
@@ -593,6 +692,10 @@ export function analyzeIctSmc(
         Number.isFinite(c.close),
     )
     .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+
+  const lastCandle = candles.at(-1);
+  const nowRaw = now ?? lastCandle?.ts ?? new Date();
+  const nowTime = nowRaw instanceof Date ? nowRaw : new Date(nowRaw);
 
   const tolerance = getTolerance(candles);
   const points = detectSwings(candles, swingSize);
@@ -629,7 +732,7 @@ export function analyzeIctSmc(
     levels.push({ type: 'equilibrium', price: dealingRange.equilibrium });
   }
 
-  const setups = buildSetup(
+  let setups = buildSetup(
     candles,
     trend,
     points,
@@ -638,6 +741,38 @@ export function analyzeIctSmc(
     internalStructure,
     dealingRange?.equilibrium ?? null,
   );
+
+  // ---- News layer ----
+  const newsResult = newsState(nowTime, newsEvents ?? []);
+
+  // Block new entries for upcoming, active, and settling states.
+  if (newsResult.state === 'upcoming' || newsResult.state === 'active' || newsResult.state === 'settling') {
+    setups = [];
+  } else if (newsResult.state === 'cleared' && newsResult.event) {
+    // Post-news: require sweep + CHoCH after the release candle, recalc stop/RR.
+    setups = applyPostNewsRules(setups, candles, newsResult.event, internalStructure, internalLiquidity);
+  }
+
+  // Reduce confidence for setups within 60 minutes of a high-impact USD event.
+  const newsEvent = newsResult.event;
+  if (newsEvent && newsEvent.impact === 'high' && newsEvent.currency === 'USD' && setups.length > 0) {
+    const eventTimeMs = new Date(newsEvent.timestamp).getTime();
+    const nowMs = nowTime.getTime();
+    const minsSince = Math.abs(nowMs - eventTimeMs) / 60000;
+    if (minsSince <= 60) {
+      for (const s of setups) {
+        s.confidence = Math.round(s.confidence * 0.7); // reduce to ~70%
+      }
+    }
+  }
+
+  const newsOutput: EngineNews = {
+    state: newsResult.state,
+    eventTitle: newsResult.event?.title ?? null,
+    eventTimeUtc: newsResult.event?.timestamp ?? null,
+    minutesUntil: newsResult.minutesUntil,
+    blocked: newsResult.blocked,
+  };
 
   return {
     symbol,
@@ -648,5 +783,6 @@ export function analyzeIctSmc(
     liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
     structure: internalStructure.map(({ type, price, ts }) => ({ type, price, ts })),
     setups,
+    news: newsOutput,
   };
 }

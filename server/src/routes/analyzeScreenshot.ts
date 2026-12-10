@@ -19,6 +19,7 @@ import {
 } from '../services/plans.js';
 import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { checkUserCooldown, llmFriendlyError } from '../lib/llm.js';
+import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 
 export interface SavedAnalysis {
   id: string;
@@ -142,13 +143,29 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
       const normalizedSymbol = (symbol ?? 'unknown').trim() || 'unknown';
       const normalizedTimeframe = (timeframe ?? '15m').trim() || '15m';
 
+      // Fetch calendar events from in-memory snapshot for the NEWS layer.
+      let calendarEvents: CalendarEvent[] = [];
+      try {
+        const snapshot = await getCalendarSnapshotWithSupabaseFallback();
+        calendarEvents = snapshot.events;
+      } catch (err) {
+        console.warn('[screenshot] calendar snapshot unavailable:', err instanceof Error ? err.message : err);
+      }
+
       // Step 3: Run ICT/SMC engine on the extracted candles
       // Use cached output if available (same extracted candles = same result).
       const cachedEngine = getCachedEngineOutput(normalizedSymbol, normalizedTimeframe, candles);
       const result: EngineOutput = cachedEngine
         ? cachedEngine
         : (() => {
-            const r = analyzeIctSmc(normalizedSymbol, normalizedTimeframe, candles);
+            const r = analyzeIctSmc(
+              normalizedSymbol,
+              normalizedTimeframe,
+              candles,
+              3,
+              calendarEvents,
+              new Date().toISOString(),
+            );
             setCachedEngineOutput(normalizedSymbol, normalizedTimeframe, candles, r);
             return r;
           })();
@@ -266,6 +283,7 @@ export function createAnalyzeScreenshotRouter(deps: AnalyzeScreenshotRouteDeps =
         extractedLevels,
         source: 'screenshot',
         disclaimer: 'Not financial advice. Screenshot-extracted prices are approximate.',
+        news: result.news,
       });
     } catch (err) {
       // Never surface raw provider JSON to the client. Log full details

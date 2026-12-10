@@ -25,6 +25,13 @@ function makeOutput(symbol = 'BTCUSDT', timeframe = '15m'): EngineOutput {
     liquidity: [],
     structure: [],
     setups: [],
+    news: {
+      state: 'none',
+      eventTitle: null,
+      eventTimeUtc: null,
+      minutesUntil: null,
+      blocked: false,
+    },
   };
 }
 

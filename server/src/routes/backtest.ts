@@ -28,12 +28,13 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
       return;
     }
 
-    const { symbol, timeframe, lookbackDays, initialCapital, riskPerTradePct } = req.body as {
+    const { symbol, timeframe, lookbackDays, initialCapital, riskPerTradePct, useNewsLayer } = req.body as {
       symbol?: string;
       timeframe?: string;
       lookbackDays?: number;
       initialCapital?: number;
       riskPerTradePct?: number;
+      useNewsLayer?: boolean;
     };
 
     if (!symbol || !isSupportedSymbol(symbol)) {
@@ -97,6 +98,7 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
         minLookback: 100,
         initialCapital,
         riskPerTradePct,
+        useNewsLayer: useNewsLayer ?? false,
       });
 
       const { symbol: _mSymbol, timeframe: _mTimeframe, ...restMetrics } = metrics;

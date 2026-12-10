@@ -54,6 +54,7 @@ export function AnalysisPage() {
   const [candles, setCandles] = useState<CandleItem[]>([]);
   const [engineOutput, setEngineOutput] = useState<EngineOutput | null>(null);
   const [multiTf, setMultiTf] = useState<MultiTfResult | null>(null);
+  const [news, setNews] = useState<{ state: string; blocked: boolean; eventTitle?: string | null; minutesUntil?: number | null } | null>(null);
   const [serverExplanation, setServerExplanation] = useState<string | null>(null);
   const [chartCached, setChartCached] = useState(false);
   const [chartDelayed, setChartDelayed] = useState(false);
@@ -243,6 +244,9 @@ export function AnalysisPage() {
       if (res.multiTf) {
         setMultiTf(res.multiTf);
       }
+      if (res.news) {
+        setNews(res.news);
+      }
       setServerExplanation(res.analysis.explanation ?? null);
       const explanation = res.analysis.explanation ? ` ${res.analysis.explanation}` : '';
       setResultMsg(
@@ -381,6 +385,7 @@ export function AnalysisPage() {
                 void loadCandles(symbol, timeframe, { forceFresh: true });
               }}
               onTimeframeChange={setTimeframe}
+              news={news}
             />
           </div>
         </CardContent>

@@ -48,6 +48,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
   // Decimal places detected from result prices
   const [axisDecimals, setAxisDecimals] = useState<number | null>(null);
+  const [newsBlocked, setNewsBlocked] = useState(false);
 
   const handleFileChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -104,6 +105,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const res = await uploadScreenshot(accessToken, base64, file.type);
 
       setResult(res);
+      setNewsBlocked(!!res.news?.blocked);
       if (res.quota) {
         setRemainingQuota({
           used: res.quota.used ?? 0,
@@ -592,7 +594,12 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
           {/* 5. Trade idea card */}
           <div className="mt-4 p-4 bg-surface border border-border rounded-xl">
             <h4 className="section-title">Trade Idea</h4>
-            {validSetup ? (
+            {newsBlocked ? (
+              <div className="text-center text-muted text-sm py-4">
+                <span className="pill pill-warn inline-block mb-2">Paused for news</span>
+                <p>High-impact event nearby — new trade setups are paused.</p>
+              </div>
+            ) : validSetup ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-text">
