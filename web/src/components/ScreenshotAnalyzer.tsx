@@ -3,7 +3,6 @@ import type { EngineOutput, ScreenshotAnalysisResponse } from '../lib/api';
 import { uploadScreenshot, ApiError } from '../lib/api';
 import {
   buildKeyLevels,
-  detectDecimals,
   findValidSetup,
   formatPrice,
   levelColor,
@@ -45,9 +44,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
   const [editMode, setEditMode] = useState(false);
   const [userSymbol, setUserSymbol] = useState('');
   const [userTimeframe, setUserTimeframe] = useState('');
-
-  // Decimal places detected from result prices
-  const [axisDecimals, setAxisDecimals] = useState<number | null>(null);
   const [newsBlocked, setNewsBlocked] = useState(false);
 
   const handleFileChange = useCallback(
@@ -60,7 +56,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       setEditMode(false);
       setUserSymbol('');
       setUserTimeframe('');
-      setAxisDecimals(null);
 
       if (!selected) return;
 
@@ -89,7 +84,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setEditMode(false);
     setUserSymbol('');
     setUserTimeframe('');
-    setAxisDecimals(null);
 
     try {
       const base64 = await new Promise<string>((resolve, reject) => {
@@ -117,37 +111,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       // Initialize editable symbol/timeframe from vision result
       setUserSymbol(res.analysis.symbol ?? '');
       setUserTimeframe(res.analysis.timeframe ?? '');
-
-      // Detect decimals from all prices in the result
-      const prices: number[] = [];
-      if (res.extractedLevels.recentHigh != null) prices.push(res.extractedLevels.recentHigh);
-      if (res.extractedLevels.recentLow != null) prices.push(res.extractedLevels.recentLow);
-      if (res.extractedLevels.currentPrice != null) prices.push(res.extractedLevels.currentPrice);
-      const eng = res.analysis.result_json as EngineOutput | undefined;
-      if (eng?.levels) {
-        for (const l of eng.levels) {
-          if (Number.isFinite(l.price)) prices.push(l.price);
-        }
-      }
-      if (eng?.zones) {
-        for (const z of eng.zones) {
-          if (Number.isFinite(z.top)) prices.push(z.top);
-          if (Number.isFinite(z.bottom)) prices.push(z.bottom);
-        }
-      }
-      if (eng?.setups) {
-        for (const s of eng.setups) {
-          if (Number.isFinite(s.entry)) prices.push(s.entry);
-          if (Number.isFinite(s.stop)) prices.push(s.stop);
-          for (const t of s.targets) {
-            if (Number.isFinite(t)) prices.push(t);
-          }
-        }
-      }
-      if (prices.length > 0) {
-        const d = detectDecimals(prices);
-        if (d > 0) setAxisDecimals(d);
-      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 402) {
@@ -177,7 +140,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setEditMode(false);
     setUserSymbol('');
     setUserTimeframe('');
-    setAxisDecimals(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -190,7 +152,6 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
     setEditMode(false);
     setUserSymbol('');
     setUserTimeframe('');
-    setAxisDecimals(null);
     void handleUpload();
   }, [file, handleUpload]);
 
@@ -234,7 +195,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       const cp = result.extractedLevels.currentPrice;
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(`Read from your chart: ${sym}, ${tf}, last price ${cp != null ? formatPrice(cp, axisDecimals ?? undefined) : '—'}`, pad, y);
+      ctx.fillText(`Read from your chart: ${sym}, ${tf}, last price ${cp != null ? formatPrice(cp) : '—'}`, pad, y);
       y += lineH * 1.5;
 
       // Bias
@@ -261,7 +222,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       ctx.fillText('Key Levels', pad, y);
       y += lineH;
 
-      const levels = buildKeyLevels(result, axisDecimals ?? undefined);
+      const levels = buildKeyLevels(result);
       ctx.font = '13px sans-serif';
       for (const lv of levels) {
         ctx.fillStyle = lv.color;
@@ -289,10 +250,10 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       if (validSetup) {
         const rrStr = `1:${validSetup.rr.toFixed(1)}`;
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(`Entry ${formatPrice(validSetup.entry, axisDecimals ?? undefined)}  Stop ${formatPrice(validSetup.stop, axisDecimals ?? undefined)}  Target ${formatPrice(validSetup.targets[0], axisDecimals ?? undefined)}  RR ${rrStr}`, pad, y);
+        ctx.fillText(`Entry ${formatPrice(validSetup.entry)}  Stop ${formatPrice(validSetup.stop)}  Target ${formatPrice(validSetup.targets[0])}  RR ${rrStr}`, pad, y);
         y += lineH;
         ctx.fillStyle = '#94a3b8';
-        ctx.fillText(`Invalidated if price reaches ${formatPrice(validSetup.stop, axisDecimals ?? undefined)}`, pad, y);
+        ctx.fillText(`Invalidated if price reaches ${formatPrice(validSetup.stop)}`, pad, y);
       } else {
         ctx.fillText('The engine did not find a setup with at least 1:2 risk-to-reward.', pad, y);
       }
@@ -327,7 +288,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
       link.click();
     };
     img.src = previewUrl;
-  }, [previewUrl, result, axisDecimals, userSymbol, userTimeframe]);
+  }, [previewUrl, result, userSymbol, userTimeframe]);
 
   /** Build key levels list: zones + levels, sorted high to low, max 8. */
   const keyLevels = useMemo(() => {
@@ -347,7 +308,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         if (!Number.isFinite(z.top) || !Number.isFinite(z.bottom) || z.top <= z.bottom) continue;
         items.push({
           label: shortLabel(z.type),
-          price: `${formatPrice(z.bottom, axisDecimals ?? undefined)} – ${formatPrice(z.top, axisDecimals ?? undefined)}`,
+          price: `${formatPrice(z.bottom)} – ${formatPrice(z.top)}`,
           color: levelColor(z.type),
           meaning: levelMeaning(z.type),
           sortPrice: (z.top + z.bottom) / 2,
@@ -360,7 +321,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
         if (!Number.isFinite(l.price)) continue;
         items.push({
           label: shortLabel(l.type),
-          price: formatPrice(l.price, axisDecimals ?? undefined),
+          price: formatPrice(l.price),
           color: levelColor(l.type),
           meaning: levelMeaning(l.type),
           sortPrice: l.price,
@@ -370,7 +331,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
 
     items.sort((a, b) => b.sortPrice - a.sortPrice);
     return items.slice(0, MAX_LEVELS);
-  }, [result, axisDecimals]);
+  }, [result]);
 
   /** Best valid setup with RR >= 2. */
   const validSetup = useMemo(() => {
@@ -496,7 +457,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
               <span className="font-mono text-accent">
                 {', last price ' +
                   (result.extractedLevels.currentPrice != null
-                    ? formatPrice(result.extractedLevels.currentPrice, axisDecimals ?? undefined)
+                    ? formatPrice(result.extractedLevels.currentPrice)
                     : '—')}
               </span>
             </div>
@@ -603,13 +564,13 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-text">
-                    Entry {formatPrice(validSetup.entry, axisDecimals ?? undefined)}
+                    Entry {formatPrice(validSetup.entry)}
                   </span>
                   <span className="font-mono text-text">
-                    Stop {formatPrice(validSetup.stop, axisDecimals ?? undefined)}
+                    Stop {formatPrice(validSetup.stop)}
                   </span>
                   <span className="font-mono text-text">
-                    Target {formatPrice(validSetup.targets[0], axisDecimals ?? undefined)}
+                    Target {formatPrice(validSetup.targets[0])}
                   </span>
                   <span className="font-mono font-bold text-accent">
                     1:{validSetup.rr.toFixed(1)}
@@ -618,7 +579,7 @@ export function ScreenshotAnalyzer({ accessToken }: ScreenshotAnalyzerProps) {
                 <p className="text-sm text-text">
                   Invalidated if price reaches{' '}
                   <span className="font-mono text-accent">
-                    {formatPrice(validSetup.stop, axisDecimals ?? undefined)}
+                    {formatPrice(validSetup.stop)}
                   </span>
                   .
                 </p>

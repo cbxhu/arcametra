@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildKeyLevels,
-  detectDecimals,
   findValidSetup,
   formatPrice,
   levelColor,
@@ -79,26 +78,6 @@ test('formatPrice: auto-detect for mid prices', () => {
 test('formatPrice: auto-detect for small prices', () => {
   assert.equal(formatPrice(12.345), '12.35'); // >= 10 -> 2 decimals
   assert.equal(formatPrice(1.2345), '1.234'); // < 10 -> 3 decimals
-});
-
-// ---------------------------------------------------------------------------
-// detectDecimals
-// ---------------------------------------------------------------------------
-
-test('detectDecimals: gold prices (2 decimals)', () => {
-  assert.equal(detectDecimals([2648.75, 2640.50, 2645.30]), 2);
-});
-
-test('detectDecimals: forex prices (5 decimals)', () => {
-  assert.equal(detectDecimals([1.08456, 1.08457]), 5);
-});
-
-test('detectDecimals: stock prices (2 decimals)', () => {
-  assert.equal(detectDecimals([150.25, 149.80]), 2);
-});
-
-test('detectDecimals: whole numbers return 0', () => {
-  assert.equal(detectDecimals([100, 200, 300]), 0);
 });
 
 // ---------------------------------------------------------------------------

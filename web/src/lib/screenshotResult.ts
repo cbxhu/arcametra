@@ -56,20 +56,6 @@ export function formatPrice(price: number, decimals?: number): string {
   return price.toFixed(decimals);
 }
 
-/** Detect max decimal places across an array of prices. */
-export function detectDecimals(prices: number[]): number {
-  let maxDecimals = 0;
-  for (const p of prices) {
-    if (!Number.isFinite(p)) continue;
-    const str = p.toString();
-    const dotIdx = str.indexOf('.');
-    if (dotIdx === -1) continue;
-    const decimals = str.length - dotIdx - 1;
-    if (decimals > maxDecimals) maxDecimals = decimals;
-  }
-  return maxDecimals;
-}
-
 /** Short label for a zone/level type. */
 export function shortLabel(type: string): string {
   const k = (type ?? '').toLowerCase();
