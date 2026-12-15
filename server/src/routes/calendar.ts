@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
-import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
+import { getCalendarSnapshotWithSupabaseFallback, refreshCalendar, type CalendarEvent } from '../services/calendar.js';
 
 export interface CalendarRouteDeps {
   runCalendarRefresh?: () => Promise<void>;
@@ -10,9 +10,7 @@ export interface CalendarRouteDeps {
  * GET /api/calendar
  * Query params: from, to, impact, currency
  *
- * Served strictly from the server's cached snapshot (memory, or Supabase
- * fallback on cold start). NEVER triggers a feed fetch — the only place that
- * fetches from ForexFactory is the /api/cron/tick path (runCalendarRefresh).
+ * Served from the cached biquote snapshot, refreshed on demand when stale.
  *
  * Response includes `cacheAgeMs`, `stale`, `unavailable`, and `lastError`
  * fields so the UI can distinguish "no events match your filters" from
@@ -30,8 +28,12 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
       | undefined;
     const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined;
 
-    // Read only the server's cached snapshot. No feed fetch is triggered here.
-    const snapshot = await getCalendarSnapshotWithSupabaseFallback();
+    // Refresh when empty or older than an hour; refreshCalendar() has its own TTL and backoff.
+    let snapshot = await getCalendarSnapshotWithSupabaseFallback();
+    if (snapshot.cacheAgeMs === null || snapshot.cacheAgeMs > 60 * 60 * 1000) {
+      await refreshCalendar();
+      snapshot = await getCalendarSnapshotWithSupabaseFallback();
+    }
 
     const filtered = snapshot.events.filter((ev: CalendarEvent) => {
       if (impact && ev.impact !== impact) return false;
@@ -49,7 +51,7 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
       stale: snapshot.stale,
       unavailable: snapshot.unavailable,
       lastError: snapshot.lastError,
-      source: 'ForexFactory (weekly feed) + FRED actuals (US only)',
+      source: 'biquote.io economic calendar',
       disclaimer: 'Data from third-party sources, may be delayed or wrong. Not financial advice.',
     });
   });
@@ -57,7 +59,7 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
   /**
    * GET /api/cron/calendar - server-side calendar refresh (protected by x-cron-secret).
    * Runs from /api/cron/tick (no new cron job). This is the ONLY place that
-   * fetches from the ForexFactory feed.
+   * fetches from the biquote feed.
    */
   router.get('/cron/calendar', async (_req: Request, res: Response) => {
     try {

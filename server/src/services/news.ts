@@ -175,47 +175,35 @@ export function generateEconomicCalendar(now: Date = new Date()): Array<{
 }
 
 /**
- * Parses an RSS feed URL into a list of news items.
- * Uses the browser/fetch-compatible RSS XML parsing.
+ * Market news from biquote (GET /api/news/market).
+ * The docs do not publish the response shape, so common field names are accepted.
  */
-export async function fetchRSSFeed(url: string): Promise<Array<{
-  title: string;
-  url: string;
-  summary: string;
-  published_at: string;
-}>> {
-  try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Arcametra/1.0' },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) return [];
-    const xml = await res.text();
+export function parseBiquoteNews(data: unknown): Array<{ source: string; title: string; url: string; summary: string | null; published_at: string }> {
+  const body = data as any;
+  const list: any[] = Array.isArray(body) ? body : body?.items ?? body?.articles ?? body?.news ?? body?.results ?? [];
+  return list.flatMap((row) => {
+    const title = String(row?.title ?? row?.headline ?? '').trim();
+    const url = String(row?.url ?? row?.link ?? '').trim();
+    if (!title || !/^https?:\/\//.test(url)) return [];
+    const date = new Date(row.publishedAt ?? row.published_at ?? row.published ?? row.pubDate ?? row.timestamp ?? row.time ?? Date.now());
+    const summary = String(row.summary ?? row.description ?? '').replace(/<[^>]*>/g, '').trim();
+    return [{
+      source: String(row.source?.name ?? row.source ?? 'biquote'),
+      title,
+      url,
+      summary: summary ? summary.slice(0, 500) : null,
+      published_at: (Number.isNaN(date.getTime()) ? new Date() : date).toISOString(),
+    }];
+  });
+}
 
-    // Simple RSS item extraction without external XML parser
-    const items: Array<{ title: string; url: string; summary: string; published_at: string }> = [];
-    const itemRegex = /<item[^>]*>([\s\S]*?)<\/item>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = itemRegex.exec(xml)) !== null && items.length < 20) {
-      const itemXml = match[1];
-      const titleMatch = itemXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-      const linkMatch = itemXml.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
-      const descMatch = itemXml.match(/<description[^>]*>([\s\S]*?)<\/description>/i);
-      const pubMatch = itemXml.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
-
-      const title = titleMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
-      const link = linkMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
-      const summary = descMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
-      const publishedAt = pubMatch?.[1] ? new Date(pubMatch[1]).toISOString() : new Date().toISOString();
-
-      if (title && link) {
-        items.push({ title, url: link, summary, published_at: publishedAt });
-      }
-    }
-    return items;
-  } catch {
-    return [];
-  }
+export async function fetchBiquoteNews() {
+  const res = await fetch('https://biquote.io/api/news/market?maxResults=50', {
+    headers: { 'User-Agent': 'Arcametra/1.0' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`biquote news HTTP ${res.status}`);
+  return parseBiquoteNews(await res.json());
 }
 
 /**
@@ -344,90 +332,47 @@ export async function pollNews(
 
   // NOTE: Synthetic calendar events are no longer inserted by the news poller.
   // Economic calendar data comes exclusively from the calendar service
-  // (ForexFactory weekly feed + FRED actuals) via /api/calendar.
+  // (biquote feed) via /api/calendar.
   // The generateEconomicCalendar() function is retained for reference but
   // no longer called here.
 
-  // 2. RSS feeds (free, no API key)
-  const rssFeeds = [
-    'https://www.investing.com/rss/news.rss',
-    'https://www.coindesk.com/arc/outboundfeeds/rss/',
-  ];
+  try {
+    const items = await fetchBiquoteNews();
+    if (items.length === 0) return { inserted, skipped, errors: ['biquote news returned no items'] };
 
-  for (const feedUrl of rssFeeds) {
-    try {
-      const items = await fetchRSSFeed(feedUrl);
-      const source = new URL(feedUrl).hostname.replace('www.', '');
+    const { data: existing, error: readErr } = await supabase
+      .from('news_items')
+      .select('url')
+      .in('url', items.map((i) => i.url));
+    if (readErr) errors.push(`dedup read failed: ${readErr.message}`);
+    const seen = new Set((existing ?? []).map((r) => r.url));
 
-      if (items.length === 0) continue;
-
-      // Fetch all existing URLs for this source in one query
-      const existingUrls: Set<string> = new Set();
-      const { data: existingRows, error: readErr } = await supabase
-        .from('news_items')
-        .select('url')
-        .eq('source', source);
-
-      if (readErr) {
-        errors.push(`RSS dedup read failed (${source}): ${readErr.message}`);
-      } else {
-        for (const row of existingRows ?? []) {
-          if (row.url) existingUrls.add(row.url);
-        }
+    const fresh: typeof items = [];
+    for (const item of items) {
+      if (seen.has(item.url)) {
+        skipped += 1;
+        continue;
       }
-
-      const newItems: NewsItemInsert[] = [];
-      for (const item of items) {
-        if (existingUrls.has(item.url)) {
-          skipped += 1;
-          continue;
-        }
-
-        newItems.push({
-          source,
-          title: item.title,
-          url: item.url,
-          summary: item.summary?.slice(0, 500) ?? null,
-          markets: ['neutral'],
-          lean: 'neutral',
-          importance: 1,
-          published_at: item.published_at,
-          event_time: null,
-        });
-      }
-
-      // Tag in batches (up to 10 per LLM request) to reduce LLM calls.
-      const taggable = newItems.map((item) => ({
-        title: item.title,
-        summary: item.summary ?? '',
-        source,
-      }));
-      const batchTags = await tagNewsBatch(taggable);
-      const useLlmTags = batchTags !== null;
-
-      for (let i = 0; i < newItems.length; i += 1) {
-        const tags = useLlmTags && batchTags ? batchTags[i] : null;
-
-        newItems[i] = {
-          ...newItems[i],
-          markets: tags?.markets ?? ['neutral'],
-          lean: tags?.lean ?? 'neutral',
-          importance: tags?.importance ?? 1,
-        };
-      }
-
-      // Batch insert new RSS items
-      if (newItems.length > 0) {
-        const { error } = await supabase.from('news_items').insert(newItems);
-        if (error) {
-          errors.push(`RSS batch insert failed (${source}): ${error.message}`);
-        } else {
-          inserted += newItems.length;
-        }
-      }
-    } catch (err) {
-      errors.push(`RSS poll failed (${feedUrl}): ${err instanceof Error ? err.message : 'Unknown'}`);
+      seen.add(item.url);
+      fresh.push(item);
     }
+
+    const tags = await tagNewsBatch(fresh.map((i) => ({ title: i.title, summary: i.summary ?? '', source: i.source })));
+    const rows: NewsItemInsert[] = fresh.map((item, i) => ({
+      ...item,
+      markets: tags?.[i]?.markets ?? ['neutral'],
+      lean: tags?.[i]?.lean ?? 'neutral',
+      importance: tags?.[i]?.importance ?? 1,
+      event_time: null,
+    }));
+
+    if (rows.length > 0) {
+      const { error } = await supabase.from('news_items').insert(rows);
+      if (error) errors.push(`insert failed: ${error.message}`);
+      else inserted = rows.length;
+    }
+  } catch (err) {
+    errors.push(`biquote news poll failed: ${err instanceof Error ? err.message : 'Unknown'}`);
   }
 
   return { inserted, skipped, errors };

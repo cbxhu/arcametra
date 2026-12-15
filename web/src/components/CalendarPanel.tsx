@@ -163,8 +163,7 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
             <h2 className="text-xl font-bold text-gradient">Economic Calendar</h2>
           </div>
           <p className="text-muted text-sm">
-            Upcoming economic events with Previous, Forecast, and Actual. Data from ForexFactory
-            (weekly feed) with FRED-verified actuals for US releases.
+            Upcoming economic events with Previous, Forecast, and Actual. Data from biquote.io.
           </p>
         </div>
         <button
@@ -286,7 +285,7 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
             <p className="text-lg text-muted font-medium">No calendar events found.</p>
             {calendarMeta?.total === 0 ? (
               <p className="text-muted text-sm">
-                The ForexFactory feed returned no events. Try again later.
+                The biquote feed returned no events. Try again later.
               </p>
             ) : (
               <p className="text-muted text-sm">

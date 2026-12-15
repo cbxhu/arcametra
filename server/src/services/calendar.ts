@@ -330,13 +330,13 @@ export async function refreshCalendar(now: Date = new Date()): Promise<CalendarR
 
   try {
     const fetchStart = Date.now();
-    // Fetch high-impact events from major economies (US, EU, GB, JP, TR)
+    // Fetch all events from major economies (US, EU, GB, JP, TR)
     const rawEvents = await fetchBiquoteCalendar(
       undefined, // from
       undefined, // to
       'US,EU,GB,JP,TR', // countries
-      'high', // importance
-      200 // limit
+      'low', // minimum importance, so every UI filter has data
+      500 // limit
     );
     const durationMs = Date.now() - fetchStart;
     statusCode = 200;

@@ -32,7 +32,7 @@ export async function handleTick(
     tickError = err instanceof Error ? err : new Error('Tick job failed');
   }
 
-  // Refresh economic calendar from ForexFactory feed (non-fatal if it fails).
+  // Refresh economic calendar from the biquote feed (non-fatal if it fails).
   if (deps?.runCalendarRefresh) {
     try {
       await deps.runCalendarRefresh();

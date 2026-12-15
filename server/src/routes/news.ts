@@ -16,6 +16,7 @@ const newsCache = new TtlCache<string, { items: unknown[]; total: number }>(5 * 
 
 export function createNewsRouter(deps: NewsRouteDeps = {}) {
   const router = Router();
+  let lastPollAt = 0;
 
   /**
    * GET /api/news
@@ -49,9 +50,10 @@ export function createNewsRouter(deps: NewsRouteDeps = {}) {
     try {
       let result = await getNewsItems(supabase, { markets, lean, importance, limit, offset });
 
-      // Auto-populate on first run: if the table is empty, run a news poll
-      // inline so the panel isn't blank until a cron-job.org hit happens.
-      if (result.total === 0) {
+      // Poll inline when empty or not polled for 15 minutes, so headlines
+      // stay fresh without depending on an external cron.
+      if (result.total === 0 || Date.now() - lastPollAt > 15 * 60 * 1000) {
+        lastPollAt = Date.now();
         const { inserted, skipped, errors } = await pollNews(supabase);
         newsCache.clear();
 
