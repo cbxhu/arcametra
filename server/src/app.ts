@@ -22,7 +22,6 @@ import { fetch15mCandles } from './services/marketData.js';
 import { refreshCalendar } from './services/calendar.js';
 import { createInvoicesRouter, type InvoicesRouteDeps } from './routes/invoices.js';
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
-import { createAnalyzeScreenshotRouter, type AnalyzeScreenshotRouteDeps } from './routes/analyzeScreenshot.js';
 import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
 import { createContactRouter, type ContactRouteDeps } from './routes/contact.js';
 import { createChatRouter, type ChatRouteDeps } from './routes/chat.js';
@@ -47,7 +46,6 @@ export interface AppOptions {
   backtestDeps?: BacktestRouteDeps;
   candlesDeps?: CandlesRouteDeps;
   invoicesDeps?: InvoicesRouteDeps;
-  analyzeScreenshotDeps?: AnalyzeScreenshotRouteDeps;
   adminDeps?: AdminRouteDeps;
   signalOutcomesDeps?: SignalOutcomesRouteDeps;
   notBannedDeps?: {
@@ -182,11 +180,6 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createBacktestRouter(options.backtestDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
   app.use('/api', authMiddleware, createInvoicesRouter(options.invoicesDeps));
-  app.use(
-    '/api',
-    authMiddleware,
-    createAnalyzeScreenshotRouter(options.analyzeScreenshotDeps),
-  );
 
   app.use('/api/admin', authMiddleware, createAdminRouter(options.adminDeps));
 

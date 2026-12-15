@@ -1,62 +1,72 @@
 export interface SymbolEntry {
   symbol: string;
   label: string;
-  category: 'crypto-major' | 'crypto-large-cap' | 'tokenized-commodity' | 'fx-proxy';
-  source: 'binance' | 'coinbase';
+  category: 'crypto-major' | 'crypto-large-cap' | 'tokenized-commodity' | 'fx-proxy' | 'commodity' | 'forex';
+  source: 'biquote';
 }
 
 /**
- * Supported watchlist symbols — 20 crypto + optional free-data symbols.
+ * 7-market overview symbols — all powered by biquote.io
  *
- * XAUUSD (gold) has been removed. All symbols are crypto pairs traded on
- * Binance (primary) with Coinbase as fallback.
- *
- * Free-data symbols (PAXGUSDT, EURUSDT, GBPUSDT) are only added when the
- * corresponding free data feed is available; they are NOT in the default list.
+ * Covers: Gold, Crude Oil, BTC, ETH, EURUSD, GBPUSD, USDJPY
+ * All symbols use biquote.io as the data source (free, no API key, CORS open)
  */
-export const CRYPTO_SYMBOLS: SymbolEntry[] = [
-  // Crypto Majors
-  { symbol: 'BTCUSDT', label: 'Bitcoin', category: 'crypto-major', source: 'binance' },
-  { symbol: 'ETHUSDT', label: 'Ethereum', category: 'crypto-major', source: 'binance' },
+export const MARKET_OVERVIEW_SYMBOLS: SymbolEntry[] = [
+  // Commodities
+  { symbol: 'XAUUSD', label: 'Gold', category: 'commodity', source: 'biquote' },
+  { symbol: 'USOIL', label: 'Crude Oil', category: 'commodity', source: 'biquote' },
 
-  // Crypto Large Caps
-  { symbol: 'BNBUSDT', label: 'BNB', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'XRPUSDT', label: 'XRP', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'SOLUSDT', label: 'Solana', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'DOGEUSDT', label: 'Dogecoin', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'ADAUSDT', label: 'Cardano', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'TRXUSDT', label: 'TRON', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'AVAXUSDT', label: 'Avalanche', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'LINKUSDT', label: 'Chainlink', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'TONUSDT', label: 'Toncoin', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'SHIBUSDT', label: 'Shiba Inu', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'DOTUSDT', label: 'Polkadot', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'LTCUSDT', label: 'Litecoin', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'BCHUSDT', label: 'Bitcoin Cash', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'NEARUSDT', label: 'NEAR', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'UNIUSDT', label: 'Uniswap', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'ATOMUSDT', label: 'Cosmos', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'APTUSDT', label: 'Aptos', category: 'crypto-large-cap', source: 'binance' },
-  { symbol: 'ARBUSDT', label: 'Arbitrum', category: 'crypto-large-cap', source: 'binance' },
+  // Crypto
+  { symbol: 'BTCUSD', label: 'Bitcoin', category: 'crypto-major', source: 'biquote' },
+  { symbol: 'ETHUSD', label: 'Ethereum', category: 'crypto-major', source: 'biquote' },
+
+  // Forex
+  { symbol: 'EURUSD', label: 'EUR/USD', category: 'forex', source: 'biquote' },
+  { symbol: 'GBPUSD', label: 'GBP/USD', category: 'forex', source: 'biquote' },
+  { symbol: 'USDJPY', label: 'USD/JPY', category: 'forex', source: 'biquote' },
 ];
 
-export const DEFAULT_SYMBOL = 'BTCUSDT';
+export const DEFAULT_SYMBOL = 'XAUUSD';
 
-export const SUPPORTED_SYMBOLS = CRYPTO_SYMBOLS.map((s) => s.symbol);
+export const SUPPORTED_SYMBOLS = MARKET_OVERVIEW_SYMBOLS.map((s) => s.symbol);
 
 export function getSymbolLabel(symbol: string): string {
-  const entry = CRYPTO_SYMBOLS.find((s) => s.symbol === symbol);
+  const entry = MARKET_OVERVIEW_SYMBOLS.find((s) => s.symbol === symbol);
   return entry?.label ?? symbol;
 }
 
 export function getSymbolCategory(symbol: string): SymbolEntry['category'] | undefined {
-  return CRYPTO_SYMBOLS.find((s) => s.symbol === symbol)?.category;
+  return MARKET_OVERVIEW_SYMBOLS.find((s) => s.symbol === symbol)?.category;
 }
 
 export function getSymbolSource(symbol: string): SymbolEntry['source'] | undefined {
-  return CRYPTO_SYMBOLS.find((s) => s.symbol === symbol)?.source;
+  return MARKET_OVERVIEW_SYMBOLS.find((s) => s.symbol === symbol)?.source;
 }
 
 export function isSupportedSymbol(symbol: string): boolean {
   return SUPPORTED_SYMBOLS.includes(symbol as any);
 }
+
+/** Legacy crypto symbols for backward compatibility (used by watchlist) */
+export const CRYPTO_SYMBOLS: SymbolEntry[] = [
+  { symbol: 'BTCUSDT', label: 'Bitcoin', category: 'crypto-major', source: 'biquote' },
+  { symbol: 'ETHUSDT', label: 'Ethereum', category: 'crypto-major', source: 'biquote' },
+  { symbol: 'BNBUSDT', label: 'BNB', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'XRPUSDT', label: 'XRP', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'SOLUSDT', label: 'Solana', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'DOGEUSDT', label: 'Dogecoin', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'ADAUSDT', label: 'Cardano', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'TRXUSDT', label: 'TRON', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'AVAXUSDT', label: 'Avalanche', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'LINKUSDT', label: 'Chainlink', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'TONUSDT', label: 'Toncoin', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'SHIBUSDT', label: 'Shiba Inu', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'DOTUSDT', label: 'Polkadot', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'LTCUSDT', label: 'Litecoin', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'BCHUSDT', label: 'Bitcoin Cash', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'NEARUSDT', label: 'NEAR', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'UNIUSDT', label: 'Uniswap', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'ATOMUSDT', label: 'Cosmos', category: 'crypto-large-cap', source: 'biquote' },
+  { symbol: 'APTUSDT', label: 'Aptos', category: 'crypto-major', source: 'biquote' },
+  { symbol: 'ARBUSDT', label: 'Arbitrum', category: 'crypto-large-cap', source: 'biquote' },
+];

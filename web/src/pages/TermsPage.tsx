@@ -18,7 +18,7 @@ export function TermsPage() {
     <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
       <Head
         title="Terms of Service"
-        description="Plain-language terms for using Arcametra: not financial advice, accounts, plans and quotas, crypto payments, acceptable use, and liability."
+        description="Plain-language terms for using Arcametra: not financial advice, accounts, plans and quotas, acceptable use, and liability."
         path="/terms"
       />
       {/* Decorative background */}
@@ -31,7 +31,7 @@ export function TermsPage() {
           </div>
           <div>
             <CardTitle className="text-xl text-gradient">Terms of Service</CardTitle>
-            <CardDescription className="text-sm text-muted">Last updated: 8 December 2026</CardDescription>
+            <CardDescription className="text-sm text-muted">Last updated: 10 December 2026</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="pt-0 space-y-5">
@@ -66,8 +66,8 @@ export function TermsPage() {
             <CardContent className="pt-0 space-y-3">
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
                 <li>Analysis is rule-based code applied to candlestick data — not a person forecasting markets.</li>
-                <li>Screenshot analysis is approximate: an image is read once and turned into levels; it can be wrong.</li>
-                <li>Data can be delayed, missing, or wrong. Crypto prices update on candle close, not continuously.</li>
+                <li>Data comes from biquote.io (free, no API key). It can be delayed, missing, or wrong.</li>
+                <li>The engine detects market structure (swings, BOS/CHoCH, order blocks, fair value gaps, liquidity sweeps) and produces an entry model with risk/reward filtering.</li>
                 <li>Free-tier hosting (Render, Vercel) may sleep or be briefly unavailable; market data providers may be rate-limited or unreachable.</li>
                 <li>We make no guarantees about accuracy, availability, or any trading outcome.</li>
               </ul>
@@ -100,11 +100,11 @@ export function TermsPage() {
             </CardHeader>
             <CardContent className="pt-0 space-y-3">
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
-                <li><strong>Free:</strong> 5 analyses per month.</li>
-                <li><strong>Pro:</strong> 15 analyses per month ($10/month, USDT).</li>
-                <li><strong>Max:</strong> unlimited analyses ($50/month, USDT) plus the Telegram community link.</li>
-                <li>Monthly usage is counted on the server. New accounts start on Free.</li>
-                <li>Paid plans run for 30 days; after expiry your account returns to Free.</li>
+                <li><strong>Free:</strong> 3 market analyses per day. 10 AI chat messages per day.</li>
+                <li><strong>Pro:</strong> 350 market analyses per month. 20 AI chat messages per day. Includes access to the Telegram support bot.</li>
+                <li><strong>Max:</strong> Unlimited market analyses. 40 AI chat messages per day. Includes access to the premium Telegram channel.</li>
+                <li>Daily usage counters reset at midnight UTC. Monthly usage counters reset on the 1st of each month UTC.</li>
+                <li>New accounts start on Free. Paid plans run for 30 days; after expiry your account returns to Free.</li>
               </ul>
             </CardContent>
           </Card>
@@ -118,18 +118,14 @@ export function TermsPage() {
             </CardHeader>
             <CardContent className="pt-0 space-y-3">
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
-                <li>Payments are crypto only: USDT on BEP20, TRC20, or ERC20. We never hold your funds (non-custodial).</li>
-                <li>Each invoice has a unique USDT amount and a 30-minute payment window.</li>
-                <li>Wrong, late, or ambiguous transfers go to manual review — they are not automatically credited.</li>
-                <li>You pay the blockchain network fees.</li>
+                <li>Payment processing (Razorpay) will be integrated for Pro/Max plan upgrades.</li>
+                <li>Invoices will be generated and stored for your records, downloadable from your Profile page.</li>
+                <li>We do not store full payment card details — that is handled by Razorpay.</li>
+                <li><strong>No refunds.</strong> All payments are final. We do not issue refunds under any circumstances.</li>
               </ul>
               <p className="text-sm text-muted">
-                <strong>Refunds (owner default):</strong> payments are final except where we made an error. If you
-                believe we made an error, contact us through the <Link to="/contact">Contact</Link> page.
-                <br />
                 <span className="text-xs text-muted italic">
-                  NOTE: this refund text is a default placeholder and an owner decision — confirm or replace it
-                  before charging real users.
+                  NOTE: payment integration is in progress. Current plans are Free-only; Pro/Max tiers can be assigned by admins.
                 </span>
               </p>
             </CardContent>
@@ -145,7 +141,7 @@ export function TermsPage() {
             <CardContent className="pt-0 space-y-3">
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
                 <li>Do not scrape, resell, share accounts, or abuse quotas.</li>
-                <li>Max community rules apply to the Telegram channel.</li>
+                <li>Telegram community rules apply to the Pro/Max channels.</li>
                 <li>We may suspend accounts that abuse the service without notice.</li>
               </ul>
             </CardContent>

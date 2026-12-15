@@ -15,14 +15,13 @@ describe('public pages exist, route correctly, and make no network calls', () =>
     assert.ok(src.includes('Rule-based ICT/SMC chart analysis'), 'hero line present');
     assert.ok(src.includes('Get started'), 'get-started CTA present');
     assert.ok(src.includes('Sign in'), 'sign-in CTA present');
-    assert.ok(src.includes('BTCUSDT'), 'markets mentioned');
-    assert.ok(src.includes('ETHUSDT'), 'markets mentioned');
-    assert.ok(src.includes('5 analyses'), 'free quota mentioned');
-    assert.ok(src.includes('15 analyses'), 'pro quota mentioned');
+    assert.ok(src.includes('XAUUSD'), 'markets mentioned');
+    assert.ok(src.includes('BTCUSD'), 'markets mentioned');
+    assert.ok(src.includes('3 analyses'), 'free quota mentioned');
+    assert.ok(src.includes('350 analyses'), 'pro quota mentioned');
     assert.ok(src.includes('Unlimited'), 'max quota mentioned');
     assert.ok(src.includes('$10'), 'pro price mentioned');
     assert.ok(src.includes('$50'), 'max price mentioned');
-    assert.ok(src.includes('USDT'), 'crypto payments mentioned');
     assert.ok(src.includes('Not financial advice'), 'disclaimer present');
     assert.ok(src.includes('Privacy Policy'), 'privacy link present');
     assert.ok(src.includes('Terms of Service'), 'terms link present');
@@ -31,33 +30,29 @@ describe('public pages exist, route correctly, and make no network calls', () =>
   test('PrivacyPage exists with accurate sections', () => {
     const src = read('PrivacyPage.tsx');
     assert.ok(src.includes('Privacy Policy'), 'title present');
-    assert.ok(src.includes('8 December 2026'), 'last updated present');
+    assert.ok(src.includes('10 December 2026'), 'last updated present');
     assert.ok(src.includes('What we collect'), 'collection section present');
     assert.ok(src.includes('hashed by Supabase Auth'), 'auth hashing noted');
-    assert.ok(src.includes('not stored as a file'), 'screenshot handling noted');
-    assert.ok(src.includes('non-custodial'), 'payments noted');
-    assert.ok(src.includes('runs entirely in your browser'), 'on-device AI noted');
-    assert.ok(src.includes('Binance or Coinbase directly'), 'direct market data noted');
-    assert.ok(src.includes('Contact details (email address) for Arcametra are not yet configured'), 'contact TODO present');
+    assert.ok(src.includes('biquote.io'), 'market data provider noted');
+    assert.ok(src.includes('Browser storage'), 'browser storage noted');
     assert.ok(src.includes('Not financial advice'), 'disclaimer present');
   });
 
   test('TermsPage exists with accurate sections', () => {
     const src = read('TermsPage.tsx');
     assert.ok(src.includes('Terms of Service'), 'title present');
-    assert.ok(src.includes('8 December 2026'), 'last updated present');
+    assert.ok(src.includes('10 December 2026'), 'last updated present');
     assert.ok(src.includes('not financial advice'), 'not-financial-advice present');
     assert.ok(src.includes('rule-based code'), 'analysis method noted');
-    assert.ok(src.includes('candle close'), 'gold delay noted');
+    assert.ok(src.includes('biquote.io'), 'market data provider noted');
     assert.ok(src.includes('18 or older'), 'age noted');
-    assert.ok(src.includes('5 analyses per month'), 'free quota noted');
-    assert.ok(src.includes('15 analyses per month'), 'pro quota noted');
-    assert.ok(src.includes('unlimited analyses'), 'max quota noted');
-    assert.ok(src.includes('USDT on BEP20, TRC20, or ERC20'), 'payment networks noted');
-    assert.ok(src.includes('30-minute'), 'invoice window noted');
+    assert.ok(src.includes('3 market analyses per day'), 'free quota noted');
+    assert.ok(src.includes('350 market analyses per month'), 'pro quota noted');
+    assert.ok(src.includes('Unlimited market analyses'), 'max quota noted');
+    assert.ok(src.includes('Razorpay'), 'payment processor noted');
     assert.ok(src.includes('payments are final'), 'refund default present');
-    assert.ok(src.includes('owner decision'), 'refund owner decision flagged');
     assert.ok(src.includes('as is'), 'as-is clause present');
+    assert.ok(src.includes('Contact details (email address) for Arcametra are not yet configured'), 'contact TODO present');
   });
 
   test('App.tsx routes /, /privacy, /terms to the public pages', () => {

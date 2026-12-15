@@ -12,14 +12,14 @@ test('LivePriceCache.set + get returns the entry', () => {
     price: 105000.5,
     ts: '2026-12-08T10:00:00Z',
     timeframe: '15m',
-    source: 'binance',
+    source: 'biquote',
   };
   livePriceCache.set('BTCUSDT', entry);
   const got = livePriceCache.get('BTCUSDT');
   assert.ok(got, 'entry should exist');
   assert.equal(got!.symbol, 'BTCUSDT');
   assert.equal(got!.price, 105000.5);
-  assert.equal(got!.source, 'binance');
+  assert.equal(got!.source, 'biquote');
 });
 
 test('LivePriceCache.get returns undefined for missing symbol', () => {
@@ -33,7 +33,7 @@ test('LivePriceCache entry expires after TTL', () => {
     price: 3500,
     ts: '2026-12-08T10:00:00Z',
     timeframe: '15m',
-    source: 'binance',
+    source: 'biquote',
   };
   shortCache.set('ETHUSDT', entry);
   assert.ok(shortCache.get('ETHUSDT'), 'should exist immediately');
@@ -52,7 +52,7 @@ test('LivePriceCache.delete removes entry', () => {
     price: 105000,
     ts: '2026-12-08T10:00:00Z',
     timeframe: '15m',
-    source: 'binance',
+    source: 'biquote',
   };
   livePriceCache.set('BTCUSDT', entry);
   assert.ok(livePriceCache.get('BTCUSDT'));
@@ -63,10 +63,10 @@ test('LivePriceCache.delete removes entry', () => {
 
 test('LivePriceCache.clear removes all entries', () => {
   livePriceCache.set('BTCUSDT', {
-    symbol: 'BTCUSDT', price: 1, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'binance',
+    symbol: 'BTCUSDT', price: 1, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'biquote',
   });
   livePriceCache.set('ETHUSDT', {
-    symbol: 'ETHUSDT', price: 1, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'binance',
+    symbol: 'ETHUSDT', price: 1, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'biquote',
   });
   assert.equal(livePriceCache.size(), 2);
   livePriceCache.clear();
@@ -75,10 +75,10 @@ test('LivePriceCache.clear removes all entries', () => {
 
 test('LivePriceCache.getAll returns all entries', () => {
   livePriceCache.set('BTCUSDT', {
-    symbol: 'BTCUSDT', price: 105000, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'binance',
+    symbol: 'BTCUSDT', price: 105000, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'biquote',
   });
   livePriceCache.set('ETHUSDT', {
-    symbol: 'ETHUSDT', price: 3500, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'binance',
+    symbol: 'ETHUSDT', price: 3500, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'biquote',
   });
   const all = livePriceCache.getAll();
   assert.equal(all.length, 2);
@@ -90,7 +90,7 @@ test('LivePriceCache.getAll returns all entries', () => {
 test('LivePriceCache size purges expired entries', () => {
   const shortCache = new LivePriceCache(50);
   shortCache.set('BTCUSDT', {
-    symbol: 'BTCUSDT', price: 105000, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'binance',
+    symbol: 'BTCUSDT', price: 105000, ts: '2026-12-08T10:00:00Z', timeframe: '15m', source: 'biquote',
   });
   assert.equal(shortCache.size(), 1);
   return new Promise<void>((resolve) => {

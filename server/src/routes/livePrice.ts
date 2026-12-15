@@ -50,7 +50,7 @@ async function getLivePrice(
   const result = await fetch15mCandles(symbol, 2);
   if (result.candles.length === 0) return null;
 
-  const entry = toLivePriceEntry(symbol, result.candles, result.delayed ? 'stale' : 'binance');
+  const entry = toLivePriceEntry(symbol, result.candles, result.delayed ? 'stale' : 'biquote');
   if (entry) {
     livePriceCache.set(symbol, entry);
   }

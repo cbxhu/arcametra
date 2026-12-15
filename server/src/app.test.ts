@@ -62,21 +62,6 @@ function makeProfile(overrides: Partial<ProfileRow> = {}): ProfileRow {
   };
 }
 
-function makeScreenshotResult(overrides: Record<string, unknown> = {}) {
-  return {
-    symbol: 'BTCUSDT',
-    timeframe: '15m',
-    lastPrice: 67450,
-    axisMin: 67000,
-    axisMax: 68000,
-    swingHighs: [{ price: 67800, confidence: 'high' as const }],
-    swingLows: [{ price: 67200, confidence: 'high' as const }],
-    trend: 'up' as const,
-    rawLlmResponse: '{}',
-    ...overrides,
-  };
-}
-
 test('GET /health reports not_configured when Supabase env vars are absent', async () => {
   const server = await startTestServer();
   try {
@@ -192,7 +177,7 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '15m' }),
+      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
     });
     assert.equal(okRes.status, 201);
     assert.equal((okRes.body.quota as Record<string, unknown>).remaining, 0);
@@ -204,7 +189,7 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '1h' }),
+      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '1h' }),
     });
     assert.equal(blockedRes.status, 403);
     assert.equal(blockedRes.body.error, 'quota_exceeded');
@@ -226,7 +211,7 @@ test('POST /api/analyze rejects unsupported symbols with 400', async () => {
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'USOIL', timeframe: '15m' }),
+      body: JSON.stringify({ symbol: 'INVALID', timeframe: '15m' }),
     });
     assert.equal(res.status, 400);
     assert.equal(res.body.error, 'invalid_symbol');
@@ -264,7 +249,7 @@ test('GET /api/candles crypto path: returns candles from provider, caches subseq
 
   try {
     // Crypto path fetches from Binance/Coinbase provider, NOT Supabase.
-    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(first.status, 200);
@@ -272,7 +257,7 @@ test('GET /api/candles crypto path: returns candles from provider, caches subseq
     assert.ok(Array.isArray(first.body.candles));
     assert.ok(first.body.candles.length > 0);
 
-    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(second.status, 200);
@@ -296,14 +281,14 @@ test('GET /api/candles crypto path: shared cache, two different users trigger on
 
   try {
     // User 1 fetches candles (cache miss → provider fetch)
-    const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer token-user-1' },
     });
     assert.equal(first.status, 200);
     assert.equal(first.body.cached, false);
 
     // User 2 fetches same symbol/timeframe → must hit shared cache, no extra fetch
-    const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+    const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
       headers: { Authorization: 'Bearer token-user-2' },
     });
     assert.equal(second.status, 200);
@@ -505,422 +490,6 @@ test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRE
   }
 });
 
-test('POST /api/analyze-screenshot rejects missing image with 400', async () => {
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => makeProfile(),
-      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', 5, 0) }),
-      saveAnalysis: async () => ({
-        id: 'analysis-1',
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        result_json: {},
-        explanation: null,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        lastPrice: 2005,
-        axisMin: 1995,
-        axisMax: 2010,
-      }),
-    },
-  });
-
-  try {
-    const noImage = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ mimeType: 'image/png' }),
-    });
-    assert.equal(noImage.status, 400);
-    assert.equal(noImage.body.error, 'invalid_image');
-
-    const badMime = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'text/plain' }),
-    });
-    assert.equal(badMime.status, 400);
-    assert.equal(badMime.body.error, 'invalid_mime_type');
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('POST /api/analyze-screenshot enforces monthly quota and refuses at the limit', async () => {
-  // Set a high daily cap so LLM rate limiting doesn't interfere with quota testing.
-  setDailyCapOverride(999999);
-  const freeProfile = makeProfile();
-  let used = 4;
-
-  const server = await startTestServer({
-    verifyToken: async (token) =>
-      token === 'valid-token' ? { id: freeProfile.id, email: freeProfile.email } : null,
-    analyzeScreenshotDeps: {
-      getProfile: async () => freeProfile,
-      consumeQuota: async (_userId, month, limit) => {
-        if (limit !== null && used >= limit) {
-          return { allowed: false, quota: buildQuotaSummary(month, limit, used) };
-        }
-        used += 1;
-        return { allowed: true, quota: buildQuotaSummary(month, limit, used) };
-      },
-      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
-        id: 'analysis-1',
-        symbol,
-        timeframe,
-        result_json: resultJson,
-        explanation,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        lastPrice: 2005,
-        axisMin: 1995,
-        axisMax: 2010,
-      }),
-    },
-  });
-
-  try {
-    // 5th analysis succeeds
-    const okRes = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    assert.equal(okRes.status, 201);
-    assert.equal((okRes.body.quota as Record<string, unknown>).remaining, 0);
-
-    // Clear cooldown so the second request tests quota, not cooldown.
-    clearUserCooldowns();
-
-    // 6th analysis is refused with 403 upgrade message
-    const blockedRes = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'def456', mimeType: 'image/png' }),
-    });
-    assert.equal(blockedRes.status, 403);
-    assert.equal(blockedRes.body.error, 'quota_exceeded');
-    assert.match(String(blockedRes.body.message), /Upgrade/i);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('POST /api/analyze-screenshot super admin bypasses quota entirely', async () => {
-  const adminProfile = makeProfile({ is_super_admin: true });
-  let consumeCalls = 0;
-
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: adminProfile.id, email: adminProfile.email }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => adminProfile,
-      consumeQuota: async () => {
-        consumeCalls += 1;
-        return { allowed: true, quota: buildQuotaSummary('2026-12', null, 0) };
-      },
-      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
-        id: 'analysis-1',
-        symbol,
-        timeframe,
-        result_json: resultJson,
-        explanation,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        lastPrice: 2005,
-        axisMin: 1995,
-        axisMax: 2010,
-      }),
-    },
-  });
-
-  try {
-    const res = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    assert.equal(res.status, 201);
-    assert.equal(res.body.plan, 'free');
-    const quota = res.body.quota as Record<string, unknown>;
-    assert.equal(quota.unlimited, true);
-    // Super admin should not consume quota
-    assert.equal(consumeCalls, 0);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('POST /api/analyze-screenshot returns analysis with extracted levels', async () => {
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => makeProfile({ plan: 'max', plan_expires_at: null }),
-      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', null, 0) }),
-      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
-        id: 'analysis-1',
-        symbol,
-        timeframe,
-        result_json: resultJson,
-        explanation,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        lastPrice: 2005,
-        axisMin: 1995,
-        axisMax: 2010,
-      }),
-    },
-  });
-
-  try {
-    const res = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    assert.equal(res.status, 201);
-    assert.equal((res.body.analysis as Record<string, unknown>).symbol, 'BTCUSDT');
-    assert.equal((res.body.analysis as Record<string, unknown>).timeframe, '15m');
-    assert.equal(res.body.source, 'screenshot');
-    assert.deepEqual(res.body.extractedLevels, {
-      recentHigh: 2010,
-      recentLow: 1995,
-      currentPrice: 2005,
-      trend: 'bullish',
-    });
-    assert.match(String(res.body.disclaimer), /Not financial advice/i);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('POST /api/analyze-screenshot does not consume quota when provider fails', async () => {
-  let consumeQuotaCalls = 0;
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => makeProfile({ plan: 'free', plan_expires_at: null }),
-      consumeQuota: async () => {
-        consumeQuotaCalls += 1;
-        return { allowed: true, quota: buildQuotaSummary('2026-12', 5, 0) };
-      },
-      saveAnalysis: async () => ({ id: 'analysis-1', symbol: 'X', timeframe: '15m', result_json: {}, explanation: 'x', created_at: new Date().toISOString() }),
-      analyzeScreenshot: async () => {
-        throw new Error('NVIDIA NIM vision API error (404): model not found');
-      },
-    },
-  });
-
-  try {
-    const res = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    // Provider failure returns a friendly error, never consumes quota.
-    assert.equal(consumeQuotaCalls, 0, 'consumeQuota must not be called on provider failure');
-    assert.ok(res.status === 400 || res.status === 500);
-    assert.match(String(res.body.message), /provider is unavailable|analysis/i);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-// New tests for vision-only screenshot analysis
-
-test('POST /api/analyze-screenshot handles null timeframe from vision', async () => {
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => makeProfile({ plan: 'max', plan_expires_at: null }),
-      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', null, 0) }),
-      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
-        id: 'analysis-1',
-        symbol,
-        timeframe,
-        result_json: resultJson,
-        explanation,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: null, // Vision couldn't read timeframe
-        lastPrice: 67450,
-        axisMin: 67000,
-        axisMax: 68000,
-        swingHighs: [{ price: 67800, confidence: 'high' }],
-        swingLows: [{ price: 67200, confidence: 'high' }],
-        trend: 'up',
-      }),
-    },
-  });
-
-  try {
-    const res = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    assert.equal(res.status, 201);
-    // timeframe should be null in the response when vision couldn't read it
-    const vision = res.body.vision as { timeframe: string | null };
-    assert.equal(vision.timeframe, null);
-    // Explanation should still be generated without crashing
-    const analysis = res.body.analysis as { explanation: string | null };
-    assert.ok(typeof analysis.explanation === 'string');
-    assert.ok(analysis.explanation.length > 0);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('POST /api/analyze-screenshot explanation matches trend from vision', async () => {
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => makeProfile({ plan: 'max', plan_expires_at: null }),
-      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', null, 0) }),
-      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
-        id: 'analysis-1',
-        symbol,
-        timeframe,
-        result_json: resultJson,
-        explanation,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        lastPrice: 67450,
-        axisMin: 67000,
-        axisMax: 68000,
-        swingHighs: [{ price: 67800, confidence: 'high' }],
-        swingLows: [{ price: 67200, confidence: 'high' }],
-        trend: 'down', // Downtrend
-      }),
-    },
-  });
-
-  try {
-    const res = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    assert.equal(res.status, 201);
-    const analysis = res.body.analysis as { explanation: string | null };
-    const explanation = analysis.explanation ?? '';
-    assert.ok(typeof explanation === 'string');
-    // Explanation should mention downtrend
-    assert.ok(explanation.toLowerCase().includes('downtrend') || explanation.toLowerCase().includes('lower highs'));
-    // Should not mention uptrend
-    assert.ok(!explanation.toLowerCase().includes('uptrend'));
-    assert.ok(!explanation.toLowerCase().includes('higher highs'));
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('POST /api/analyze-screenshot passes through vision data', async () => {
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-    analyzeScreenshotDeps: {
-      getProfile: async () => makeProfile({ plan: 'max', plan_expires_at: null }),
-      consumeQuota: async () => ({ allowed: true, quota: buildQuotaSummary('2026-12', null, 0) }),
-      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
-        id: 'analysis-1',
-        symbol,
-        timeframe,
-        result_json: resultJson,
-        explanation,
-        created_at: new Date().toISOString(),
-      }),
-      analyzeScreenshot: async () => makeScreenshotResult({
-        symbol: 'BTCUSDT',
-        timeframe: '15m',
-        lastPrice: 67450,
-        axisMin: 67000,
-        axisMax: 68000,
-        swingHighs: [
-          { price: 67800, confidence: 'high' },
-          { price: 67900, confidence: 'medium' },
-        ],
-        swingLows: [
-          { price: 67200, confidence: 'high' },
-          { price: 67100, confidence: 'medium' },
-        ],
-        trend: 'up',
-      }),
-    },
-  });
-
-  try {
-    const res = await requestJson(server, '/api/analyze-screenshot', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer valid-token',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ image: 'abc123', mimeType: 'image/png' }),
-    });
-    assert.equal(res.status, 201);
-    const vision = res.body.vision as { swingHighs: unknown[]; swingLows: unknown[] };
-    // Should pass through the vision data as-is (validation happens in the service)
-    assert.equal(vision.swingHighs.length, 2);
-    assert.equal(vision.swingLows.length, 2);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-// Unit test for vision validation: out-of-range prices are dropped
-// This is tested in web/tests/screenshotResult.test.ts (buildKeyPrices drops out-of-range)
-// and the server validation is in services/screenshotAnalysis.ts
-test('vision validation drops out-of-range prices', () => {
-  // The validation logic is in analyzeScreenshot (services/screenshotAnalysis.ts)
-  // which drops prices outside the axis range. This is covered by web tests.
-  // This test documents the requirement.
-  assert.ok(true, 'Out-of-range price validation is in services/screenshotAnalysis.ts and tested in web/tests/screenshotResult.test.ts');
-});
 
 test('GET /api/admin/users rejects missing Bearer token with 401', async () => {
   const server = await startTestServer();
@@ -1411,11 +980,15 @@ test('POST /api/contact accepts valid input and returns ok', async () => {
 
 // ---- Phase 0c: crypto candles tests ----
 
-const BINANCE_MOCK_CANDLES = [
-  [1735689600000, '38000', '38100', '37900', '38050', '100'],
-  [1735690500000, '38050', '38150', '38000', '38100', '110'],
-  [1735691400000, '38100', '38200', '38050', '38150', '120'],
-];
+const BIQUOTE_MOCK_CANDLES = {
+  symbol: 'XAUUSD',
+  interval: '15m',
+  bars: [
+    { openTime: '2025-01-01T00:00:00Z', open: 2650.0, high: 2660.0, low: 2640.0, close: 2655.0, volume: 0, tickVolume: 100, isOpen: false },
+    { openTime: '2025-01-01T00:15:00Z', open: 2655.0, high: 2665.0, low: 2650.0, close: 2660.0, volume: 0, tickVolume: 110, isOpen: false },
+    { openTime: '2025-01-01T00:30:00Z', open: 2660.0, high: 2670.0, low: 2655.0, close: 2665.0, volume: 0, tickVolume: 120, isOpen: false },
+  ],
+};
 
 test('GET /api/candles for crypto makes zero Supabase calls', async () => {
   clearCandlesCache();
@@ -1427,11 +1000,11 @@ test('GET /api/candles for crypto makes zero Supabase calls', async () => {
     init?: RequestInit,
   ): Promise<Response> => {
     const u = String(input);
-    if (u.includes('binance')) {
+    if (u.includes('biquote.io/api/XAUUSD/ohlc')) {
       return {
         ok: true,
         status: 200,
-        json: async () => BINANCE_MOCK_CANDLES,
+        json: async () => BIQUOTE_MOCK_CANDLES,
       } as unknown as Response;
     }
     return origFetch(input, init);
@@ -1447,14 +1020,14 @@ test('GET /api/candles for crypto makes zero Supabase calls', async () => {
     });
 
     try {
-      const res = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+      const res = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
         headers: { Authorization: 'Bearer valid-token' },
       });
       assert.equal(res.status, 200);
       const body = res.body as { candles: { symbol: string }[] };
       assert.ok(Array.isArray(body.candles));
       assert.ok(body.candles.length > 0);
-      assert.equal(body.candles[0].symbol, 'BTCUSDT');
+      assert.equal(body.candles[0].symbol, 'XAUUSD');
 
       // Zero Supabase calls for crypto candle requests.
       const calls = takeSupabaseCalls();
@@ -1480,12 +1053,12 @@ test('GET /api/candles crypto: two users share one provider fetch', async () => 
     init?: RequestInit,
   ): Promise<Response> => {
     const u = String(input);
-    if (u.includes('binance')) {
+    if (u.includes('biquote.io/api/XAUUSD/ohlc')) {
       providerFetchCount += 1;
       return {
         ok: true,
         status: 200,
-        json: async () => BINANCE_MOCK_CANDLES,
+        json: async () => BIQUOTE_MOCK_CANDLES,
       } as unknown as Response;
     }
     return origFetch(input, init);
@@ -1505,7 +1078,7 @@ test('GET /api/candles crypto: two users share one provider fetch', async () => 
 
     try {
       // User 1 fetches crypto candles → provider fetch #1
-      const first = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+      const first = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
         headers: { Authorization: 'Bearer token-user-1' },
       });
       assert.equal(first.status, 200);
@@ -1513,7 +1086,7 @@ test('GET /api/candles crypto: two users share one provider fetch', async () => 
       assert.ok(callsAfterUser1 >= 1, `expected >=1 provider fetch, got ${callsAfterUser1}`);
 
       // User 2 fetches same symbol/timeframe → shared cache hit, no extra provider fetch
-      const second = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
+      const second = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
         headers: { Authorization: 'Bearer token-user-2' },
       });
       assert.equal(second.status, 200);
@@ -1534,22 +1107,42 @@ test('GET /api/candles crypto: two users share one provider fetch', async () => 
 test('GET /api/candles crypto path: returns candles from provider, no Supabase calls', async () => {
   clearCandlesCache();
 
-  const server = await startTestServer({
-    verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
-  });
+  const origFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ): Promise<Response> => {
+    const u = String(input);
+    if (u.includes('biquote.io/api/XAUUSD/ohlc')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => BIQUOTE_MOCK_CANDLES,
+      } as unknown as Response;
+    }
+    return origFetch(input, init);
+  };
 
   try {
-    const res = await requestJson(server, '/api/candles?symbol=BTCUSDT&timeframe=15m', {
-      headers: { Authorization: 'Bearer valid-token' },
+    const server = await startTestServer({
+      verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
     });
-    assert.equal(res.status, 200);
-    const body = res.body as { candles: { symbol: string }[] };
-    assert.ok(Array.isArray(body.candles));
-    assert.ok(body.candles.length > 0);
-    assert.equal(body.candles[0].symbol, 'BTCUSDT');
+
+    try {
+      const res = await requestJson(server, '/api/candles?symbol=XAUUSD&timeframe=15m', {
+        headers: { Authorization: 'Bearer valid-token' },
+      });
+      assert.equal(res.status, 200);
+      const body = res.body as { candles: { symbol: string }[] };
+      assert.ok(Array.isArray(body.candles));
+      assert.ok(body.candles.length > 0);
+      assert.equal(body.candles[0].symbol, 'XAUUSD');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   } finally {
+    globalThis.fetch = origFetch;
     clearCandlesCache();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
@@ -1866,6 +1459,39 @@ function mockBinanceFetch(klines: unknown[][], status = 200): typeof globalThis.
   return origFetch;
 }
 
+function mockBiquoteFetch(tick: { symbol: string; bid: number; ask: number; mid: number; timestamp: string } | null, status = 200): typeof globalThis.fetch {
+  const origFetch = globalThis.fetch.bind(globalThis);
+  const mock = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const u = String(input);
+    if (u.includes('biquote.io/api/latest')) {
+      if (!tick) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify([{
+        symbol: tick.symbol,
+        bid: tick.bid,
+        ask: tick.ask,
+        mid: tick.mid,
+        timestamp: tick.timestamp,
+      }]), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (u.includes('biquote.io/api/') && u.includes('/ohlc')) {
+      // Mock OHLC response for live price fallback
+      if (!tick) {
+        return new Response(JSON.stringify({ symbol: 'XAUUSD', interval: '15m', bars: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        symbol: tick.symbol,
+        interval: '15m',
+        bars: [{ openTime: tick.timestamp, open: tick.mid, high: tick.mid, low: tick.mid, close: tick.mid, volume: 0, tickVolume: 1, isOpen: false }],
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return origFetch(input, init);
+  };
+  globalThis.fetch = mock as typeof globalThis.fetch;
+  return origFetch;
+}
+
 function makeLivePriceServer(options: AppOptions = {}) {
   return startTestServer({
     verifyToken: async (token) =>
@@ -1880,7 +1506,7 @@ function makeLivePriceServer(options: AppOptions = {}) {
 test('GET /api/live-price rejects missing Bearer token with 401', async () => {
   const server = await makeLivePriceServer();
   try {
-    const res = await requestJson(server, '/api/live-price/BTCUSDT');
+    const res = await requestJson(server, '/api/live-price/XAUUSD');
     assert.equal(res.status, 401);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -1900,19 +1526,23 @@ test('GET /api/live-price rejects invalid symbol with 400', async () => {
   }
 });
 
-test('GET /api/live-price/BTCUSDT returns price from mocked Binance', async () => {
-  const origFetch = mockBinanceFetch([
-    [1733620800000, '105000', '105500', '104800', '105200', '100'],
-  ]);
+test('GET /api/live-price/XAUUSD returns price from mocked biquote', async () => {
+  const origFetch = mockBiquoteFetch({
+    symbol: 'XAUUSD',
+    bid: 2650.10,
+    ask: 2650.20,
+    mid: 2650.15,
+    timestamp: '2026-12-08T10:00:00Z',
+  });
   const server = await makeLivePriceServer();
   try {
-    const res = await requestJson(server, '/api/live-price/BTCUSDT', {
+    const res = await requestJson(server, '/api/live-price/XAUUSD', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(res.status, 200);
-    assert.equal(res.body.symbol, 'BTCUSDT');
-    assert.equal(res.body.price, 105200);
-    assert.equal(res.body.source, 'binance');
+    assert.equal(res.body.symbol, 'XAUUSD');
+    assert.equal(res.body.price, 2650.15);
+    assert.equal(res.body.source, 'biquote');
     assert.ok(res.body.ts);
   } finally {
     globalThis.fetch = origFetch;
@@ -1920,11 +1550,11 @@ test('GET /api/live-price/BTCUSDT returns price from mocked Binance', async () =
   }
 });
 
-test('GET /api/live-price/BTCUSDT returns 404 when provider returns no candles', async () => {
-  const origFetch = mockBinanceFetch([]);
+test('GET /api/live-price/XAUUSD returns 404 when provider returns no candles', async () => {
+  const origFetch = mockBiquoteFetch(null);
   const server = await makeLivePriceServer();
   try {
-    const res = await requestJson(server, '/api/live-price/BTCUSDT', {
+    const res = await requestJson(server, '/api/live-price/XAUUSD', {
       headers: { Authorization: 'Bearer valid-token' },
     });
     assert.equal(res.status, 404);
@@ -2022,7 +1652,7 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
           Authorization: 'Bearer valid-token',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '15m' }),
+        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
       });
       assert.equal(okRes.status, 201, `analysis ${i} should succeed`);
       assert.ok(okRes.body.liveSessionQuota, 'liveSessionQuota should be in response');
@@ -2037,7 +1667,7 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '1h' }),
+      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '1h' }),
     });
     assert.equal(blockedRes.status, 403);
     assert.equal(blockedRes.body.error, 'session_quota_exceeded');
@@ -2084,7 +1714,7 @@ test('POST /api/analyze allows max tier unlimited live session quota', async () 
           Authorization: 'Bearer valid-token',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ symbol: 'BTCUSDT', timeframe: '15m' }),
+        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
       });
       assert.equal(okRes.status, 201, `max analysis ${i} should succeed`);
       const lsq = okRes.body.liveSessionQuota as Record<string, unknown>;

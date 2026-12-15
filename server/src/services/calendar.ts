@@ -1,9 +1,9 @@
 /**
  * Economic calendar service.
  *
- * Source: free ForexFactory weekly JSON feed
- *   https://nfs.faireconomy.media/ff_calendar_thisweek.json
- *   (no HTML scraping, no API key required).
+ * Source: biquote.io free API
+ *   https://biquote.io/api/calendar
+ *   (no API key, no signup, CORS open)
  *
  * Refreshes through the existing /api/cron/tick path (no new cron jobs).
  * Cache TTL is 60 minutes: the feed is fetched at most once per hour, from one
@@ -19,18 +19,16 @@
  * next attempt and never retry in a loop. A normal User-Agent header is sent on
  * every request.
  *
- * FRED actuals (optional): when `FRED_API_KEY` is set, US releases get an
- * `actual` value backfilled after release time (+ ~2 min delay). A safety
- * check compares the FRED "previous release" value with the feed's own
- * `previous`; if they disagree beyond rounding, the actual is hidden and the
- * mismatch is logged.
- *
  * Everything else is held in memory. Zero Supabase calls on warm reads.
  */
 
 import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
+import { fetchBiquoteCalendar, type BiquoteCalendarEvent } from './biquote.js';
+
+/** Re-export for tests */
+export type { BiquoteCalendarEvent };
 
 export interface CalendarEvent {
   /** Stable hash of title+currency+timestamp. */
@@ -87,7 +85,7 @@ export interface CalendarRefreshResult {
   error: string | null;
 }
 
-/** Currency code -> country name (subset used by ForexFactory). */
+/** Currency code -> country name. */
 const COUNTRY_BY_CURRENCY: Record<string, string> = {
   USD: 'United States',
   EUR: 'Eurozone',
@@ -107,7 +105,7 @@ const COUNTRY_BY_CURRENCY: Record<string, string> = {
   INR: 'India',
 };
 
-/** ForexFactory impact strings -> normalized impact levels. */
+/** biquote importance strings -> normalized impact levels. */
 function normalizeImpact(raw: string | undefined): 'high' | 'medium' | 'low' | 'holiday' {
   const v = String(raw ?? '').trim().toLowerCase();
   if (v === 'high') return 'high';
@@ -139,28 +137,6 @@ function normalizeNumber(raw: string | undefined): string | null {
   return v;
 }
 
-/** Round a numeric string to 2 decimals for comparison. */
-function round2(numStr: string): number {
-  return Math.round(Number(numStr) * 100) / 100;
-}
-
-/** FRED series mapping for US releases only. */
-export interface FredSeriesMapping {
-  title: string;
-  seriesId: string;
-  unit: string;
-  decimals: number;
-}
-
-export const FRED_MAPPINGS: FredSeriesMapping[] = [
-  { title: 'Non-Farm Payrolls', seriesId: 'PAYEMS', unit: 'thousands', decimals: 0 },
-  { title: 'Unemployment Rate', seriesId: 'UNRATE', unit: 'percent', decimals: 1 },
-  { title: 'Consumer Price Index', seriesId: 'CPIAUCSL', unit: 'index', decimals: 1 },
-  { title: 'Core CPI', seriesId: 'CPILFESL', unit: 'index', decimals: 1 },
-  { title: 'Gross Domestic Product', seriesId: 'GDP', unit: 'billions', decimals: 0 },
-  { title: 'Retail Sales', seriesId: 'RSXFS', unit: 'millions', decimals: 0 },
-];
-
 /** How long to keep a snapshot before considering it stale (60 minutes). */
 const STALE_TTL_MS = 60 * 60 * 1000;
 /** Minimum time between fetch attempts when backing off (10 minutes). */
@@ -183,11 +159,8 @@ let snapshot: CalendarSnapshot = {
   unavailable: true,
 };
 
-/** Track when we last saved to Supabase, to throttle upserts to once per 2 hours. */
+/** Track when we last saved to Supabase, to throttle upserts to once per 60 minutes. */
 let lastSupabaseSaveAt = 0;
-
-/** ForexFactory feed URL. */
-const FEED_URL = 'https://nfs.faireconomy.media/ff_calendar_thisweek.json';
 
 /** User-Agent header sent on every feed request. */
 const FEED_USER_AGENT = 'Arcametra/1.0';
@@ -265,31 +238,26 @@ async function saveSnapshotToSupabase(snap: CalendarSnapshot): Promise<void> {
   }
 }
 
-/** Convert ForexFactory date string (with offset) to UTC ISO. */
-function toUtcIso(dateStr: string): string | null {
-  const d = new Date(dateStr);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
-/** Normalize raw ForexFactory items into CalendarEvent[] (deduped, validated). */
+/** Normalize raw biquote calendar items into CalendarEvent[] (deduped, validated). */
 export function normalizeEvents(
-  raw: Array<Record<string, unknown>>,
+  raw: BiquoteCalendarEvent[],
   now: Date,
 ): CalendarEvent[] {
   const seen = new Set<string>();
   const events: CalendarEvent[] = [];
 
   for (const row of raw) {
-    const title = String(row.title ?? '').trim();
-    const currency = String(row.country ?? '').trim().toUpperCase();
-    const dateRaw = String(row.date ?? '');
-    const impact = normalizeImpact(String(row.impact ?? 'low'));
-    const previous = normalizeNumber(String(row.previous ?? ''));
-    const forecast = normalizeNumber(String(row.forecast ?? ''));
+    const title = String(row.name ?? '').trim();
+    const currency = String(row.currency ?? '').trim().toUpperCase();
+    const dateRaw = String(row.time ?? '');
+    const impact = normalizeImpact(row.importance);
+    const previous = normalizeNumber(row.previous?.toString());
+    const forecast = normalizeNumber(row.forecast?.toString());
+    const actual = normalizeNumber(row.actual?.toString());
 
     if (!title || !currency || !dateRaw) continue;
 
-    const timestamp = toUtcIso(dateRaw);
+    const timestamp = dateRaw; // biquote returns ISO 8601 UTC already
     if (!timestamp) continue;
 
     const id = eventId(title, currency, timestamp);
@@ -305,8 +273,8 @@ export function normalizeEvents(
       impact,
       previous,
       forecast,
-      actual: null,
-      source: 'ForexFactory',
+      actual,
+      source: 'biquote',
     });
   }
 
@@ -314,128 +282,7 @@ export function normalizeEvents(
 }
 
 /**
- * FRED actuals lookup for US events.
- *
- * After an event's time has passed (+ ~2 min delay), fetches the latest
- * observation once per event and caches it in memory. Safety check: computes
- * the PREVIOUS release value from FRED and compares with the feed's `previous`;
- * if they disagree beyond rounding, the actual is hidden and logged.
- */
-export interface FredActualResult {
-  actual: string | null;
-  verified: boolean;
-}
-
-/** In-memory cache of FRED actuals by event id (so we fetch once per event). */
-const fredActualCache = new Map<string, { actual: string | null; verified: boolean; fetchedAt: number }>();
-
-async function fetchFredObservation(seriesId: string): Promise<number | null> {
-  if (!env.fredApiKey) return null;
-
-  try {
-    const res = await fetch(
-      `https://api.stlouisfed.org/fred/series/observations?series_id=${encodeURIComponent(seriesId)}&api_key=${encodeURIComponent(env.fredApiKey)}&file_type=json&sort_order=desc&limit=1&observation_start=1900-01-01`,
-      { signal: AbortSignal.timeout(10_000) },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      observations?: Array<{ value: string; date: string }>;
-    };
-    const obs = data.observations?.[0];
-    if (!obs) return null;
-    const v = Number(obs.value);
-    return Number.isFinite(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Get the verified FRED actual for a US event, if applicable.
- *
- * Returns null if:
- * - FRED_API_KEY not set
- * - Event not in FRED mapping
- * - Event not yet released (< 2 min after timestamp)
- * - Safety check failed (FRED previous != feed previous)
- */
-export async function getFredActual(
-  event: CalendarEvent,
-  now: Date,
-): Promise<FredActualResult> {
-  if (!env.fredApiKey) return { actual: null, verified: false };
-  if (event.currency !== 'USD') return { actual: null, verified: false };
-
-  const mapping = FRED_MAPPINGS.find((m) => m.title === event.title);
-  if (!mapping) return { actual: null, verified: false };
-
-  const eventTime = new Date(event.timestamp);
-  const releaseDelayMs = 2 * 60 * 1000; // ~2 min after release time
-  if (now.getTime() < eventTime.getTime() + releaseDelayMs) {
-    return { actual: null, verified: false };
-  }
-
-  const cached = fredActualCache.get(event.id);
-  if (cached) return { actual: cached.actual, verified: cached.verified };
-
-  // Fetch current observation (the actual).
-  const actualValue = await fetchFredObservation(mapping.seriesId);
-  if (actualValue === null) {
-    const result: FredActualResult = { actual: null, verified: false };
-    fredActualCache.set(event.id, { ...result, fetchedAt: now.getTime() });
-    return result;
-  }
-
-  const actualStr = actualValue.toFixed(mapping.decimals);
-
-  // Safety check: fetch the observation BEFORE this one to get the "previous".
-  const previousFromFred = await fetchFredPreviousObservation(mapping.seriesId);
-  const feedPrevious = event.previous ? Number(event.previous) : null;
-
-  let verified = false;
-  if (previousFromFred !== null && feedPrevious !== null) {
-    const diff = Math.abs(previousFromFred - feedPrevious);
-    verified = diff <= 0.01 + Math.abs(feedPrevious) * 0.005;
-    if (!verified) {
-      console.warn(
-        `[calendar] FRED safety check failed for "${event.title}": FRED previous=${previousFromFred}, feed previous=${feedPrevious}`,
-      );
-    }
-  } else {
-    verified = false;
-  }
-
-  const result: FredActualResult = {
-    actual: verified ? actualStr : null,
-    verified,
-  };
-  fredActualCache.set(event.id, { ...result, fetchedAt: now.getTime() });
-  return result;
-}
-
-/** Fetch the second-most-recent FRED observation (the "previous" release). */
-async function fetchFredPreviousObservation(seriesId: string): Promise<number | null> {
-  if (!env.fredApiKey) return null;
-  try {
-    const res = await fetch(
-      `https://api.stlouisfed.org/fred/series/observations?series_id=${encodeURIComponent(seriesId)}&api_key=${encodeURIComponent(env.fredApiKey)}&file_type=json&sort_order=desc&limit=2&observation_start=1900-01-01`,
-      { signal: AbortSignal.timeout(10_000) },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      observations?: Array<{ value: string; date: string }>;
-    };
-    const obs = data.observations?.[1];
-    if (!obs) return null;
-    const v = Number(obs.value);
-    return Number.isFinite(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Refresh the calendar snapshot from the ForexFactory feed.
+ * Refresh the calendar snapshot from the biquote.io feed.
  * On failure, keeps the last good copy and marks `stale: true`.
  * Never replaces a good snapshot with an empty or failed result.
  * Called from /api/cron/tick (no new cron job) and on first request after cold start.
@@ -482,39 +329,29 @@ export async function refreshCalendar(now: Date = new Date()): Promise<CalendarR
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15_000);
-
     const fetchStart = Date.now();
-    const res = await fetch(FEED_URL, {
-      headers: { 'User-Agent': FEED_USER_AGENT },
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    statusCode = res.status;
-    const body = await res.text();
-    bytes = body.length;
+    // Fetch high-impact events from major economies (US, EU, GB, JP, TR)
+    const rawEvents = await fetchBiquoteCalendar(
+      undefined, // from
+      undefined, // to
+      'US,EU,GB,JP,TR', // countries
+      'high', // importance
+      200 // limit
+    );
     const durationMs = Date.now() - fetchStart;
+    statusCode = 200;
+    bytes = JSON.stringify(rawEvents).length;
 
     console.warn(
-      `[calendar] feed fetched: HTTP ${statusCode}, ${bytes} bytes, ${durationMs}ms`,
+      `[calendar] feed fetched: ${rawEvents.length} events, ${durationMs}ms`,
     );
 
-    if (!res.ok) {
-      error = `ForexFactory feed returned HTTP ${res.status}`;
+    if (rawEvents.length === 0) {
+      error = 'biquote calendar returned empty result';
       throw new Error(error);
     }
 
-    const raw = JSON.parse(body) as Array<Record<string, unknown>>;
-    const events = normalizeEvents(raw, now);
-
-    // Attach FRED actuals for past US events (sequential, one per event).
-    for (const ev of events) {
-      if (ev.currency === 'USD' && ev.actual === null) {
-        const fredResult = await getFredActual(ev, now);
-        if (fredResult.actual) ev.actual = fredResult.actual;
-      }
-    }
+    const events = normalizeEvents(rawEvents, now);
 
     const refreshedSnapshot: CalendarSnapshot = {
       events,

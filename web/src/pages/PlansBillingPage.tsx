@@ -90,9 +90,9 @@ export function PlansBillingPage() {
                   <div className="text-sm font-semibold text-accent">Pro — $10/month</div>
                   <div className="text-2xl font-bold text-text">$10/mo</div>
                   <ul className="text-sm text-muted space-y-1 mt-3">
-                    <li><Lock className="w-3 h-3 inline mr-1.5 text-muted" /> 15 analyses per month</li>
+                    <li><Lock className="w-3 h-3 inline mr-1.5 text-muted" /> 350 analyses per month</li>
                     <li>• All Free features</li>
-                    <li>• Crypto invoice payments</li>
+                    <li>• Telegram support bot</li>
                   </ul>
                 </CardContent>
               </Card>
@@ -103,7 +103,7 @@ export function PlansBillingPage() {
                   <ul className="text-sm text-muted space-y-1 mt-3">
                     <li><Lock className="w-3 h-3 inline mr-1.5 text-muted" /> Unlimited analyses</li>
                     <li>• All Pro features</li>
-                    <li>• Private Telegram group access</li>
+                    <li>• Premium Telegram channel access</li>
                   </ul>
                 </CardContent>
               </Card>
@@ -111,7 +111,7 @@ export function PlansBillingPage() {
           </Card>
 
           <p className="muted-sm text-center text-sm">
-            Payments are non-custodial USDT invoices (TRC20, BEP20, ERC20). You send funds to your own wallet address — we never hold your crypto. Disclaimer: Not financial advice.
+            Payment integration (Razorpay) in progress. Disclaimer: Not financial advice.
           </p>
 
           <Button variant="outline" className="w-full" onClick={() => void handleSignOut()}>

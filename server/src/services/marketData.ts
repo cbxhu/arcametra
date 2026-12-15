@@ -4,6 +4,12 @@ import { SUPPORTED_SYMBOLS } from '../config/markets.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import { livePriceCache } from '../lib/livePriceCache.js';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  fetchBiquoteOhlc,
+  fetchBiquoteLatest,
+  fetchBiquoteCalendar,
+  type BiquoteCalendarEvent,
+} from './biquote.js';
 
 export interface RawCandle {
   ts: Date;
@@ -85,142 +91,6 @@ export function isValidCandle(c: RawCandle): boolean {
 }
 
 /**
- * Converts Binance klines to RawCandle format.
- * Binance klines: [openTime, open, high, low, close, volume, closeTime, ...]
- */
-export function parseBinanceKlines(klines: unknown[][]): RawCandle[] {
-  return klines
-    .map((k) => ({
-      ts: new Date(Number(k[0])),
-      open: Number(k[1]),
-      high: Number(k[2]),
-      low: Number(k[3]),
-      close: Number(k[4]),
-      volume: Number(k[5]),
-    }))
-    .filter(isValidCandle);
-}
-
-/**
- * Converts Coinbase Exchange candles ([timeSec, low, high, open, close, volume]) to RawCandle format.
- */
-export function parseCoinbaseCandles(rows: unknown[][]): RawCandle[] {
-  return rows
-    .map((c) => ({
-      ts: new Date(Number(c[0]) * 1000),
-      low: Number(c[1]),
-      high: Number(c[2]),
-      open: Number(c[3]),
-      close: Number(c[4]),
-      volume: Number(c[5] ?? 0),
-    }))
-    .filter(isValidCandle)
-    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
-}
-
-export function toCoinbaseProductId(symbol: string): string | null {
-  // Map USDT pairs to Coinbase product IDs (BTC-USD, ETH-USD, etc.)
-  if (symbol.endsWith('USDT')) {
-    return symbol.replace('USDT', '-USD');
-  }
-  return null;
-}
-
-/**
- * Fetches the latest 15m candles for a crypto symbol from Binance,
- * automatically falling back to Binance.US / Coinbase when Binance global returns HTTP 451 (US geo-block).
- */
-export async function fetchBinance15m(
-  symbol: string,
-  limit = 300
-): Promise<FetchResult> {
-  // Binance REST klines endpoint caps at 1000 candles per request.
-  limit = Math.min(limit, 1000);
-  const binanceHosts = ['https://api.binance.com', 'https://api.binance.us'];
-  let delayed = false;
-  let error: string | undefined;
-
-  for (const host of binanceHosts) {
-    const url = new URL(`${host}/api/v3/klines`);
-    url.searchParams.set('symbol', symbol);
-    url.searchParams.set('interval', '15m');
-    url.searchParams.set('limit', String(limit));
-
-    let geoBlocked = false;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch(url.toString(), {
-          headers: { 'User-Agent': 'Arcametra/1.0' },
-        });
-
-        if (res.status === 451 || res.status === 403) {
-          error = `Binance (${host}) HTTP ${res.status}`;
-          geoBlocked = true;
-          break;
-        }
-
-        if (res.status === 429) {
-          delayed = true;
-          await new Promise((r) => setTimeout(r, 2000));
-          continue;
-        }
-
-        if (!res.ok) {
-          throw new Error(`Binance HTTP ${res.status}: ${res.statusText}`);
-        }
-
-        const data = (await res.json()) as unknown[][];
-        return { candles: parseBinanceKlines(data), delayed, error: undefined };
-      } catch (err) {
-        error = err instanceof Error ? err.message : 'Unknown error';
-        if (attempt === 0) {
-          delayed = true;
-          await new Promise((r) => setTimeout(r, 2000));
-        }
-      }
-    }
-
-    if (geoBlocked) {
-      continue;
-    }
-  }
-
-  const productId = toCoinbaseProductId(symbol);
-  if (productId) {
-    try {
-      const cbUrl = `https://api.exchange.coinbase.com/products/${productId}/candles?granularity=900`;
-      const res = await fetch(cbUrl, {
-        headers: { 'User-Agent': 'Arcametra/1.0' },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as unknown[][];
-        const parsed = parseCoinbaseCandles(data);
-        if (parsed.length > 0) {
-          return { candles: parsed.slice(-limit), delayed, error: undefined };
-        }
-      } else {
-        error = `Coinbase HTTP ${res.status}: ${res.statusText}`;
-      }
-    } catch (err) {
-      error = err instanceof Error ? err.message : error;
-    }
-  }
-
-  return { candles: [], delayed: true, error };
-}
-
-/**
- * Fetches 15m candles for a symbol.
- * All supported symbols are crypto USDT pairs on Binance.
- */
-export async function fetch15mCandles(
-  symbol: SupportedSymbol,
-  limit = 300
-): Promise<FetchResult> {
-  return fetchBinance15m(symbol, limit);
-}
-
-/**
  * Aggregates 15m candles into higher timeframes (1h, 4h, 1d).
  * Input candles must be sorted by timestamp ascending.
  */
@@ -270,7 +140,7 @@ const LIVE_TICK_LIMIT = 200;
 
 /**
  * How many 15m candles to fetch so higher timeframes have enough history.
- * Capped by each provider (Binance 1000, Twelve Data 5000) inside the fetchers.
+ * biquote provides up to 1000 candles per request.
  * Used only by bootstrap/backfill, not by live ticks.
  */
 function backfillLimitForTimeframe(tf: SupportedTimeframe): number {
@@ -378,7 +248,7 @@ export async function bootstrapCandles(
   const sourceLimit = backfillLimitForTimeframe('1d');
   const result = await fetch15mCandles(symbol, sourceLimit);
   if (result.candles.length === 0) {
-    // Provider unavailable (e.g. invalid/expired API key, rate limit). Return empty
+    // Provider unavailable (e.g. rate limit). Return empty
     // instead of throwing so the caller can serve cached/stale data or a friendly message.
     return [];
   }
@@ -399,8 +269,21 @@ export async function bootstrapCandles(
     delayed: result.delayed,
   }));
 
-  // Crypto candles are never stored in Supabase — all supported symbols are crypto.
+  // Store in Supabase for all 7 markets
+  await upsertCandles(supabase, rows);
+
   return rows;
+}
+
+/**
+ * Fetches 15m candles for a symbol from biquote.io.
+ * All 7 supported symbols are available on biquote.
+ */
+export async function fetch15mCandles(
+  symbol: SupportedSymbol,
+  limit = 300
+): Promise<FetchResult> {
+  return fetchBiquoteOhlc(symbol, '15m', limit);
 }
 
 /**
@@ -421,6 +304,9 @@ export async function tickFetchAndStore(
   const delayed: string[] = [];
   const errors: string[] = [];
 
+  // Fetch latest prices for all symbols in one batch (for live price cache)
+  const latestTicks = await fetchBiquoteLatest(symbols);
+
   for (const symbol of symbols) {
     const tickStart = Date.now();
     const health: SymbolHealth = {
@@ -435,7 +321,7 @@ export async function tickFetchAndStore(
     };
 
     try {
-      // Live tick: fetch only the recent window (~200 candles) from Binance.
+      // Live tick: fetch only the recent window (~200 candles) from biquote.
       const result = await fetch15mCandles(symbol, LIVE_TICK_LIMIT);
 
       if (result.error) {
@@ -452,19 +338,57 @@ export async function tickFetchAndStore(
         health.newestCandleTime = latest.ts.toISOString();
         health.newestCandleAgeMinutes = Math.max(0, (Date.now() - latest.ts.getTime()) / 60000);
 
-        // Update the live price cache with the latest close price.
+        // Update the live price cache with the latest close price (prefer biquote live tick)
+        const liveTick = latestTicks[symbol];
+        const price = liveTick?.mid ?? latest.close;
+        const source = liveTick ? 'biquote-live' : (result.delayed ? 'stale' : 'biquote');
         livePriceCache.set(symbol, {
           symbol,
-          price: latest.close,
-          ts: latest.ts.toISOString(),
+          price,
+          ts: liveTick?.timestamp ?? latest.ts.toISOString(),
           timeframe: '15m',
-          source: result.delayed ? 'stale' : 'binance',
+          source,
         });
       }
 
       if (candles.length === 0) {
         tickHealth.set(symbol, health);
         continue;
+      }
+
+      // Store 15m candles in Supabase for all 7 markets
+      const rows15m = candles.map((c) => ({
+        symbol,
+        timeframe: '15m',
+        ts: c.ts.toISOString(),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+        delayed: result.delayed,
+      }));
+      const stored15m = await upsertCandles(supabase, rows15m);
+      totalStored += stored15m;
+      health.rowsUpserted = stored15m;
+
+      // Also store aggregated higher timeframes (1h, 4h, 1d)
+      for (const tf of ['1h', '4h', '1d'] as SupportedTimeframe[]) {
+        const aggregated = aggregateCandles(candles, tf);
+        if (aggregated.length > 0) {
+          const rows = aggregated.map((c) => ({
+            symbol,
+            timeframe: tf,
+            ts: c.ts.toISOString(),
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume,
+            delayed: result.delayed,
+          }));
+          totalStored += await upsertCandles(supabase, rows);
+        }
       }
 
       // Run ICT/SMC engine on 15m series for all symbols.
@@ -497,4 +421,23 @@ export async function tickFetchAndStore(
   }
 
   return { stored: totalStored, signalsCreated, delayed, errors };
+}
+
+/**
+ * Re-export biquote OHLC fetcher for routes that need direct access
+ */
+export { fetchBiquoteOhlc } from './biquote.js';
+
+/**
+ * Fetches economic calendar from biquote.io
+ * Used by the calendar service and analyze route
+ */
+export async function fetchCalendarEvents(
+  from?: string,
+  to?: string,
+  countries?: string,
+  importance?: 'low' | 'medium' | 'high',
+  limit = 200
+): Promise<BiquoteCalendarEvent[]> {
+  return fetchBiquoteCalendar(from, to, countries, importance, limit);
 }

@@ -13,15 +13,15 @@ import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { TermsPage } from './pages/TermsPage';
+import { RefundPolicyPage } from './pages/RefundPolicyPage';
 import { AnalysisPage } from './pages/AnalysisPage';
-import { ScreenshotAnalysisPage } from './pages/ScreenshotAnalysisPage';
-import { AIChatPage } from './pages/AIChatPage';
 import { NewsPage } from './pages/NewsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { PlansBillingPage } from './pages/PlansBillingPage';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { AdminPage } from './pages/AdminPage';
+import { AIChatPage } from './pages/AIChatPage';
 import { webEnv } from './config/env';
 import {
   ApiError,
@@ -216,15 +216,15 @@ export function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/privacy" element={<PrivacyPage />} />
             <Route path="/terms" element={<TermsPage />} />
+            <Route path="/refund-policy" element={<RefundPolicyPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/contact" element={<ContactPage />} />
 
+            <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
             {/* Protected routes */}
             <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
-            <Route path="/screenshot-analysis" element={<PrivateRoute><ScreenshotAnalysisPage /></PrivateRoute>} />
             <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
-            <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
             <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
             <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />
             <Route path="/admin" element={<PrivateRoute requireSuperAdmin><AdminPage /></PrivateRoute>} />

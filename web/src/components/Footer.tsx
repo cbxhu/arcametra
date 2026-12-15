@@ -5,6 +5,7 @@ import { Mail } from 'lucide-react';
 const FOOTER_LINKS = [
   { path: '/privacy', label: 'Privacy Policy' },
   { path: '/terms', label: 'Terms of Service' },
+  { path: '/refund-policy', label: 'Refund Policy' },
   { path: '/contact', label: 'Contact' },
 ];
 

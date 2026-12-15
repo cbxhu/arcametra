@@ -8,13 +8,10 @@ import {
   type SupportedTimeframe,
 } from '../config/markets.js';
 import {
-  parseBinanceKlines,
-  parseCoinbaseCandles,
-  toCoinbaseProductId,
+  fetchBiquoteOhlc,
   aggregateCandles,
   fetch15mCandles,
   type CandleRow,
-  type RawCandle,
 } from '../services/marketData.js';
 
 export interface CandlesRouteDeps {
@@ -22,7 +19,7 @@ export interface CandlesRouteDeps {
 }
 
 // Shared in-memory cache for all symbols. Zero Supabase calls — candles are
-// fetched from Binance/Coinbase directly. TTL expires at the next candle close.
+// fetched from biquote.io directly. TTL expires at the next candle close.
 interface CryptoCandleEntry {
   candles: CandleRow[];
   expiry: number; // ms timestamp when this entry expires
@@ -52,8 +49,7 @@ function ttlUntilNextCandleClose(timeframe: SupportedTimeframe): number {
   return Math.max(ttlMs, 30 * 1000);
 }
 
-const BINANCE_HOSTS = ['https://data-api.binance.vision', 'https://api.binance.com'];
-const BINANCE_INTERVAL: Record<SupportedTimeframe, string> = {
+const BIQUOTE_INTERVAL: Record<SupportedTimeframe, string> = {
   '15m': '15m',
   '1h': '1h',
   '4h': '4h',
@@ -61,115 +57,38 @@ const BINANCE_INTERVAL: Record<SupportedTimeframe, string> = {
 };
 
 /**
- * Fetches crypto candles from Binance (primary) with Coinbase fallback.
+ * Fetches candles from biquote.io.
  * Returns zero-Supabase-candle rows normalized to CandleRow shape.
  */
-async function fetchCryptoCandlesFromProvider(
+async function fetchCandlesFromBiquote(
   symbol: string,
   timeframe: SupportedTimeframe,
   limit: number
 ): Promise<{ candles: CandleRow[]; delayed: boolean; error?: string }> {
-  let delayed = false;
-  let lastError: string | undefined;
-  const interval = BINANCE_INTERVAL[timeframe];
+  const interval = BIQUOTE_INTERVAL[timeframe];
+  const fetchLimit = Math.min(limit, 1000);
 
-  // Try Binance hosts (data-api first, then main)
-  for (const host of BINANCE_HOSTS) {
-    const url = new URL(`${host}/api/v3/klines`);
-    url.searchParams.set('symbol', symbol);
-    url.searchParams.set('interval', interval);
-    url.searchParams.set('limit', String(Math.min(limit, 1000)));
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch(url.toString(), {
-          headers: { 'User-Agent': 'Arcametra/1.0' },
-        });
-
-        if (res.status === 451 || res.status === 403) {
-          delayed = true;
-          break; // geo-blocked, try next host
-        }
-
-        if (res.status === 429) {
-          delayed = true;
-          await new Promise((r) => setTimeout(r, 2000));
-          continue;
-        }
-
-        if (!res.ok) {
-          throw new Error(`Binance HTTP ${res.status}`);
-        }
-
-        const data = (await res.json()) as unknown[][];
-        const parsed = parseBinanceKlines(data);
-        return {
-          candles: parsed.slice(-limit).map((c) => ({
-            symbol,
-            timeframe,
-            ts: c.ts.toISOString(),
-            open: c.open,
-            high: c.high,
-            low: c.low,
-            close: c.close,
-            volume: c.volume,
-          })),
-          delayed,
-        };
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : 'Unknown error';
-        if (attempt === 0) {
-          delayed = true;
-          await new Promise((r) => setTimeout(r, 2000));
-        }
-      }
+  try {
+    const result = await fetchBiquoteOhlc(symbol, interval, fetchLimit);
+    if (result.error) {
+      return { candles: [], delayed: true, error: result.error };
     }
-
-    if (delayed) continue; // try next host
-  }
-
-  // Coinbase fallback (granularity in seconds: 15m=900, 1h=3600, 1d=86400)
-  const productId = toCoinbaseProductId(symbol);
-  if (productId) {
-    const granularity: Record<SupportedTimeframe, number> = {
-      '15m': 900,
-      '1h': 3600,
-      '4h': 3600, // Coinbase has no 4h; fetch 1h and aggregate client-side would be needed
-      '1d': 86400,
+    return {
+      candles: result.candles.slice(-limit).map((c) => ({
+        symbol,
+        timeframe,
+        ts: c.ts.toISOString(),
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+        volume: c.volume,
+      })),
+      delayed: result.delayed,
     };
-    const cbGranularity = granularity[timeframe];
-    try {
-      const cbUrl = `https://api.exchange.coinbase.com/products/${productId}/candles?granularity=${cbGranularity}`;
-      const res = await fetch(cbUrl, {
-        headers: { 'User-Agent': 'Arcametra/1.0' },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as unknown[][];
-        const parsed = parseCoinbaseCandles(data);
-        if (parsed.length > 0) {
-          return {
-            candles: parsed.slice(-limit).map((c) => ({
-              symbol,
-              timeframe,
-              ts: c.ts.toISOString(),
-              open: c.open,
-              high: c.high,
-              low: c.low,
-              close: c.close,
-              volume: c.volume,
-            })),
-            delayed: true,
-          };
-        }
-      } else {
-        lastError = `Coinbase HTTP ${res.status}`;
-      }
-    } catch (err) {
-      lastError = err instanceof Error ? err.message : lastError;
-    }
+  } catch (err) {
+    return { candles: [], delayed: true, error: err instanceof Error ? err.message : 'Unknown error' };
   }
-
-  return { candles: [], delayed: true, error: lastError };
 }
 
 export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
@@ -204,7 +123,6 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
     const key = cacheKey(rawSymbol, rawTimeframe);
     const forceFresh = req.query.force === '1';
 
-    // ---- ALL SYMBOLS: crypto path, zero Supabase calls ----
     if (!forceFresh) {
       const entry = cryptoCandlesCache.get(key);
       if (entry && Date.now() < entry.expiry) {
@@ -219,55 +137,22 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
     }
 
     try {
-      // For higher timeframes, fetch 15m candles and aggregate in-memory.
-      if (rawTimeframe === '15m') {
-        const fetched = await fetchCryptoCandlesFromProvider(
-          rawSymbol,
-          rawTimeframe as SupportedTimeframe,
-          limit,
-        );
+      // For higher timeframes, fetch directly from biquote with the requested interval.
+      const fetched = await fetchCandlesFromBiquote(
+        rawSymbol,
+        rawTimeframe as SupportedTimeframe,
+        limit,
+      );
 
-        cryptoCandlesCache.set(key, {
-          candles: fetched.candles,
-          expiry: Date.now() + ttlUntilNextCandleClose(rawTimeframe as SupportedTimeframe),
-        });
-
-        res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=10');
-        return res.json({
-          symbol: rawSymbol,
-          timeframe: rawTimeframe,
-          candles: fetched.candles.slice(-limit),
-          cached: false,
-          delayed: fetched.delayed,
-          lastCandleTime: fetched.candles.length > 0 ? fetched.candles[fetched.candles.length - 1].ts : null,
-          fetchedAt: new Date().toISOString(),
-        });
-      }
-
-      // Higher timeframes: fetch 15m source, aggregate, cache the aggregated result.
-      const sourceLimit = 5000; // enough 15m candles for ~52 days of 1d bars
-      const source = await fetch15mCandles(rawSymbol as any, sourceLimit);
-      if (source.candles.length === 0) {
+      if (fetched.candles.length === 0) {
         return res.status(502).json({
           error: 'candles_failed',
-          message: source.error ?? 'No candle data from provider',
+          message: fetched.error ?? 'No candle data from provider',
         });
       }
 
-      const aggregated = aggregateCandles(source.candles, rawTimeframe as SupportedTimeframe);
-      const rows: CandleRow[] = aggregated.slice(-limit).map((c) => ({
-        symbol: rawSymbol,
-        timeframe: rawTimeframe,
-        ts: c.ts.toISOString(),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      }));
-
       cryptoCandlesCache.set(key, {
-        candles: rows,
+        candles: fetched.candles,
         expiry: Date.now() + ttlUntilNextCandleClose(rawTimeframe as SupportedTimeframe),
       });
 
@@ -275,10 +160,10 @@ export function createCandlesRouter(deps: CandlesRouteDeps = {}) {
       return res.json({
         symbol: rawSymbol,
         timeframe: rawTimeframe,
-        candles: rows,
+        candles: fetched.candles.slice(-limit),
         cached: false,
-        delayed: source.delayed,
-        lastCandleTime: rows.length > 0 ? rows[rows.length - 1].ts : null,
+        delayed: fetched.delayed,
+        lastCandleTime: fetched.candles.length > 0 ? fetched.candles[fetched.candles.length - 1].ts : null,
         fetchedAt: new Date().toISOString(),
       });
     } catch (err) {

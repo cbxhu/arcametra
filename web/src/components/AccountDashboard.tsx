@@ -9,11 +9,9 @@ import {
   type MeResponse,
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
-import { AIChat } from './AIChat';
 import { NewsPanel } from './NewsPanel';
-import { ScreenshotAnalyzer } from './ScreenshotAnalyzer';
 import { UpgradeCheckout } from './UpgradeCheckout';
-import { CRYPTO_SYMBOLS, DEFAULT_SYMBOL } from '../config/symbols';
+import { MARKET_OVERVIEW_SYMBOLS, DEFAULT_SYMBOL } from '../config/symbols';
 
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
 
@@ -170,7 +168,7 @@ export function AccountDashboard({
               onChange={(e) => setSymbol(e.target.value)}
               disabled={running}
             >
-              {CRYPTO_SYMBOLS.map((item) => (
+              {MARKET_OVERVIEW_SYMBOLS.map((item) => (
                 <option key={item.symbol} value={item.symbol}>
                   {item.label} ({item.symbol})
                 </option>
@@ -217,22 +215,12 @@ export function AccountDashboard({
         onRefresh={() => void loadCandles(symbol, timeframe)}
       />
 
-      <ScreenshotAnalyzer accessToken={accessToken} />
-
       <NewsPanel accessToken={accessToken} />
 
       <UpgradeCheckout
         accessToken={accessToken}
         currentEffectivePlan={me.plan.effective}
         onPlanActivated={onMeUpdated}
-      />
-
-      <AIChat
-        context={{
-          symbol,
-          timeframe,
-          trend: engineOutput?.trend ?? 'range',
-        }}
       />
     </section>
   );

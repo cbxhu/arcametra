@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  parseBinanceKlines,
-  parseCoinbaseCandles,
   aggregateCandles,
   type RawCandle,
 } from './marketData.js';
@@ -17,40 +15,6 @@ function createRawCandle(
 ): RawCandle {
   return { ts, open, high, low, close, volume };
 }
-
-test('parseBinanceKlines converts klines to RawCandle array', () => {
-  const klines = [
-    ['1704067200000', '42000.00', '42100.00', '41900.00', '42050.00', '100.5'],
-    ['1704068100000', '42050.00', '42200.00', '42000.00', '42150.00', '150.2'],
-  ];
-
-  const result = parseBinanceKlines(klines);
-
-  assert.equal(result.length, 2);
-  assert.equal(result[0].ts.getTime(), 1704067200000);
-  assert.equal(result[0].open, 42000.0);
-  assert.equal(result[0].high, 42100.0);
-  assert.equal(result[0].low, 41900.0);
-  assert.equal(result[0].close, 42050.0);
-  assert.equal(result[0].volume, 100.5);
-  assert.equal(result[1].close, 42150.0);
-});
-
-test('parseCoinbaseCandles converts descending [time, low, high, open, close, volume] rows ascending', () => {
-  const result = parseCoinbaseCandles([
-    [1704068100, 42000, 42200, 42050, 42150, 12.5],
-    [1704067200, 41900, 42100, 42000, 42050, 10.25],
-  ]);
-
-  assert.equal(result.length, 2);
-  assert.equal(result[0].ts.getTime(), 1704067200000);
-  assert.equal(result[0].open, 42000);
-  assert.equal(result[0].high, 42100);
-  assert.equal(result[0].low, 41900);
-  assert.equal(result[0].close, 42050);
-  assert.equal(result[0].volume, 10.25);
-  assert.equal(result[1].ts.getTime(), 1704068100000);
-});
 
 test('aggregateCandles 15m to 1h (4 candles per hour)', () => {
   const baseTime = new Date('2024-01-01T00:00:00Z');

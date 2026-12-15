@@ -2,22 +2,20 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../App';
 import {
   BarChart3,
-  Image as ImageIcon,
   Newspaper,
-  Bot,
   User,
   DollarSign,
   Shield,
   Info,
   Mail,
   LogOut,
+  MessageSquare,
 } from 'lucide-react';
 
 const navLinks = [
   { path: '/analysis', label: 'Analysis', icon: BarChart3 },
-  { path: '/screenshot-analysis', label: 'Screenshot Analysis', icon: ImageIcon },
   { path: '/news', label: 'News', icon: Newspaper },
-  { path: '/ai-chat', label: 'AI Chat', icon: Bot },
+  { path: '/ai-chat', label: 'AI Chat', icon: MessageSquare },
   { path: '/profile', label: 'Profile', icon: User },
   { path: '/plans', label: 'Plans & Billing', icon: DollarSign },
   { path: '/admin', label: 'Admin', icon: Shield, adminOnly: true },

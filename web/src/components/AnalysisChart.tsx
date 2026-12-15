@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import type { CandleItem, EngineOutput } from '../lib/api';
-import { LocalExplanation } from './LocalExplanation';
 import { overlayFilter, type OverlayFilterOutput } from '../lib/overlayFilter';
 import { getOrderFlowFeed } from '../lib/cryptoFeed';
 import {
@@ -458,9 +457,7 @@ export function AnalysisChart({
   const trendClass =
     trend === 'bullish' ? 'pill pill-bull' : trend === 'bearish' ? 'pill pill-bear' : 'pill';
 
-  // Screenshot analysis mode: engineOutput exists but no real candles
-  // In this case we render a level ladder instead of candlesticks
-  const isScreenshotMode = !hasCandles && hasAnalysis;
+
 
   // Confirmed markers: from live engine worker, or server multi-TF as fallback
   const confirmedMarkers: Array<{ kind: string; status: string; priceRange: { top: number; bottom: number; mid: number }; timeframe: string; reason: string }> = [];
@@ -566,20 +563,7 @@ export function AnalysisChart({
 
     const { w: containerWidth, h: containerHeight } = containerDims;
 
-    // Debug logging for screenshot analysis
-    const isScreenshotAnalysis = !hasCandles && engineOutput !== null;
-    if (isScreenshotAnalysis) {
-      console.debug('[AnalysisChart] Screenshot analysis mode', {
-        hasCandles,
-        hasEngineOutput: !!engineOutput,
-        trend: engineOutput?.trend,
-        levelsCount: engineOutput?.levels?.length,
-        zonesCount: engineOutput?.zones?.length,
-        candlesCount: candles.length,
-        containerWidth,
-        containerHeight,
-      });
-    }
+
 
     let chart = chartRef.current;
     if (!chart) {
@@ -657,213 +641,6 @@ export function AnalysisChart({
     // Normalize candles: sort, de-dupe, validate OHLC
     const visible = normalized.slice(-VISIBLE_CANDLES);
     visibleCandlesRef.current = visible;
-
-    // Screenshot mode: render level ladder instead of candlesticks
-    if (isScreenshotMode && engineOutput) {
-      // Clear old overlays
-      [...priceLinesRef.current, ...boxLinesRef.current].forEach((pl) => series.removePriceLine(pl));
-      priceLinesRef.current = [];
-      boxLinesRef.current = [];
-
-      // Clear candlestick data
-      series.setData([]);
-
-      // Keep time scale visible (no real time data, but avoids blank chart)
-      chart.applyOptions({
-        timeScale: {
-          visible: true,
-        },
-      });
-
-      // Compute price range from engine output levels/zones (null-safe)
-      const allPrices: number[] = [];
-      engineOutput.levels?.forEach((l) => {
-        if (l && Number.isFinite(l.price)) allPrices.push(l.price);
-      });
-      engineOutput.zones?.forEach((z) => {
-        if (!z) return;
-        if (Number.isFinite(z.top)) allPrices.push(z.top);
-        if (Number.isFinite(z.bottom)) allPrices.push(z.bottom);
-      });
-      engineOutput.liquidity?.forEach((l) => {
-        if (l && Number.isFinite(l.price)) allPrices.push(l.price);
-      });
-      engineOutput.structure?.forEach((s) => {
-        if (s && Number.isFinite(s.price)) allPrices.push(s.price);
-      });
-      engineOutput.setups?.forEach((s) => {
-        if (!s) return;
-        if (Number.isFinite(s.entry)) allPrices.push(s.entry);
-        if (Number.isFinite(s.stop)) allPrices.push(s.stop);
-        if (Array.isArray(s.targets)) {
-          s.targets.forEach((t) => Number.isFinite(t) && allPrices.push(t));
-        }
-      });
-
-      // Clean up previous range series
-      if (rangeSeriesRef.current) {
-        chart.removeSeries(rangeSeriesRef.current);
-        rangeSeriesRef.current = null;
-      }
-
-      // Create an invisible line series to force the price scale range
-      if (allPrices.length > 0) {
-        const minPrice = Math.min(...allPrices);
-        const maxPrice = Math.max(...allPrices);
-        const padding = (maxPrice - minPrice) * 0.1 || (maxPrice * 0.02);
-        const rangeMin = minPrice - padding;
-        const rangeMax = maxPrice + padding;
-
-        const rangeSeries = chart.addSeries(LineSeries, {
-          color: 'rgba(0,0,0,0)',
-          lineWidth: 1,
-          priceLineVisible: false,
-          lastValueVisible: false,
-          priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
-        });
-        rangeSeries.setData([
-          { time: 0 as unknown as Time, value: rangeMin },
-          { time: 60 as unknown as Time, value: rangeMax },
-        ]);
-        rangeSeriesRef.current = rangeSeries;
-        chart.priceScale('right').applyOptions({ autoScale: false });
-      }
-
-      // Render zones as boxes
-      let axisLabelCount = 0;
-      const zoneColors: Record<string, string> = {
-        supply: '#ef4444',
-        demand: '#22c55e',
-        fvg: '#38bdf8',
-        ob: '#fb923c',
-        breaker: '#a78bfa',
-        premium: '#ef4444',
-        discount: '#22c55e',
-        equilibrium: '#a78bfa',
-      };
-
-      engineOutput.zones?.forEach((zone) => {
-        if (!zone || !Number.isFinite(zone.top) || !Number.isFinite(zone.bottom)) return;
-        if (zone.top <= zone.bottom) return;
-        const mid = (zone.top + zone.bottom) / 2;
-        const color = zoneColors[zone.type] ?? '#94a3b8';
-        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
-        const title = `${zone.type.toUpperCase()} ${zone.type === 'fvg' ? 'FVG' : zone.type} ${zone.mitigated ? '(mitigated)' : ''}`;
-
-        const boxLines = addBox(series, zone.top, zone.bottom, mid, {
-          color,
-          dashed: zone.mitigated,
-          width: zone.mitigated ? 1 : 2,
-          axisLabel: isAxisLabel,
-          title,
-        });
-        boxLinesRef.current.push(...boxLines);
-        if (isAxisLabel) axisLabelCount++;
-      });
-
-      // Render levels as horizontal lines
-      const levelStyles: Record<string, { color: string; dashed: boolean }> = {
-        support: { color: '#38bdf8', dashed: false },
-        resistance: { color: '#fb923c', dashed: false },
-        equilibrium: { color: '#a78bfa', dashed: true },
-        pdh: { color: '#60a5fa', dashed: true },
-        pdl: { color: '#60a5fa', dashed: true },
-        pwh: { color: '#c084fc', dashed: true },
-        pwl: { color: '#c084fc', dashed: true },
-      };
-
-      engineOutput.levels?.forEach((level) => {
-        if (!level || !Number.isFinite(level.price)) return;
-        const style = levelStyles[level.type] ?? { color: '#94a3b8', dashed: false };
-        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
-        priceLinesRef.current.push(addPriceLine(series, level.price, {
-          color: style.color,
-          dashed: style.dashed,
-          width: 2,
-          axisLabel: isAxisLabel,
-          title: level.type.toUpperCase(),
-        }));
-        if (isAxisLabel) axisLabelCount++;
-      });
-
-      // Render liquidity pools
-      engineOutput.liquidity?.forEach((liq) => {
-        if (!liq || !Number.isFinite(liq.price)) return;
-        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
-        priceLinesRef.current.push(addPriceLine(series, liq.price, {
-          color: liq.swept ? '#94a3b8' : '#fbbf24',
-          dashed: true,
-          width: 1,
-          axisLabel: isAxisLabel,
-          title: `LIQUIDITY ${liq.swept ? '(swept)' : ''}`,
-        }));
-        if (isAxisLabel) axisLabelCount++;
-      });
-
-      // Render structure points
-      engineOutput.structure?.forEach((struct) => {
-        if (!struct || !Number.isFinite(struct.price)) return;
-        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
-        priceLinesRef.current.push(addPriceLine(series, struct.price, {
-          color: struct.type === 'CHoCH' ? '#f472b6' : '#38bdf8',
-          dashed: true,
-          width: 1,
-          axisLabel: isAxisLabel,
-          title: struct.type,
-        }));
-        if (isAxisLabel) axisLabelCount++;
-      });
-
-      // Render setup entry/sl/tp
-      engineOutput.setups?.forEach((setup) => {
-        if (!setup) return;
-        const isAxisLabel = axisLabelCount < MAX_AXIS_LABELS;
-        const dirLabel = typeof setup.direction === 'string' ? setup.direction.toUpperCase() : 'SETUP';
-        if (Number.isFinite(setup.entry)) {
-          priceLinesRef.current.push(addPriceLine(series, setup.entry, {
-            color: '#38bdf8',
-            dashed: false,
-            width: 2,
-            axisLabel: isAxisLabel,
-            title: `${dirLabel} ENTRY`,
-          }));
-          if (isAxisLabel) axisLabelCount++;
-        }
-        if (Number.isFinite(setup.stop)) {
-          priceLinesRef.current.push(addPriceLine(series, setup.stop, {
-            color: '#f87171',
-            dashed: false,
-            width: 1,
-            axisLabel: false,
-            title: 'STOP LOSS',
-          }));
-        }
-        if (!Array.isArray(setup.targets)) return;
-        setup.targets.forEach((tp, idx) => {
-          if (Number.isFinite(tp)) {
-            priceLinesRef.current.push(addPriceLine(series, tp, {
-              color: '#34d399',
-              dashed: false,
-              width: 1,
-              axisLabel: false,
-              title: `TP${idx + 1}`,
-            }));
-          }
-        });
-      });
-
-      // Reset view to fit the price range
-      resetViewRef.current = () => {
-        const c = chartRef.current;
-        if (!c) return;
-        c.priceScale('right').applyOptions({ autoScale: false });
-        c.priceScale('left').applyOptions({ autoScale: false });
-      };
-
-      return; // Skip normal candlestick rendering
-    }
-
-    // Normal candlestick mode
     series.setData(
       visible.map((c) => ({
         time: candleTime(c.ts) as unknown as Time,
@@ -1346,10 +1123,10 @@ export function AnalysisChart({
       )}
 
       <div ref={chartWrapRef} className="chart-canvas-wrap">
-        {loading && !hasCandles && !isScreenshotMode && (
+        {loading && !hasCandles && (
           <div className="loading-overlay">Loading candles…</div>
         )}
-        {!loading && !hasCandles && !isScreenshotMode && (
+        {!loading && !hasCandles && (
           <div className="empty-overlay">
             No candles available yet. Click "Save & Run Analysis" to fetch market data.
           </div>
@@ -1400,12 +1177,12 @@ export function AnalysisChart({
       )}
 
       {hasAnalysis && (
-        <LocalExplanation
-          symbol={symbol}
-          timeframe={timeframe}
-          engineOutput={engineOutput}
-          serverExplanation={serverExplanation}
-        />
+        <div className="p-3 rounded-xl border border-border/50 bg-surface/30">
+          <p className="text-xs font-semibold text-muted uppercase tracking-wider mb-1">
+            Server analysis
+          </p>
+          <p className="text-sm">{serverExplanation || 'No server explanation available.'}</p>
+        </div>
       )}
       <p className="muted-sm">
         Charting by TradingView Lightweight Charts · Not financial advice.

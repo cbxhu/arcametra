@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arcametra — Payment Receipt</title>
+<style>
+  :root {
+    --ink: #172033; --muted: #687386; --line: #e3e8ef;
+    --blue: #315ee8; --green: #168653; --paper: #fff; --bg: #eef1f6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 32px 16px; background: var(--bg);
+    color: var(--ink); font: 14px/1.5 Inter, Arial, sans-serif;
+  }
+  .document {
+    width: min(100%, 800px); margin: 0 auto 32px; padding: 52px 56px;
+    background: var(--paper); border: 1px solid #e7ebf1; border-radius: 12px;
+    box-shadow: 0 12px 40px rgba(24, 37, 62, .08);
+  }
+  .topline { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; }
+  .brand { font-size:24px; font-weight:800; letter-spacing:2px; }
+  .tagline { color:var(--muted); font-size:10px; letter-spacing:1.6px; margin-top:3px; }
+  .doc-label { color:var(--blue); font-size:12px; font-weight:800; letter-spacing:1.8px; }
+  h1 { margin:34px 0 5px; font-size:30px; letter-spacing:-.8px; }
+  .subtitle { color:var(--muted); margin-bottom:26px; }
+  .rule { border:0; border-top:1px solid var(--line); margin:24px 0; }
+  .meta-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 28px; }
+  .field-label { display:block; color:var(--muted); font-size:10px; font-weight:700; letter-spacing:1.1px; text-transform:uppercase; margin-bottom:5px; }
+  .field-value { font-weight:650; overflow-wrap:anywhere; }
+  .section-title { font-size:11px; font-weight:800; letter-spacing:1.2px; margin:0 0 12px; }
+  .parties { display:grid; grid-template-columns:1fr 1fr; gap:28px; }
+  .muted { color:var(--muted); }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; color:var(--muted); font-size:10px; letter-spacing:1px; text-transform:uppercase; padding:11px 8px; border-bottom:1px solid var(--line); }
+  td { padding:13px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th:last-child, td:last-child { text-align:right; }
+  .totals { width:min(100%,330px); margin:18px 0 0 auto; }
+  .total-row { display:flex; justify-content:space-between; gap:16px; padding:6px 0; }
+  .grand-total { margin-top:9px; padding:16px; border-radius:9px; background:#f2f5ff; }
+  .grand-total strong { font-size:24px; color:var(--blue); }
+  .notice { margin-top:28px; padding:15px 17px; background:#f7f9fc; border-radius:8px; color:var(--muted); font-size:11px; }
+  .status { display:inline-block; padding:6px 11px; border-radius:30px; color:var(--green); background:#eaf7f0; font-size:10px; font-weight:800; letter-spacing:.7px; }
+  .received { background:#eff8f3; border:1px solid #d8eee1; border-radius:10px; padding:22px; margin:24px 0; }
+  .received .amount { font-size:32px; font-weight:800; color:var(--green); letter-spacing:-1px; }
+  .receipt .doc-label { color:var(--green); }
+  .receipt .grand-total { background:#eff8f3; }
+  .receipt .grand-total strong { color:var(--green); }
+  .footer { margin-top:35px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; }
+  @media (max-width:600px) {
+    body { padding:12px 8px; }
+    .document { padding:28px 20px; border-radius:8px; }
+    .brand { font-size:20px; }
+    h1 { font-size:26px; margin-top:28px; }
+    .parties { grid-template-columns:1fr; gap:20px; }
+    .meta-grid { gap:15px; }
+    td, th { padding-left:5px; padding-right:5px; }
+  }
+  @media print {
+    body { padding:0; background:#fff; }
+    .document { width:100%; margin:0; padding:16mm; border:0; border-radius:0; box-shadow:none; page-break-after:always; }
+    .document:last-child { page-break-after:auto; }
+    @page { size:A4; margin:0; }
+  }
+</style>
+</head>
+<body>
+<!-- TEMPLATE 2: PAYMENT RECEIPT -->
+<main class="document receipt">
+  <div class="topline">
+    <div>
+      <div class="brand">ARCAMETRA</div>
+      <div class="tagline">TRADING INTELLIGENCE PLATFORM</div>
+    </div>
+    <div class="doc-label">PAYMENT RECEIPT</div>
+  </div>
+
+  <h1>Payment received</h1>
+  <div class="subtitle">Your Arcametra subscription payment was successful.</div>
+  <span class="status">PAYMENT SUCCESSFUL</span>
+
+  <div class="received">
+    <span class="field-label">Amount received</span>
+    <div class="amount">{{crypto_amount}} USDT</div>
+    <div class="muted">Payment value: {{total_amount}} {{billing_currency}}</div>
+  </div>
+
+  <div class="meta-grid">
+    <div><span class="field-label">Receipt number</span><div class="field-value">{{receipt_number}}</div></div>
+    <div><span class="field-label">Payment date</span><div class="field-value">{{payment_date}}</div></div>
+    <div><span class="field-label">Received from</span><div class="field-value">{{customer_name}}</div></div>
+    <div><span class="field-label">Customer email</span><div class="field-value">{{customer_email}}</div></div>
+  </div>
+
+  <hr class="rule">
+  <h2 class="section-title">PAYMENT DETAILS</h2>
+  <div class="meta-grid">
+    <div><span class="field-label">Subscription plan</span><div class="field-value">{{plan_name}}</div></div>
+    <div><span class="field-label">Billing duration</span><div class="field-value">{{billing_period}}</div></div>
+    <div><span class="field-label">Payment currency</span><div class="field-value">USDT</div></div>
+    <div><span class="field-label">Network</span><div class="field-value">{{payment_network}}</div></div>
+    <div><span class="field-label">Transaction hash</span><div class="field-value">{{transaction_hash}}</div></div>
+    <div><span class="field-label">Payment reference</span><div class="field-value">{{payment_reference}}</div></div>
+  </div>
+
+  <hr class="rule">
+  <h2 class="section-title">SUBSCRIPTION ACTIVATION</h2>
+  <div class="meta-grid">
+    <div><span class="field-label">Activated on</span><div class="field-value">{{start_date}}</div></div>
+    <div><span class="field-label">Valid until</span><div class="field-value">{{expiry_date}}</div></div>
+  </div>
+
+  <div class="notice">
+    This receipt confirms that the payment stated above was received. It is a payment acknowledgment and is separate from the subscription invoice.
+  </div>
+  <div class="footer">ARCAMETRA · {{support_email}}<br>Thank you for subscribing.</div>
+</main>
+</body>
+</html>

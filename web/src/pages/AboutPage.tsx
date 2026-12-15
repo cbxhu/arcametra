@@ -53,15 +53,11 @@ export function AboutPage() {
             </CardHeader>
             <CardContent className="pt-0 space-y-2">
               <ul className="text-sm text-muted space-y-1 list-disc list-inside">
-                <li>Live candlestick charts for BTCUSDT, ETHUSDT</li>
-                <li>15m / 1h / 4h / 1d timeframes</li>
-                <li>ICT/SMC overlays: FVG, OB, liquidity, BOS/CHoCH, equilibrium</li>
-                <li>Entry / stop / target setup detection with RR filtering</li>
-                <li>PNG export with watermark and disclaimer</li>
+                <li>TradingView charts for XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY</li>
+                <li>Rule-based ICT/SMC analysis: FVG, OB, liquidity, BOS/CHoCH, entry/SL/TP with RR filtering</li>
+                <li>Brief explanation and Deep Analysis for each trade idea</li>
                 <li>Economic calendar and market news feed</li>
-                <li>AI chat (WebLLM, on-device, no API key)</li>
-                <li>Non-custodial USDT crypto invoices for plan upgrades</li>
-                <li>Screenshot upload → ICT/SMC analysis (Gemini Vision)</li>
+                <li>Market data from biquote.io (free, no API key)</li>
               </ul>
             </CardContent>
           </Card>

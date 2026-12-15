@@ -31,7 +31,7 @@ export function PrivacyPage() {
           </div>
           <div>
             <CardTitle className="text-xl text-gradient">Privacy Policy</CardTitle>
-            <CardDescription className="text-sm text-muted">Last updated: 8 December 2026</CardDescription>
+            <CardDescription className="text-sm text-muted">Last updated: 10 December 2026</CardDescription>
           </div>
         </CardHeader>
         <CardContent className="pt-0 space-y-5">
@@ -44,9 +44,8 @@ export function PrivacyPage() {
             <CardContent className="pt-0">
               <p className="text-sm text-muted leading-relaxed">
                 Arcametra is operated by <strong>Arcametra</strong>. We collect only what the app needs to
-                work: your account email, plan and usage, saved analyses, uploaded chart screenshots (processed,
-                not stored as files), payment invoice details, and contact-form messages. We do not show ads and
-                we do not sell your data.
+                work: your account email, plan and usage, saved market analyses, payment invoice details, and
+                contact-form messages. We do not show ads and we do not sell your data.
               </p>
             </CardContent>
           </Card>
@@ -65,17 +64,17 @@ export function PrivacyPage() {
                   sign-in profile details if you sign in with Google.
                 </li>
                 <li>
-                  <strong>Plan and usage:</strong> your plan (Free / Pro / Max), monthly analysis count, and
-                  saved analysis results.
+                  <strong>Plan and usage:</strong> your plan (Free / Pro / Max), daily/monthly analysis counts,
+                  daily AI chat message counts, and saved analysis results.
                 </li>
                 <li>
-                  <strong>Chart screenshots:</strong> if you upload a chart image for analysis, it is sent to
-                  Google Gemini Vision to extract price levels. The image is processed for that analysis and is
-                  <strong>not stored as a file</strong> on our server; only the extracted analysis result is saved.
+                  <strong>Market analyses:</strong> when you click "Analyse" on a market, the engine computes
+                  an entry model (direction, entry, stop, targets, risk/reward) and a brief explanation. The
+                  result is saved to your history along with the market symbol and timestamp.
                 </li>
                 <li>
-                  <strong>Payments:</strong> invoice plan, network (BEP20 / TRC20 / ERC20), USDT amount, status,
-                  and transaction hash. Payments are non-custodial crypto — we never hold your funds.
+                  <strong>Payments (planned):</strong> when payments are enabled (Razorpay), we will store
+                  invoice plan, amount, status, and payment reference. We do not store full card details.
                 </li>
                 <li>
                   <strong>Contact form:</strong> your email and message, forwarded to us via Telegram.
@@ -98,12 +97,7 @@ export function PrivacyPage() {
             <CardContent className="pt-0 space-y-3">
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
                 <li>
-                  <strong>On-device AI chat:</strong> the WebLLM chat runs entirely in your browser. Nothing you
-                  type is sent to a server for the chat itself.
-                </li>
-                <li>
-                  <strong>Browser storage:</strong> preferences such as whether the AI model has been downloaded
-                  are kept in your browser's local storage, not on our server.
+                  <strong>Browser storage:</strong> preferences are kept in your browser's local storage, not on our server.
                 </li>
               </ul>
             </CardContent>
@@ -126,17 +120,41 @@ export function PrivacyPage() {
                   logs.
                 </li>
                 <li>
-                  <strong>Google:</strong> sign-in (if you use Google), Gemini Vision for screenshot reading, and
-                  Gemini for news tagging.
+                  <strong>Google:</strong> sign-in (if you use Google).
                 </li>
                 <li>
-                  <strong>Telegram:</strong> contact-form messages and the Max plan community channel link.
+                  <strong>Telegram:</strong> contact-form messages and the Pro/Max plan community channel link.
                 </li>
                 <li>
-                  <strong>Market data:</strong> your browser contacts Binance or Coinbase directly for crypto
-                  candles. Etherscan and TronGrid are contacted only by our server, never by your
-                  browser.
+                  <strong>biquote.io:</strong> market data (OHLC candles, live ticks, economic calendar) for
+                  XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY. No API key, no signup, CORS open.
+                  Your browser contacts biquote directly for some live price data.
                 </li>
+                <li>
+                  <strong>TradingView:</strong> chart iframes are embedded from TradingView. We do not control
+                  their data practices; refer to TradingView's privacy policy.
+                </li>
+                <li>
+                  <strong>Razorpay (when enabled):</strong> payment processing for plan upgrades.
+                </li>
+              </ul>
+            </CardContent>
+          </Card>
+
+          <Separator variant="gradient" className="my-2" />
+
+          <Card variant="elevated" className="p-5 border-border/50">
+            <CardHeader className="flex items-center gap-2 p-0 mb-3">
+              <Info className="w-4 h-4 text-accent" />
+              <CardTitle className="text-sm">How analysis works</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-0 space-y-3">
+              <ul className="text-sm text-muted space-y-2 list-disc list-inside">
+                <li>Analysis is rule-based code (ICT/SMC engine) applied to candlestick data — not a person forecasting markets.</li>
+                <li>Data comes from biquote.io (free, no API key). It can be delayed, missing, or wrong.</li>
+                <li>The engine detects market structure (swings, BOS/CHoCH, order blocks, fair value gaps, liquidity sweeps) and produces an entry model with risk/reward filtering.</li>
+                <li>Free-tier hosting (Render, Vercel) may sleep or be briefly unavailable; biquote.io may be rate-limited or unreachable.</li>
+                <li>We make no guarantees about accuracy, availability, or any trading outcome.</li>
               </ul>
             </CardContent>
           </Card>
@@ -151,8 +169,11 @@ export function PrivacyPage() {
             <CardContent className="pt-0 space-y-3">
               <ul className="text-sm text-muted space-y-2 list-disc list-inside">
                 <li>
-                  We keep your account and analysis data for as long as your account exists. Market candle data
-                  older than roughly 60–90 days is pruned; daily candles are kept longer.
+                  We keep your account and analysis data for as long as your account exists.
+                </li>
+                <li>
+                  Market candle data is stored in Supabase for the 7 supported markets (15m, 1h, 4h, 1d timeframes).
+                  Data older than 7 days is automatically pruned by a scheduled cleanup job.
                 </li>
                 <li>
                   You can download a copy of your account data (profile, analyses, usage, invoices) from your
@@ -163,14 +184,10 @@ export function PrivacyPage() {
                   removes your profile and your Supabase auth account.
                 </li>
                 <li>
-                  If you cannot access your account or have other questions, contact us through the{' '}
+                  If you cannot access your account or have other questions, contact us through the
                   <Link to="/contact">Contact</Link> page.
                 </li>
               </ul>
-              <p className="text-xs text-muted mt-2">
-                Contact details (email address) for Arcametra are not yet configured. <strong>TODO for the
-                owner:</strong> add a contact email to the Contact page and here.
-              </p>
             </CardContent>
           </Card>
 

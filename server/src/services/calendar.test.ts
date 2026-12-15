@@ -5,78 +5,153 @@ import {
   normalizeEvents,
   eventId,
   filterEvents,
-  FRED_MAPPINGS,
   refreshCalendar,
   resetCalendarStateForTests,
   type CalendarEvent,
+  type BiquoteCalendarEvent,
 } from './calendar.js';
 
 const NOW = new Date('2026-12-08T12:00:00Z');
 
-const RAW_FEED: Array<Record<string, unknown>> = [
+// Sample biquote calendar response format
+const RAW_BIQUOTE_FEED: BiquoteCalendarEvent[] = [
   {
-    title: 'Non-Farm Payrolls',
-    country: 'USD',
-    date: '2026-12-11T13:30:00-05:00',
-    impact: 'High',
-    forecast: '200K',
-    previous: '180K',
+    id: 'a:1',
+    eventId: 'a:100',
+    time: '2026-12-11T13:30:00Z',
+    period: '2026-12-01T00:00:00Z',
+    countryCode: 'US',
+    currency: 'USD',
+    name: 'Non-Farm Payrolls',
+    importance: 'high',
+    type: 'indicator',
+    sector: 'jobs',
+    unit: 'job',
+    multiplier: 'thousands',
+    digits: 0,
+    actual: 152000,
+    forecast: 145000,
+    previous: 147000,
+    revisedPrevious: 149000,
+    revision: 1,
+    timeMode: 'exact',
+    sourceUrl: 'https://www.bls.gov/',
+    source: 'biquote',
   },
   {
-    title: 'Consumer Price Index',
-    country: 'USD',
-    date: '2026-12-10T13:30:00-05:00',
-    impact: 'High',
-    forecast: '0.2%',
-    previous: '0.3%',
+    id: 'a:2',
+    eventId: 'a:101',
+    time: '2026-12-10T13:30:00Z',
+    period: '2026-11-01T00:00:00Z',
+    countryCode: 'US',
+    currency: 'USD',
+    name: 'Consumer Price Index',
+    importance: 'high',
+    type: 'indicator',
+    sector: 'inflation',
+    unit: 'percent',
+    multiplier: '',
+    digits: 1,
+    actual: 3.1,
+    forecast: 3.0,
+    previous: 3.2,
+    revisedPrevious: null,
+    revision: 0,
+    timeMode: 'exact',
+    sourceUrl: 'https://www.bls.gov/',
+    source: 'biquote',
   },
   {
-    title: 'Unemployment Rate',
-    country: 'USD',
-    date: '2026-12-11T13:30:00-05:00',
-    impact: 'High',
-    forecast: '4.0%',
-    previous: '4.1%',
+    id: 'a:3',
+    eventId: 'a:102',
+    time: '2026-12-11T13:30:00Z',
+    period: '2026-12-01T00:00:00Z',
+    countryCode: 'US',
+    currency: 'USD',
+    name: 'Unemployment Rate',
+    importance: 'high',
+    type: 'indicator',
+    sector: 'jobs',
+    unit: 'percent',
+    multiplier: '',
+    digits: 1,
+    actual: 4.1,
+    forecast: 4.0,
+    previous: 4.2,
+    revisedPrevious: null,
+    revision: 0,
+    timeMode: 'exact',
+    sourceUrl: 'https://www.bls.gov/',
+    source: 'biquote',
   },
   {
-    title: 'German Factory Orders m/m',
-    country: 'EUR',
-    date: '2026-12-07T02:00:00-05:00',
-    impact: 'Low',
-    forecast: '0.9%',
-    previous: '4.4%',
+    id: 'b:1',
+    eventId: 'b:200',
+    time: '2026-12-07T07:00:00Z',
+    period: '2026-10-01T00:00:00Z',
+    countryCode: 'EU',
+    currency: 'EUR',
+    name: 'ECB Interest Rate Decision',
+    importance: 'high',
+    type: 'event',
+    sector: 'monetary',
+    unit: 'percent',
+    multiplier: '',
+    digits: 2,
+    actual: 4.5,
+    forecast: 4.5,
+    previous: 4.5,
+    revisedPrevious: null,
+    revision: 0,
+    timeMode: 'exact',
+    sourceUrl: 'https://www.ecb.europa.eu/',
+    source: 'biquote',
   },
   {
-    title: 'ECB President Speaks',
-    country: 'EUR',
-    date: '2026-12-07T08:30:00-05:00',
-    impact: 'High',
-    forecast: '',
-    previous: '',
+    id: 'b:2',
+    eventId: 'b:201',
+    time: '2026-12-09T09:30:00Z',
+    period: '2026-11-01T00:00:00Z',
+    countryCode: 'GB',
+    currency: 'GBP',
+    name: 'UK GDP',
+    importance: 'medium',
+    type: 'indicator',
+    sector: 'growth',
+    unit: 'percent',
+    multiplier: '',
+    digits: 1,
+    actual: null,
+    forecast: 0.2,
+    previous: 0.1,
+    revisedPrevious: null,
+    revision: 0,
+    timeMode: 'exact',
+    sourceUrl: 'https://www.ons.gov.uk/',
+    source: 'biquote',
   },
   {
-    title: '', // invalid: no title
-    country: 'USD',
-    date: '2026-12-07T08:30:00-05:00',
-    impact: 'Low',
-    forecast: '1.0%',
-    previous: '0.9%',
-  },
-  {
-    title: 'Invalid Date Event',
-    country: 'USD',
-    date: 'not-a-date',
-    impact: 'Low',
-    forecast: '1.0%',
-    previous: '0.9%',
-  },
-  {
-    title: 'Duplicate Event',
-    country: 'USD',
-    date: '2026-12-11T13:30:00-05:00',
-    impact: 'Low',
-    forecast: '1.0%',
-    previous: '0.9%',
+    id: 'b:3',
+    eventId: 'b:202',
+    time: '2026-12-08T08:50:00Z',
+    period: '2026-11-01T00:00:00Z',
+    countryCode: 'JP',
+    currency: 'JPY',
+    name: 'BoJ Policy Rate',
+    importance: 'high',
+    type: 'event',
+    sector: 'monetary',
+    unit: 'percent',
+    multiplier: '',
+    digits: 2,
+    actual: null,
+    forecast: -0.1,
+    previous: -0.1,
+    revisedPrevious: null,
+    revision: 0,
+    timeMode: 'exact',
+    sourceUrl: 'https://www.boj.or.jp/',
+    source: 'biquote',
   },
 ];
 
@@ -84,8 +159,8 @@ test.beforeEach(() => {
   resetCalendarStateForTests();
 });
 
-test('normalizeEvents: valid rows are parsed with correct fields', () => {
-  const events = normalizeEvents(RAW_FEED, NOW);
+test('normalizeEvents: valid biquote rows are parsed with correct fields', () => {
+  const events = normalizeEvents(RAW_BIQUOTE_FEED, NOW);
 
   const nfp = events.find((e) => e.title === 'Non-Farm Payrolls');
   assert.ok(nfp, 'NFP should exist');
@@ -93,58 +168,72 @@ test('normalizeEvents: valid rows are parsed with correct fields', () => {
   assert.equal(nfp.currency, 'USD');
   assert.equal(nfp.country, 'United States');
   assert.equal(nfp.impact, 'high');
-  assert.equal(nfp.previous, '180');
-  assert.equal(nfp.forecast, '200');
-  assert.equal(nfp.actual, null);
-  assert.equal(nfp.source, 'ForexFactory');
+  assert.equal(nfp.previous, '147000');
+  assert.equal(nfp.forecast, '145000');
+  assert.equal(nfp.actual, '152000');
+  assert.equal(nfp.source, 'biquote');
   assert.ok(nfp.timestamp.endsWith('Z'), 'timestamp should be UTC ISO');
 });
 
-test('normalizeEvents: percent signs and B/M/K suffixes are stripped', () => {
-  const events = normalizeEvents(RAW_FEED, NOW);
-  const cpi = events.find((e) => e.title === 'Consumer Price Index');
-  assert.ok(cpi, 'CPI should exist');
-  assert.equal(cpi.forecast, '0.2');
-  assert.equal(cpi.previous, '0.3');
-});
+test('normalizeEvents: different importance levels map correctly', () => {
+  const events = normalizeEvents(RAW_BIQUOTE_FEED, NOW);
 
-test('normalizeEvents: empty forecast/previous become null', () => {
-  const events = normalizeEvents(RAW_FEED, NOW);
-  const ecb = events.find((e) => e.title === 'ECB President Speaks');
+  const ecb = events.find((e) => e.title === 'ECB Interest Rate Decision');
   assert.ok(ecb, 'ECB should exist');
-  assert.equal(ecb.forecast, null);
-  assert.equal(ecb.previous, null);
+  assert.equal(ecb.impact, 'high');
+
+  const gdp = events.find((e) => e.title === 'UK GDP');
+  assert.ok(gdp, 'UK GDP should exist');
+  assert.equal(gdp.impact, 'medium');
+
+  const boj = events.find((e) => e.title === 'BoJ Policy Rate');
+  assert.ok(boj, 'BoJ should exist');
+  assert.equal(boj.impact, 'high');
 });
 
-test('normalizeEvents: invalid rows are dropped', () => {
-  const events = normalizeEvents(RAW_FEED, NOW);
+test('normalizeEvents: null actual/forecast/previous become null strings', () => {
+  const events = normalizeEvents(RAW_BIQUOTE_FEED, NOW);
 
-  // Empty title dropped
-  assert.equal(events.find((e) => e.title === ''), undefined);
-  // Invalid date dropped
-  assert.equal(events.find((e) => e.title === 'Invalid Date Event'), undefined);
-  // Duplicate (same title+currency+timestamp) dropped
-  const dupes = events.filter((e) => e.title === 'Duplicate Event');
-  assert.equal(dupes.length, 1, 'duplicate should be deduped');
+  const gdp = events.find((e) => e.title === 'UK GDP');
+  assert.ok(gdp, 'UK GDP should exist');
+  assert.equal(gdp.actual, null, 'future event should have null actual');
+  assert.equal(gdp.forecast, '0.2');
+  assert.equal(gdp.previous, '0.1');
 });
 
-test('normalizeEvents: old events are kept (no 24h filter)', () => {
-  const oldFeed: Array<Record<string, unknown>> = [
+test('normalizeEvents: currency codes are uppercased and mapped to countries', () => {
+  const mixedFeed: BiquoteCalendarEvent[] = [
     {
-      title: 'Old Event',
-      country: 'USD',
-      date: '2026-12-05T12:00:00-05:00', // 3 days before NOW
-      impact: 'Low',
-      forecast: '1.0%',
-      previous: '0.9%',
+      id: 't:1',
+      eventId: 't:1',
+      time: '2026-12-09T10:00:00Z',
+      period: '2026-11-01T00:00:00Z',
+      countryCode: 'TR',
+      currency: 'try',
+      name: 'Turkey Rate Decision',
+      importance: 'high',
+      type: 'event',
+      sector: 'monetary',
+      unit: 'percent',
+      multiplier: '',
+      digits: 2,
+      actual: null,
+      forecast: 50.0,
+      previous: 50.0,
+      revisedPrevious: null,
+      revision: 0,
+      timeMode: 'exact',
+      sourceUrl: '',
+      source: 'biquote',
     },
   ];
-  const events = normalizeEvents(oldFeed, NOW);
-  assert.equal(events.length, 1, 'old events should be kept (no 24h filter)');
+  const events = normalizeEvents(mixedFeed, NOW);
+  assert.equal(events[0].currency, 'TRY');
+  assert.equal(events[0].country, 'Türkiye');
 });
 
 test('normalizeEvents: events are sorted by timestamp ascending', () => {
-  const events = normalizeEvents(RAW_FEED, NOW);
+  const events = normalizeEvents(RAW_BIQUOTE_FEED, NOW);
   for (let i = 1; i < events.length; i += 1) {
     assert.ok(
       new Date(events[i - 1].timestamp).getTime() <= new Date(events[i].timestamp).getTime(),
@@ -153,20 +242,14 @@ test('normalizeEvents: events are sorted by timestamp ascending', () => {
   }
 });
 
-test('normalizeEvents: currency codes are uppercased', () => {
-  const mixedFeed: Array<Record<string, unknown>> = [
-    {
-      title: 'Test Event',
-      country: 'eur',
-      date: '2026-12-09T10:00:00-05:00',
-      impact: 'Low',
-      forecast: '1.0%',
-      previous: '0.9%',
-    },
+test('normalizeEvents: duplicate events are deduped by id', () => {
+  const duplicateFeed: BiquoteCalendarEvent[] = [
+    RAW_BIQUOTE_FEED[0],
+    { ...RAW_BIQUOTE_FEED[0], id: 'different-id' }, // same content, different id
   ];
-  const events = normalizeEvents(mixedFeed, NOW);
-  assert.equal(events[0].currency, 'EUR');
-  assert.equal(events[0].country, 'Eurozone');
+  const events = normalizeEvents(duplicateFeed, NOW);
+  const nfpCount = events.filter((e) => e.title === 'Non-Farm Payrolls').length;
+  assert.equal(nfpCount, 1, 'duplicates with same title+currency+timestamp should be deduped');
 });
 
 test('eventId: same inputs produce same id, different inputs differ', () => {
@@ -189,7 +272,7 @@ test('filterEvents: caps at 200 events', () => {
     previous: null,
     forecast: null,
     actual: null,
-    source: 'ForexFactory',
+    source: 'biquote',
   }));
   const filtered = filterEvents(many, {});
   assert.equal(filtered.length, 200, 'should cap at 200 events');
@@ -197,8 +280,8 @@ test('filterEvents: caps at 200 events', () => {
 
 test('filterEvents: impact filter works', () => {
   const events: CalendarEvent[] = [
-    { id: 'a', title: 'H', currency: 'USD', country: 'US', timestamp: NOW.toISOString(), impact: 'high', previous: null, forecast: null, actual: null, source: 'F' },
-    { id: 'b', title: 'L', currency: 'USD', country: 'US', timestamp: NOW.toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'F' },
+    { id: 'a', title: 'H', currency: 'USD', country: 'US', timestamp: NOW.toISOString(), impact: 'high', previous: null, forecast: null, actual: null, source: 'b' },
+    { id: 'b', title: 'L', currency: 'USD', country: 'US', timestamp: NOW.toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'b' },
   ];
   assert.equal(filterEvents(events, { impact: 'high' }).length, 1);
   assert.equal(filterEvents(events, { impact: 'low' }).length, 1);
@@ -207,8 +290,8 @@ test('filterEvents: impact filter works', () => {
 
 test('filterEvents: currency filter works', () => {
   const events: CalendarEvent[] = [
-    { id: 'a', title: 'USD event', currency: 'USD', country: 'US', timestamp: NOW.toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'F' },
-    { id: 'b', title: 'EUR event', currency: 'EUR', country: 'EU', timestamp: NOW.toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'F' },
+    { id: 'a', title: 'USD event', currency: 'USD', country: 'US', timestamp: NOW.toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'b' },
+    { id: 'b', title: 'EUR event', currency: 'EUR', country: 'EU', timestamp: NOW.toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'b' },
   ];
   assert.equal(filterEvents(events, { currency: 'USD' }).length, 1);
   assert.equal(filterEvents(events, { currency: 'EUR' }).length, 1);
@@ -217,26 +300,11 @@ test('filterEvents: currency filter works', () => {
 
 test('filterEvents: date range filter works', () => {
   const events: CalendarEvent[] = [
-    { id: 'a', title: 'Before', currency: 'USD', country: 'US', timestamp: new Date('2026-12-01T00:00:00Z').toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'F' },
-    { id: 'b', title: 'After', currency: 'USD', country: 'US', timestamp: new Date('2026-12-10T00:00:00Z').toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'F' },
+    { id: 'a', title: 'Before', currency: 'USD', country: 'US', timestamp: new Date('2026-12-01T00:00:00Z').toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'b' },
+    { id: 'b', title: 'After', currency: 'USD', country: 'US', timestamp: new Date('2026-12-10T00:00:00Z').toISOString(), impact: 'low', previous: null, forecast: null, actual: null, source: 'b' },
   ];
   const filtered = filterEvents(events, { from: '2026-12-05T00:00:00Z', to: '2026-12-08T00:00:00Z' });
   assert.equal(filtered.length, 0, 'no events in range');
-});
-
-test('FRED_MAPPINGS: contains expected US series', () => {
-  const titles = FRED_MAPPINGS.map((m) => m.title);
-  assert.ok(titles.includes('Non-Farm Payrolls'));
-  assert.ok(titles.includes('Unemployment Rate'));
-  assert.ok(titles.includes('Consumer Price Index'));
-  assert.ok(titles.includes('Core CPI'));
-  assert.ok(titles.includes('Gross Domestic Product'));
-  assert.ok(titles.includes('Retail Sales'));
-  // All mappings should be USD-only relevant
-  for (const m of FRED_MAPPINGS) {
-    assert.ok(m.seriesId, `${m.title} should have a seriesId`);
-    assert.ok(m.unit, `${m.title} should have a unit`);
-  }
 });
 
 test('getCalendarSnapshot: returns shape even before any refresh', () => {
@@ -254,7 +322,7 @@ interface FetchCounter {
   count: number;
 }
 
-function mockFeedFetch(
+function mockFetchBiquoteCalendar(
   status: number,
   body: string,
   counter: FetchCounter,
@@ -270,7 +338,7 @@ function mockFeedFetch(
 
 test('refreshCalendar: fetches feed at most once per 60 minutes (TTL respected)', async () => {
   const counter: FetchCounter = { count: 0 };
-  const origFetch = mockFeedFetch(200, JSON.stringify(RAW_FEED), counter);
+  const origFetch = mockFetchBiquoteCalendar(200, JSON.stringify(RAW_BIQUOTE_FEED), counter);
   try {
     const first = await refreshCalendar(NOW);
     assert.equal(counter.count, 1, 'first call should fetch');
@@ -294,7 +362,7 @@ test('refreshCalendar: fetches feed at most once per 60 minutes (TTL respected)'
 
 test('refreshCalendar: after HTTP 429, waits at least 10 minutes before retry', async () => {
   const counter: FetchCounter = { count: 0 };
-  const origFetch = mockFeedFetch(429, 'Too Many Requests', counter);
+  const origFetch = mockFetchBiquoteCalendar(429, 'Too Many Requests', counter);
   try {
     const first = await refreshCalendar(NOW);
     assert.equal(counter.count, 1);
@@ -325,19 +393,19 @@ test('refreshCalendar: after HTTP 429, waits at least 10 minutes before retry', 
 test('refreshCalendar: on fetch failure keeps last good copy and marks stale', async () => {
   // First: successful fetch populates snapshot.
   const counter1: FetchCounter = { count: 0 };
-  const orig1 = mockFeedFetch(200, JSON.stringify(RAW_FEED), counter1);
+  const orig1 = mockFetchBiquoteCalendar(200, JSON.stringify(RAW_BIQUOTE_FEED), counter1);
   try {
     const first = await refreshCalendar(NOW);
     assert.equal(first.fetched, true);
     assert.equal(first.snapshot.stale, false);
-    assert.equal(first.snapshot.events.length, 6); // 8 raw - 1 empty title - 1 invalid date = 6 valid
+    assert.equal(first.snapshot.events.length, 6);
   } finally {
     globalThis.fetch = orig1;
   }
 
   // Then: TTL expired (61 min later), fetch fails (500). Last good copy should be served, stale=true.
   const counter2: FetchCounter = { count: 0 };
-  const orig2 = mockFeedFetch(500, 'Server Error', counter2);
+  const orig2 = mockFetchBiquoteCalendar(500, 'Server Error', counter2);
   try {
     const second = await refreshCalendar(new Date(NOW.getTime() + 61 * 60 * 1000));
     assert.equal(counter2.count, 1, 'fetch was attempted after TTL expiry');

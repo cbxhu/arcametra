@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { BarChart3, Bot, Image as ImageIcon, Newspaper, Play, ShieldCheck } from 'lucide-react';
+import { BarChart3, Newspaper, Play, ShieldCheck } from 'lucide-react';
 import { Head } from '../components/Head';
 import {
   Button,
@@ -18,25 +18,25 @@ const PLANS = [
     name: 'Free',
     price: '$0',
     period: '/month',
-    limit: '5 analyses',
-    desc: 'Rule-based ICT/SMC charts for BTCUSDT, ETHUSDT. No payment required.',
-    features: ['Live candlestick charts', '15m / 1h / 4h / 1d timeframes', 'News & economic calendar', 'PNG export with disclaimer'],
+    limit: '3 analyses/day',
+    desc: 'Rule-based ICT/SMC analysis for 7 markets. No payment required.',
+    features: ['Live TradingView charts', '7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY)', 'News & economic calendar', '3 analyses per day', '10 AI chat messages per day'],
   },
   {
     name: 'Pro',
     price: '$10',
     period: '/month',
-    limit: '15 analyses',
-    desc: 'Higher monthly analysis quota for active traders. Paid with USDT (crypto only).',
-    features: ['Everything in Free', '15 analyses per month', 'Screenshot upload analysis', 'On-device AI chat (WebLLM)'],
+    limit: '350 analyses/month',
+    desc: 'Higher monthly analysis quota for active traders.',
+    features: ['Everything in Free', '350 analyses per month', '20 AI chat messages per day', 'Telegram support bot'],
   },
   {
     name: 'Max',
     price: '$50',
     period: '/month',
     limit: 'Unlimited',
-    desc: 'Unlimited analyses plus access to the Telegram community channel. Paid with USDT (crypto only).',
-    features: ['Everything in Pro', 'Unlimited analyses', 'Telegram community link', 'Priority quota'],
+    desc: 'Unlimited analyses plus premium support.',
+    features: ['Everything in Pro', 'Unlimited analyses', '40 AI chat messages per day', 'Premium Telegram channel'],
   },
 ] as const;
 
@@ -68,9 +68,9 @@ export function HomePage() {
           Rule-based ICT/SMC chart analysis
         </p>
         <CardDescription className="text-xs sm:text-sm md:text-base leading-relaxed max-w-2xl mx-auto">
-          Candlestick charts with order blocks, fair value gaps, liquidity sweeps, BOS/CHoCH structure breaks
-          and risk/reward setups for <strong>BTCUSDT and ETHUSDT</strong> — plus market news and an
-          economic calendar. Built for traders who want clean, repeatable structure, not noise.
+          Rule-based ICT/SMC analysis for <strong>XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY</strong> —
+          TradingView charts, entry models with risk/reward, market news and economic calendar.
+          Built for traders who want clean, repeatable structure, not noise.
         </CardDescription>
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 mt-6">
           <Button size="lg" className="w-full sm:w-auto" onClick={goToLogin}>
@@ -82,7 +82,7 @@ export function HomePage() {
         </div>
         <CardFooter className="pt-4 border-t border-border/50">
           <CardDescription className="text-xs text-muted">
-            New accounts start on the Free plan: 5 analyses per month.
+            New accounts start on the Free plan: 3 analyses per day, 10 AI chat messages per day.
           </CardDescription>
         </CardFooter>
       </Card>
@@ -94,11 +94,9 @@ export function HomePage() {
         </CardHeader>
         <CardContent className="pt-0 grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { icon: BarChart3, label: 'Charts', text: 'Dark candlestick charts, drag + pinch zoom, crosshair, fullscreen.' },
+            { icon: BarChart3, label: 'Charts', text: 'TradingView charts for 7 markets with dark theme, zoom, crosshair.' },
             { icon: ShieldCheck, label: 'Analysis engine', text: 'Rule-based ICT/SMC: FVG, OB, liquidity, BOS/CHoCH, entry/SL/TP with RR filtering.' },
-            { icon: ImageIcon, label: 'Screenshot analysis', text: 'Upload a chart image; it is read once and turned into an annotated ICT/SMC chart.' },
-            { icon: Newspaper, label: 'News & calendar', text: 'Market news plus NFP/CPI/FOMC economic events for the next 30 days.' },
-            { icon: Bot, label: 'On-device AI chat', text: 'WebLLM runs in your browser — no API key, unlimited free local chats.' },
+            { icon: Newspaper, label: 'News & calendar', text: 'Market news plus NFP/CPI/FOMC economic events.' },
           ].map((item, i) => (
             <Card key={i} variant="default" className="p-3 sm:p-4 border-border/50">
               <CardHeader className="flex items-center gap-2 p-0 mb-2">
@@ -122,9 +120,9 @@ export function HomePage() {
         </CardHeader>
         <CardContent className="pt-0 grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
           {[
-            { n: '1', title: 'Pick a market', text: 'Choose BTCUSDT or ETHUSDT and a timeframe (15m / 1h / 4h / 1d).' },
-            { n: '2', title: 'Run analysis', text: 'Tap "Save & Run Analysis" to generate ICT/SMC overlays and an entry model.' },
-            { n: '3', title: 'Review & export', text: 'Check the setup card, then download a PNG with the disclaimer.' },
+            { n: '1', title: 'Pick a market', text: 'Choose from 7 markets: XAUUSD, Crude Oil, BTCUSD, ETHUSD, EURUSD, USDJPY, GBPUSD.' },
+            { n: '2', title: 'Run analysis', text: 'Click "Analyse [Symbol]" to generate an entry model with entry, stop, targets, and R:R.' },
+            { n: '3', title: 'Review & deep dive', text: 'Check the trade idea, then click "Deep Analysis" for a full explanation.' },
           ].map((step) => (
             <Card key={step.n} variant="default" className="p-3 sm:p-4 border-border/50 flex flex-col items-center text-center">
               <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-accent/10 text-accent flex items-center justify-center font-bold mb-2 sm:mb-3">
@@ -145,7 +143,7 @@ export function HomePage() {
       <Card variant="elevated" className="p-4 sm:p-6 md:p-8">
         <CardHeader>
           <CardTitle className="text-base sm:text-lg">Plans</CardTitle>
-          <CardDescription className="text-xs sm:text-sm text-muted">Read from the plan constants in code. Payments are USDT (crypto only).</CardDescription>
+          <CardDescription className="text-xs sm:text-sm text-muted">Read from the plan constants in code. Payment integration (Razorpay) in progress.</CardDescription>
         </CardHeader>
         <CardContent className="pt-0 grid gap-2 sm:gap-3 grid-cols-1 sm:grid-cols-3">
           {PLANS.map((plan) => (
@@ -186,7 +184,7 @@ export function HomePage() {
           <ul className="text-xs sm:text-sm text-muted space-y-0.5 list-disc list-inside">
             <li>Analysis is rule-based code and informational only — it is not financial advice, a buy/sell signal, or a promise of profit.</li>
             <li>Trading involves substantial risk of loss. Past results do not predict future results; you decide at your own risk.</li>
-            <li>Data can be delayed or wrong. Screenshot analysis is approximate. Always verify before acting.</li>
+            <li>Data can be delayed or wrong. Always verify before acting.</li>
             <li>No ads, no selling of data. See <Link to="/privacy">Privacy Policy</Link> and <Link to="/terms">Terms of Service</Link>.</li>
           </ul>
         </CardContent>
