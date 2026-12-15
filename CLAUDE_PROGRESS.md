@@ -7,13 +7,13 @@ Paste this into any new Claude conversation to get up to speed instantly.
 ## 1. Project Identity
 
 **Arcametra** — an ICT/SMC (Inner Circle Trader / Smart Money Concepts) trading signal web app.
-Users view live charts for free (20 crypto pairs, default BTCUSDT), pay monthly for analysis quota (Free 5/mo, Pro 15/mo, Max unlimited), get PNG chart exports, AI explanations, news, economic calendar, and an admin panel.
+Users view live charts for 7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY), get AI-driven analysis with entry/stop/target/RR, real-time streaming charts, news/calendar, and admin panel.
 
 **Deploy:** Render (server) + Vercel (web) + Supabase (auth + DB).
 
 **Stack:**
 - **Server:** Node.js + TypeScript + Express, Supabase client (`server/`)
-- **Web:** Vite + React + TypeScript, React Router, shadcn/ui + Tailwind CSS, lucide-react, WebLLM (`web/`)
+- **Web:** Vite + React + TypeScript, React Router, shadcn/ui + Tailwind CSS, lucide-react, Lightweight Charts (`web/`)
 - **DB/Auth:** Supabase (PostgreSQL + Auth + RLS)
 
 **Repo structure:**
@@ -38,14 +38,14 @@ docs/         knowledge/
 - Banned users rejected from all `/api` routes
 
 ### Charts & Analysis
-- Raw OHLCV candle fetch (Binance/Coinbase crypto) with weekend skipping + aggregation (15m → 1h/4h/1d)
+- Raw OHLCV candle fetch from **biquote.io** (all 7 markets: XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY) with weekend skipping + aggregation (1m → 15m → 1h/4h/1d)
 - Candle cache: server 30s TTL, client 30s TTL, Refresh button forces fresh fetch (`?force=1`)
 - ICT/SMC engine: fractal swings, BOS/CHoCH structure, FVG, Order Blocks, equal highs/lows, liquidity (PDH/PDL/PWH/PWL), entry model with RR ≥ 2
 - **`GET /api/candles` returns raw candles only** — no engine output (prevents free analysis bypass)
 - **`POST /api/analyze`** — quota-gated ICT/SMC analysis, saves record, returns explanation
-- Canvas chart (TradingView dark theme), PNG export with watermark + disclaimer
+- Canvas chart (**Lightweight Charts v5**), PNG export with watermark + disclaimer
 - Bar window presets (80/150/300/All)
-- Screenshot upload → vision → ICT/SMC analysis → markers overlaid directly on the user's screenshot image (zones as boxes, key levels as lines)
+- **Screenshot analysis: AI read only** — upload → Analyze → result (unmodified screenshot, read line, bias card, key levels max 6, trade idea or "No clear setup", explanation ≤5 sentences, disclaimer, Download/Analyse Another buttons). No OCR, no calibration, no drawing on screenshot.
 - Fullscreen chart mode (fixed to fill screen)
 - Multi-timeframe engine: 15m→1h/4h/1d aggregation, HTF trend bias, typed markers (13 kinds: swing, bos, choch, fvg, ob, breaker, eqh, eql, liquidity_pool, sweep, session_level, pd_array, equilibrium), ETag/304, gzip
 - Live engine for CRYPTO (BTCUSDT, ETHUSDT): Web Worker-based, confirmed marks on closed candles + provisional marks on forming candles, 4 state-machine models (ict2022, silverBullet, unicorn, turtleSoup)
@@ -63,17 +63,26 @@ docs/         knowledge/
 
 ### Economic Calendar
 - `GET /api/calendar?from=&to=&impact=&currency=` — served from memory (zero Supabase calls), capped at ~200 events, gzip on, cache-age field
-- Source: ForexFactory weekly JSON feed (`nfs.faireconomy.media/ff_calendar_thisweek.json`), refreshed via `/api/cron/tick` only if cache older than 2 hours
-- On first request (snapshot empty/stale), `/api/calendar` triggers `refreshCalendar()` immediately so events return on first load after deploy
-- FRED optional actuals for US releases (NFP, Unemployment Rate, CPI y/y/m/m, Core CPI, GDP, Retail Sales) with safety self-check against feed `previous`
+- **Source: biquote.io economic calendar** — 54 countries, normalized schema, CORS open, no API key
 - Returns ALL events (past, present, future) — no 24h filter
 - UI: Calendar tab on News page (default tab), grouped by day in local timezone, compact cards (time, currency, title, impact colored dot, Previous/Forecast/Actual), filter chips (impact: All/High/Medium/Low; currency: All/USD/EUR), 5-min auto-refresh while visible
 - High-impact USD event banner on chart header: "High-impact USD event in N min" when within 30 minutes
 
+### NEWS Layer on ICT/SMC Engine
+- Pure `newsState(nowOrCandleTime, events)` function returning: `none`, `upcoming` (minutes until), `active` (first 15 min after release), `settling` (first 15m candle after release not closed), `cleared`, `unknown`
+- Only HIGH-impact USD events count by default (configurable impacts/currencies/windows)
+- Engine behavior:
+  - `upcoming` (within 30 min), `active`, `settling`: no new entry setups, `newsBlocked: true` with event name/time
+  - `cleared`: allow setup only if liquidity sweep + CHoCH after release candle, tagged "post-news", stop recalculated beyond news wick, RR recomputed, drop if RR < 2
+  - Reduce confidence ~30% for setups within 60 min of high-impact event
+- If calendar unavailable/empty: `newsState = "unknown"` — no blocking, shows "News data unavailable"
+- API: adds `news` object to analysis response (state, event title, event time UTC, minutes, blocked)
+- UI: small banner on chart/analysis results ("High-impact USD event in 20 min. New setups paused."), trade idea shows "Paused for news" when blocked
+- Backtester: flag to run with/without news layer using historical FRED dates (CPI, Employment, GDP) + FOMC dates
+
 ### Payments
-- Non-custodial USDT crypto invoices (Pro $10, Max $50) on BEP20/TRC20/ERC20
-- Payment watcher cron (`/api/cron/payments`) confirms on-chain transfers, activates plans for 30 days
-- 30-minute invoice expiry, wrong/late transfers → `review` status
+- **Razorpay integration planned** (test keys first) — Pro/Max monthly subscriptions with webhooks
+- No crypto payments (removed previous USDT BEP20/TRC20/ERC20 invoices)
 
 ### Admin (Phase 1)
 - Admin dashboard: Overview tab (users by plan, signups 24h/7d, active trials, trials ending 7d, analyses used this month, pending payment reviews, last /tick time, last payments-cron run), Users tab (search by email, filter by plan/banned/trial, paginated 20, detail view with plan/trial end/plan expiry/quota used/ban state/created/last seen/last 10 payments/admin notes 500 chars, actions: change plan, extend N days, reset quota, ban/unban, revoke sessions, add note — all with reason + audit), Audit tab (filter by admin/action/date, paginated, CSV export)
@@ -98,15 +107,16 @@ docs/         knowledge/
 - Migration `008_signal_outcomes.sql`
 
 ### Backtester (C1)
-- `POST /api/backtest` — auth required, body: `{ symbol, timeframe, lookbackDays?, initialCapital?, riskPerTradePct? }`
+- `POST /api/backtest` — auth required, body: `{ symbol, timeframe, lookbackDays?, initialCapital?, riskPerTradePct?, useNewsLayer? }`
 - Returns: totalTrades, winRate, avgRR, profitFactor, maxDrawdownPct, trades array
+- News layer flag for comparing performance with/without news filtering
 
 ### Engine Output Cache (C2)
 - TTL in-memory cache (default 5 min) for ICT/SMC engine outputs, keyed by `symbol:timeframe:lastTs:lastClose:count`
 - `clearEngineCache()`, `invalidateEngineCache(symbol, timeframe)`, `engineCacheSize()`
 
 ### News
-- Economic calendar generator (NFP, CPI, FOMC, Fed speakers, EIA inventories) — replaced by real ForexFactory calendar (see Economic Calendar)
+- Economic calendar from biquote.io (replaced ForexFactory)
 - RSS feed fetcher (Investing.com, CoinDesk) — no API keys
 - Gemini tags each item (markets, lean, importance)
 - `/api/news` auto-polls when `news_items` table is empty
@@ -114,42 +124,47 @@ docs/         knowledge/
 - News page: Calendar tab is default, headlines as second tab
 
 ### Market Overview (7-market)
-- New `/analysis` page restructured as 7-market overview: XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, USDJPY, GBPUSD
-- Horizontal scrollable market chips with URL persistence (`?market=XAUUSD`)
-- TradingView widget embed per market (dark theme, 420px) — one widget at a time, torn down on switch
+- **Custom Lightweight Charts** — replaced TradingView iframe
+- **Real-time streaming** via biquote SignalR → Server WebSocket → Clients (multiplexed)
+- **Timeframes:** 1m, 15m, 1h, 4h, 1d
+- **Overlays:** Trade setups (entry/stop/targets), S/R levels, OB/FVG zones, liquidity pools, markers
+- Analysis page: 7-market chips with URL persistence (`?market=XAUUSD`)
 - Trade Idea card: direction, entry, stop, targets, RR, confidence, bias, updated time (local)
 - Explanation card: template-generated from engine fields only (max 6 sentences, no free-form AI)
-- "Deep Analysis" button (placeholder)
+- Deep Analysis page: `/analysis/deep` with full-screen chart + collapsible sections (Market Structure, Liquidity, Order Flow, Risk Management)
 - Footer disclaimer: "Not financial advice. Chart by TradingView. Trade ideas use separate market data and can differ slightly from the chart prices. This is a scenario outlook, not a prediction or financial advice. Markets can move either way."
 - **Server:** `GET /api/market-overview?market=XAUUSD` — NOT quota-gated, auth required, ETag/304, gzip
 - Recompute only on 15m candle close via existing cron tick (`/api/cron/tick`)
-- Crypto (BTC/ETH): Binance/Coinbase candles; Non-crypto (Gold, Crude, FX): Twelve Data with strict budget (8 req/min, 800/day, max 700 daily, skip closed markets, max 4/min, spread 15s)
-- Twelve Data: returns `dataStatus: 'unavailable'` for unsupported markets (e.g., Crude Oil on free plan) — shows "Trade idea not available" but chart still works
-- `dataStatus: 'stale'` if candle > 45 min old — never shows old trade idea as current
-- Candle storage in Supabase for 5 non-crypto symbols (15m only, prune >30 days); crypto stays unstored
-- Reuses existing engine, multi-TF aggregation, top-down liquidity model
+- All markets use biquote.io (free, no API key, 15,000 req/min per IP, CORS open)
+- Rate limiting protection: single SignalR connection per symbol/timeframe on server (max 35 connections for 7 markets × 5 timeframes), clients multiplexed via WebSocket
+- No Supabase egress for candles — all data streamed directly from biquote.io
 
 ### AI Chat
 - **Groq (default provider)** — Qwen models (text: `qwen-2.5-32b`, vision: `qwen-2.5-vl`), provider-agnostic `llm.ts` with Groq primary + NVIDIA fallback
-- Flat **10 messages/day cap for all users** (super admin bypass)
+- **Tier-based daily message caps:** Free 10/day, Pro 20/day, Max 40/day
 - Short safe error codes: `model_not_found`, `rate_limited`, `daily_cap`, `upstream_error`
-- Cloud chat path: uses `${apiUrl}/api/chat` with Bearer token from Supabase session (not relative URL, not missing auth header)
+- Cloud chat path: uses `${apiUrl}/api/chat` with Bearer token from Supabase session
 - Server-side system prompt: ignores client `system` role, builds prompt server-side, sends real `messages` array to LLM
-- Strips `<think>...</think>` tags from replies; raises max tokens for reasoning models
+- Strips `</think>` tags from replies; raises max tokens for reasoning models
 - Knowledge base loaded from root `knowledge/arcametra.md` with inline fallback; invalid `\Z` regex fixed
 - CORS error handler returns JSON 403, logs rejected origin only
-- WebLLM (`Llama-3.2-1B-Instruct-q4f16_1-MLC`, ~500 MB one-time browser install) — local, unlimited free chats
-- Trading-scoped system prompt, context-aware (symbol/timeframe/trend), no financial advice
+- **WebLLM removed** — all chat now server-backed
 - Dedicated page at `/ai-chat`
 - Error boundary around app + screenshot analysis result; window error/unhandledrejection handlers
 
+### Legal Pages
+- **Privacy Policy** (`/privacy`) — updated to current model (biquote.io, 7 markets, no WebLLM/screenshot analysis)
+- **Terms of Service** (`/terms`) — updated tier structure, Razorpay instead of crypto
+- **Refund Policy** (`/refund-policy`) — no refunds on any payments; all Pro/Max payments final
+
 ### Telegram
 - Contact form → Telegram bot (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CONTACT_CHAT_ID`)
-- **Pro and Max** plan subscribers get permanent channel link `https://t.me/ARCAMETRA` with Copy/Join buttons (Profile page + Upgrade checkout)
-- Migration 006 (telegram channel access columns) reversed — columns dropped from `profiles`, code references removed
+- **Free tier:** separate Telegram bot link for agent requests
+- **Pro tier:** `t.me/detritech_connectsbot`
+- **Max tier:** `t.me/ARCAMETRA`
 
 ### Pages (React Router)
-`/login`, `/analysis`, `/screenshot-analysis`, `/news`, `/profile`, `/plans`, `/ai-chat`, `/about`, `/contact`, `/admin` (super admin only), `/` (home), `/privacy`, `/terms`
+`/login`, `/analysis`, `/analysis/deep`, `/news`, `/profile`, `/plans`, `/ai-chat`, `/about`, `/contact`, `/admin` (super admin only), `/` (home), `/privacy`, `/terms`, `/refund-policy`
 
 ---
 
@@ -172,8 +187,9 @@ docs/         knowledge/
 - `GET /api/news`
 - `GET /api/telegram/channel-link`
 - `GET /api/signal-outcomes`, `GET /api/signal-outcomes/stats`, `POST /api/signal-outcomes/:id/check`
-- `POST /api/chat` (10 msgs/day)
+- `POST /api/chat` (tier-based daily caps: Free 10, Pro 20, Max 40)
 - `GET /api/market-overview` (7-market overview, NOT quota-gated)
+- `GET /api/realtime` (WebSocket for real-time candle streaming)
 
 **Admin (permission-gated):**
 - `GET /api/admin/admins`, `POST /api/admin/admins` (admins.manage)
@@ -207,11 +223,6 @@ docs/         knowledge/
 | `NVIDIA_VISION_MODEL` | No | NVIDIA vision model |
 | `LLM_DAILY_CAP` | No | Default: 300 |
 | `FRED_API_KEY` | No | Economic calendar actuals (optional) |
-| `ETHERSCAN_API_KEY` | No | Payments (ETH) |
-| `TRONGRID_API_KEY` | No | Payments (TRX) |
-| `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20` | No | Payment receiving wallets |
-| `PRICE_PRO_USD` | No | Default: 10 |
-| `PRICE_MAX_USD` | No | Default: 50 |
 | `TELEGRAM_BOT_TOKEN` | No | Contact form |
 | `TELEGRAM_CONTACT_CHAT_ID` | No | Contact form |
 | `SUPER_ADMIN_EMAIL` | No | Super admin email |
@@ -220,26 +231,40 @@ docs/         knowledge/
 
 *If `GROQ_API_KEY` is not set, falls back to NVIDIA NIM.
 
+**Removed env vars (no longer used):**
+- `ETHERSCAN_API_KEY`, `TRONGRID_API_KEY` (crypto payments removed)
+- `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20` (crypto payments removed)
+- `PRICE_PRO_USD`, `PRICE_MAX_USD` (Razorpay pricing TBD)
+
 **Web (Vercel):** none required beyond build
 
 ---
 
-## 5. Key Source Files (post-Areas A-F + hotfixes)
+## 5. Key Source Files (post-latest-refactor)
 
 **Server:**
-- `server/src/config/env.ts` — env parsing (Groq, FRED, vision models added)
-- `server/src/routes/analyze.ts` — multi-TF engine, markers, ETag/304, gzip; candles fetched from Binance/Coinbase (not empty Supabase table)
-- `server/src/routes/analyzeScreenshot.ts` — screenshot analysis (vision provider-agnostic); quota shared with `/api/analyze`
-- `server/src/routes/calendar.ts` — economic calendar endpoint; triggers refresh on empty/stale snapshot
-- `server/src/routes/chat.ts` — AI chat (Groq, 10 msgs/day cap, error codes, server-side system prompt)
+- `server/src/config/env.ts` — env parsing
+- `server/src/routes/analyze.ts` — multi-TF engine, markers, ETag/304, gzip; candles from biquote.io
+- `server/src/routes/analyzeScreenshot.ts` — AI-read-only screenshot analysis (no OCR, no calibration)
+- `server/src/routes/calendar.ts` — biquote.io economic calendar endpoint
+- `server/src/routes/chat.ts` — AI chat (Groq/NVIDIA, tier-based caps)
 - `server/src/routes/admin.ts` — admin routes with granular permissions
-- `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls `refreshCalendar()` on tick
+- `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls calendar refresh
 - `server/src/routes/signalOutcomes.ts` — signal outcome API
-- `server/src/routes/backtest.ts` — backtester endpoint
+- `server/src/routes/backtest.ts` — backtester endpoint (with `useNewsLayer` flag)
 - `server/src/routes/marketOverview.ts` — 7-market overview endpoint (not quota-gated)
-- `server/src/services/marketOverview.ts` — trade idea computation per market, caching, Twelve Data budget
+- `server/src/routes/candles.ts` — candle endpoints (1m, 15m, 1h, 4h, 1d)
+- `server/src/services/marketOverview.ts` — trade idea computation per market, caching
+- `server/src/services/biquote.ts` — biquote.io REST client (candles, live ticks, calendar)
+- `server/src/services/biquoteSignalR.ts` — SignalR connection manager (single conn per symbol/timeframe)
+- `server/src/services/realtimeBroadcaster.ts` — WebSocket server for real-time streaming
+- `server/src/services/marketData.ts` — candle fetch, aggregation, cache
+- `server/src/services/calendar.ts` — biquote calendar + FRED actuals
+- `server/src/services/screenshotAnalysis.ts` — screenshot vision analysis
+- `server/src/services/signalOutcome.ts` — signal outcome checking
+- `server/src/lib/llm.ts` — provider-agnostic LLM client (Groq + NVIDIA)
 - `server/src/engine/core.ts` — pure deterministic engine core (no Node deps)
-- `server/src/engine/liveEngine.ts` — live engine wrapper (confirmed + provisional marks)
+- `server/src/engine/liveEngine.ts` — live engine wrapper
 - `server/src/engine/markers.ts` — typed marker extraction (13 kinds)
 - `server/src/engine/multiTf.ts` — multi-TF aggregation, HTF bias
 - `server/src/engine/liquidity.ts` — top-down liquidity model (1D→4H→1H→15m)
@@ -249,48 +274,44 @@ docs/         knowledge/
 - `server/src/engine/models/unicorn.ts` — breaker + FVG model
 - `server/src/engine/models/turtleSoup.ts` — fakeout model
 - `server/src/engine/models/utils.ts` — shared helpers
-- `server/src/services/marketData.ts` — candle fetch, tick, gap backfill
-- `server/src/services/calendar.ts` — ForexFactory feed + FRED actuals; no 24h filter
-- `server/src/services/screenshotAnalysis.ts` — screenshot vision analysis; symbol detected from model output, not hardcoded
-- `server/src/services/signalOutcome.ts` — signal outcome checking
-- `server/src/lib/llm.ts` — provider-agnostic LLM client (Groq + NVIDIA)
+- `server/src/engine/news.ts` — pure `newsState()` function
 - `server/lib/adminPermissions.ts` — permission list, role→permission map
 - `server/lib/adminPermission.ts` — `requirePermission(x)` middleware
 
 **Web:**
-- `web/src/components/AnalysisChart.tsx` — Lightweight Charts, marker boxes/zones, screenshot level ladder, debug panel, mobile fixes
-- `web/src/components/ScreenshotAnalyzer.tsx` — screenshot upload, `ScreenshotMarkerOverlay` component (zones as boxes, levels as lines; no dots/triangles/setup markers)
-- `web/src/components/ScreenshotAnalysisPage.tsx` — screenshot analysis page with error boundary; renders screenshot image + overlay, not a separate chart
-- `web/src/components/ErrorBoundary.tsx` — React error boundary + global error handlers
-- `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs, mobile card list, error display
-- `web/src/components/CalendarPanel.tsx` — economic calendar UI
-- `web/src/components/AIChat.tsx` — Groq AI chat with error codes
-- `web/src/components/UpgradeCheckout.tsx` — crypto checkout (Telegram link for Pro+Max)
-- `web/src/components/ProfilePage.tsx` — user profile (Telegram link for Pro+Max)
-- `web/src/components/TradingViewChart.tsx` — TradingView widget embed (lifecycle, dark theme)
-- `web/src/components/TradeIdeaCard.tsx` — trade idea display (direction, entry, stop, targets, RR, confidence)
-- `web/src/components/ExplanationCard.tsx` — template-generated explanation
+- `web/src/components/MarketChart.tsx` — Lightweight Charts v5 with real-time WebSocket updates, overlays
 - `web/src/components/MarketChips.tsx` — horizontal scrollable market selector
+- `web/src/components/TradeIdeaCard.tsx` — trade idea display
+- `web/src/components/ExplanationCard.tsx` — template-generated explanation
+- `web/src/components/ScreenshotAnalyzer.tsx` — AI-read-only screenshot analysis (upload → Analyze → result)
+- `web/src/components/ErrorBoundary.tsx` — React error boundary + global error handlers
+- `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs
+- `web/src/components/CalendarPanel.tsx` — economic calendar UI
+- `web/src/components/AIChat.tsx` — Groq/NVIDIA AI chat with tier caps
+- `web/src/components/ui/collapsible.tsx` — collapsible sections for Deep Analysis
 - `web/src/pages/NewsPage.tsx` — news + calendar tab (Calendar default)
 - `web/src/pages/ScreenshotAnalysisPage.tsx` — screenshot analysis page
-- `web/src/pages/AnalysisPage.tsx` — 7-market overview with TradingView, trade idea, explanation
+- `web/src/pages/AnalysisPage.tsx` — 7-market overview with custom chart, trade idea, explanation
+- `web/src/pages/DeepAnalysisPage.tsx` — full-screen chart + deep dive sections
+- `web/src/pages/AIChatPage.tsx` — AI chat page
 - `web/src/workers/engineWorker.ts` — Web Worker for live engine
-- `web/src/lib/api.ts` — all API client functions with snake_case→camelCase transforms (includes `fetchMarketOverview`)
-- `web/src/lib/useWebLLMChat.ts` — cloud chat with `${apiUrl}/api/chat` + Bearer auth
-- `web/src/config/markets.ts` / `web/src/config/marketOverview.ts` — 7-market config & TradingView symbols
+- `web/src/lib/api.ts` — all API client functions with transforms
+- `web/src/lib/useWebLLMChat.ts` — cloud chat with Bearer auth
+- `web/src/config/markets.ts` / `web/src/config/marketOverview.ts` — 7-market config & biquote symbols
+- `web/src/types/engine.ts` — engine types for web
 
 **Docs:**
 - `docs/API.md` — full API reference
 - `docs/EGRESS.md` — Supabase egress optimization
-- `docs/ENGINE_DEFS.md` — deterministic engine definitions (BOS, CHoCH, MSS, CISD, liquidity pools, entry models)
+- `docs/ENGINE_DEFS.md` — deterministic engine definitions
 - `knowledge/arcametra.md` — organization info, user manual, ICT/SMC concepts
 
 ---
 
-## 6. Current State (HEAD = `431a5ce`)
+## 6. Current State (HEAD = `ca5f676`)
 
-- **Server:** typecheck ✅, build ✅, **277/277 tests pass**
-- **Web:** typecheck ✅, build ✅, **119/120 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue, passes in isolation)
+- **Server:** typecheck ✅, build ✅, **260/260 tests pass**
+- **Web:** typecheck ✅, build ✅, **57/58 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue)
 - **Deploy:** on `main`; Render + Vercel auto-deploy from `main`
 - **Working tree:** clean
 
@@ -312,8 +333,24 @@ docs/         knowledge/
 
 ---
 
-## 8. Pending / Next Steps
+## 8. Removed / Deprecated Features
 
+| Feature | Status | Replacement |
+|---------|--------|-------------|
+| WebLLM (on-device AI) | ✅ Removed | Server-backed Groq/NVIDIA AI chat |
+| Screenshot OCR/Calibration | ✅ Removed | AI-read-only analysis (no drawing) |
+| tesseract.js | ✅ Removed | N/A |
+| TradingView iframe widget | ✅ Replaced | Custom Lightweight Charts |
+| Binance/Coinbase/Twelve Data | ✅ Replaced | biquote.io (all 7 markets) |
+| Crypto USDT invoices | ✅ Removed | Razorpay subscriptions (planned) |
+| ForexFactory calendar | ✅ Replaced | biquote.io calendar |
+| MT5 candle bot | ✅ Not needed | biquote.io provides all data |
+
+---
+
+## 9. Pending / Next Steps
+
+- Razorpay subscription integration (test keys → production)
 - Public landing/pricing page explaining Free/Pro/Max tiers
 - Consistent "Not financial advice" disclaimers
 - Finalize `SETUP.md` with every key and dashboard setting
@@ -323,3 +360,7 @@ docs/         knowledge/
 - Security headers hardening (CSP, HSTS)
 - Performance optimization (code-splitting, bundle analysis)
 - Brand assets: `icon-512.png`, `og-image.png`
+
+---
+
+(End of file)

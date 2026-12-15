@@ -12,6 +12,7 @@ import type { EngineMarker, EngineLevel, EngineZone, LiquidityPool } from '../ty
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { fetchCandles, type CandlesResponse } from '../lib/api.js';
 import { useAuthContext } from '../App';
+import { webEnv } from '../config/env';
 
 interface CandleData {
   time: UTCTimestamp;
@@ -82,28 +83,36 @@ export function MarketChart({
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const subscribedKeyRef = useRef<string | null>(null);
+  const hasDataRef = useRef(false);
+  const linesRef = useRef<any[]>([]);
+  const [dataVersion, setDataVersion] = useState(0);
 
   // Fetch initial candles
   const fetchInitialCandles = useCallback(async () => {
     if (!accessToken) return;
     setLoading(true);
     setError(null);
+    hasDataRef.current = false;
     try {
       const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: false });
       if (response.candles && response.candles.length > 0) {
-        const candleData: CandleData[] = response.candles
-          .filter((c: any) => c.ts != null && c.open != null && c.high != null && c.low != null && c.close != null)
-          .map((c: any) => ({
-            time: Math.floor(new Date(c.ts).getTime() / 1000) as UTCTimestamp,
-            open: c.open,
-            high: c.high,
-            low: c.low,
-            close: c.close,
-            volume: c.volume ?? 0,
-          }));
+        const byTime = new Map<number, CandleData>();
+        for (const c of response.candles as any[]) {
+          const t = Math.floor(new Date(c.ts).getTime() / 1000);
+          const o = Number(c.open), h = Number(c.high), l = Number(c.low), cl = Number(c.close);
+          if (![t, o, h, l, cl].every(Number.isFinite)) continue;
+          byTime.set(t, { time: t as UTCTimestamp, open: o, high: h, low: l, close: cl, volume: Number(c.volume) || 0 });
+        }
+        const candleData = [...byTime.values()].sort((a, b) => (a.time as number) - (b.time as number));
         if (candleData.length > 0) {
-          candleSeriesRef.current?.setData(candleData);
-          chartInstanceRef.current?.timeScale().fitContent();
+          try {
+            candleSeriesRef.current?.setData(candleData);
+            hasDataRef.current = true;
+            setDataVersion((v) => v + 1);
+            chartInstanceRef.current?.timeScale().fitContent();
+          } catch (e) {
+            console.warn('[MarketChart] setData failed:', e);
+          }
           setLastUpdate(new Date());
         }
       }
@@ -211,6 +220,7 @@ export function MarketChart({
 
     // Cleanup
     return () => {
+      hasDataRef.current = false;
       chart.remove();
       chartInstanceRef.current = null;
       candleSeriesRef.current = null;
@@ -225,8 +235,7 @@ export function MarketChart({
   const connectWebSocket = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/api/realtime`;
+    const wsUrl = `${webEnv.apiUrl.replace(/^http/, 'ws')}/api/realtime`;
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -289,15 +298,20 @@ export function MarketChart({
             break;
           }
           const candleData: CandleData = {
-            time: Math.floor(candle.timestamp / 1000) as UTCTimestamp,
-            open: candle.open,
-            high: candle.high,
-            low: candle.low,
-            close: candle.close,
-            volume: candle.volume ?? 0,
+            time: Math.floor(Number(candle.timestamp) / 1000) as UTCTimestamp,
+            open: Number(candle.open),
+            high: Number(candle.high),
+            low: Number(candle.low),
+            close: Number(candle.close),
+            volume: Number(candle.volume) || 0,
           };
-          candleSeriesRef.current.update(candleData);
-          setLastUpdate(new Date());
+          if (!hasDataRef.current || ![candleData.time as number, candleData.open, candleData.high, candleData.low, candleData.close].every(Number.isFinite)) break;
+          try {
+            candleSeriesRef.current.update(candleData);
+            setLastUpdate(new Date());
+          } catch (e) {
+            console.warn('[MarketChart] update skipped:', e);
+          }
         }
         break;
       case 'subscribed':
@@ -333,8 +347,12 @@ export function MarketChart({
 
   // Render overlays (markers, levels, zones, liquidity pools, trade setup)
   useEffect(() => {
-    if (!candleSeriesRef.current) return;
+    if (!candleSeriesRef.current || !hasDataRef.current) return;
     const series = candleSeriesRef.current;
+    for (const l of linesRef.current) {
+      try { series.removePriceLine(l); } catch { /* ignore */ }
+    }
+    linesRef.current = [];
 
     // Draw trade setup (entry, stop, targets)
     if (tradeSetup) {
@@ -352,7 +370,7 @@ export function MarketChart({
 
     // Draw markers
     drawMarkers(series, markers);
-  }, [tradeSetup, levels, zones, liquidityPools, markers]);
+  }, [tradeSetup, levels, zones, liquidityPools, markers, dataVersion]);
 
   const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] } | null) => {
     if (!setup || setup.entry == null || setup.stop == null || !Number.isFinite(setup.entry) || !Number.isFinite(setup.stop)) return;
@@ -365,7 +383,7 @@ export function MarketChart({
     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
       try {
         if (options.price == null || !Number.isFinite(options.price)) return;
-        series.createPriceLine(options);
+        linesRef.current.push(series.createPriceLine(options));
       } catch (err) {
         console.warn('[MarketChart] Failed to create price line:', err);
       }
@@ -408,7 +426,7 @@ export function MarketChart({
     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
       try {
         if (options.price == null || !Number.isFinite(options.price)) return;
-        series.createPriceLine(options);
+        linesRef.current.push(series.createPriceLine(options));
       } catch (err) {
         console.warn('[MarketChart] Failed to create price line (levels):', err);
       }
@@ -437,7 +455,7 @@ export function MarketChart({
     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
       try {
         if (options.price == null || !Number.isFinite(options.price)) return;
-        series.createPriceLine(options);
+        linesRef.current.push(series.createPriceLine(options));
       } catch (err) {
         console.warn('[MarketChart] Failed to create price line (zones):', err);
       }
@@ -472,7 +490,7 @@ export function MarketChart({
     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
       try {
         if (options.price == null || !Number.isFinite(options.price)) return;
-        series.createPriceLine(options);
+        linesRef.current.push(series.createPriceLine(options));
       } catch (err) {
         console.warn('[MarketChart] Failed to create price line (pools):', err);
       }
@@ -500,7 +518,7 @@ export function MarketChart({
     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
       try {
         if (options.price == null || !Number.isFinite(options.price)) return;
-        series.createPriceLine(options);
+        linesRef.current.push(series.createPriceLine(options));
       } catch (err) {
         console.warn('[MarketChart] Failed to create price line (markers):', err);
       }
