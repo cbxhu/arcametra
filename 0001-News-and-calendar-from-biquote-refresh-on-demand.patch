@@ -1,0 +1,384 @@
+From 1c91f4115ce0449cf924aa6e308f809ce067afa8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 04:14:44 +0530
+Subject: [PATCH] News and calendar from biquote; refresh on demand
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VNstPi56Qmv4Mx5VKUrE4K
+---
+ server/src/routes/calendar.ts        |  18 +--
+ server/src/routes/cron.ts            |   2 +-
+ server/src/routes/news.ts            |   8 +-
+ server/src/services/calendar.ts      |   6 +-
+ server/src/services/news.test.ts     |  12 ++
+ server/src/services/news.ts          | 181 ++++++++++-----------------
+ web/src/components/CalendarPanel.tsx |   5 +-
+ 7 files changed, 96 insertions(+), 136 deletions(-)
+ create mode 100644 server/src/services/news.test.ts
+
+diff --git a/server/src/routes/calendar.ts b/server/src/routes/calendar.ts
+index 2195994..043be3c 100644
+--- a/server/src/routes/calendar.ts
++++ b/server/src/routes/calendar.ts
+@@ -1,6 +1,6 @@
+ import { Router, type Request, type Response } from 'express';
+ import type { AuthenticatedRequest } from '../middleware/auth.js';
+-import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
++import { getCalendarSnapshotWithSupabaseFallback, refreshCalendar, type CalendarEvent } from '../services/calendar.js';
+ 
+ export interface CalendarRouteDeps {
+   runCalendarRefresh?: () => Promise<void>;
+@@ -10,9 +10,7 @@ export interface CalendarRouteDeps {
+  * GET /api/calendar
+  * Query params: from, to, impact, currency
+  *
+- * Served strictly from the server's cached snapshot (memory, or Supabase
+- * fallback on cold start). NEVER triggers a feed fetch — the only place that
+- * fetches from ForexFactory is the /api/cron/tick path (runCalendarRefresh).
++ * Served from the cached biquote snapshot, refreshed on demand when stale.
+  *
+  * Response includes `cacheAgeMs`, `stale`, `unavailable`, and `lastError`
+  * fields so the UI can distinguish "no events match your filters" from
+@@ -30,8 +28,12 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
+       | undefined;
+     const currency = typeof req.query.currency === 'string' ? req.query.currency : undefined;
+ 
+-    // Read only the server's cached snapshot. No feed fetch is triggered here.
+-    const snapshot = await getCalendarSnapshotWithSupabaseFallback();
++    // Refresh when empty or older than an hour; refreshCalendar() has its own TTL and backoff.
++    let snapshot = await getCalendarSnapshotWithSupabaseFallback();
++    if (snapshot.cacheAgeMs === null || snapshot.cacheAgeMs > 60 * 60 * 1000) {
++      await refreshCalendar();
++      snapshot = await getCalendarSnapshotWithSupabaseFallback();
++    }
+ 
+     const filtered = snapshot.events.filter((ev: CalendarEvent) => {
+       if (impact && ev.impact !== impact) return false;
+@@ -49,7 +51,7 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
+       stale: snapshot.stale,
+       unavailable: snapshot.unavailable,
+       lastError: snapshot.lastError,
+-      source: 'ForexFactory (weekly feed) + FRED actuals (US only)',
++      source: 'biquote.io economic calendar',
+       disclaimer: 'Data from third-party sources, may be delayed or wrong. Not financial advice.',
+     });
+   });
+@@ -57,7 +59,7 @@ export function createCalendarRouter(deps: CalendarRouteDeps = {}) {
+   /**
+    * GET /api/cron/calendar - server-side calendar refresh (protected by x-cron-secret).
+    * Runs from /api/cron/tick (no new cron job). This is the ONLY place that
+-   * fetches from the ForexFactory feed.
++   * fetches from the biquote feed.
+    */
+   router.get('/cron/calendar', async (_req: Request, res: Response) => {
+     try {
+diff --git a/server/src/routes/cron.ts b/server/src/routes/cron.ts
+index f7ceeed..78c7aff 100644
+--- a/server/src/routes/cron.ts
++++ b/server/src/routes/cron.ts
+@@ -32,7 +32,7 @@ export async function handleTick(
+     tickError = err instanceof Error ? err : new Error('Tick job failed');
+   }
+ 
+-  // Refresh economic calendar from ForexFactory feed (non-fatal if it fails).
++  // Refresh economic calendar from the biquote feed (non-fatal if it fails).
+   if (deps?.runCalendarRefresh) {
+     try {
+       await deps.runCalendarRefresh();
+diff --git a/server/src/routes/news.ts b/server/src/routes/news.ts
+index b9e76bd..6029c0a 100644
+--- a/server/src/routes/news.ts
++++ b/server/src/routes/news.ts
+@@ -16,6 +16,7 @@ const newsCache = new TtlCache<string, { items: unknown[]; total: number }>(5 *
+ 
+ export function createNewsRouter(deps: NewsRouteDeps = {}) {
+   const router = Router();
++  let lastPollAt = 0;
+ 
+   /**
+    * GET /api/news
+@@ -49,9 +50,10 @@ export function createNewsRouter(deps: NewsRouteDeps = {}) {
+     try {
+       let result = await getNewsItems(supabase, { markets, lean, importance, limit, offset });
+ 
+-      // Auto-populate on first run: if the table is empty, run a news poll
+-      // inline so the panel isn't blank until a cron-job.org hit happens.
+-      if (result.total === 0) {
++      // Poll inline when empty or not polled for 15 minutes, so headlines
++      // stay fresh without depending on an external cron.
++      if (result.total === 0 || Date.now() - lastPollAt > 15 * 60 * 1000) {
++        lastPollAt = Date.now();
+         const { inserted, skipped, errors } = await pollNews(supabase);
+         newsCache.clear();
+ 
+diff --git a/server/src/services/calendar.ts b/server/src/services/calendar.ts
+index 44ee898..57a3c9c 100644
+--- a/server/src/services/calendar.ts
++++ b/server/src/services/calendar.ts
+@@ -330,13 +330,13 @@ export async function refreshCalendar(now: Date = new Date()): Promise<CalendarR
+ 
+   try {
+     const fetchStart = Date.now();
+-    // Fetch high-impact events from major economies (US, EU, GB, JP, TR)
++    // Fetch all events from major economies (US, EU, GB, JP, TR)
+     const rawEvents = await fetchBiquoteCalendar(
+       undefined, // from
+       undefined, // to
+       'US,EU,GB,JP,TR', // countries
+-      'high', // importance
+-      200 // limit
++      'low', // minimum importance, so every UI filter has data
++      500 // limit
+     );
+     const durationMs = Date.now() - fetchStart;
+     statusCode = 200;
+diff --git a/server/src/services/news.test.ts b/server/src/services/news.test.ts
+new file mode 100644
+index 0000000..372cbe4
+--- /dev/null
++++ b/server/src/services/news.test.ts
+@@ -0,0 +1,12 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { parseBiquoteNews } from './news.js';
++
++test('parses wrapped items and drops bad rows', () => {
++  const out = parseBiquoteNews({ items: [
++    { title: 'A', link: 'https://x.test/a', pubDate: '2026-12-15T10:00:00Z' },
++    { title: 'no url' },
++  ] });
++  assert.equal(out.length, 1);
++  assert.equal(out[0].published_at, '2026-12-15T10:00:00.000Z');
++});
+diff --git a/server/src/services/news.ts b/server/src/services/news.ts
+index eef884b..2267361 100644
+--- a/server/src/services/news.ts
++++ b/server/src/services/news.ts
+@@ -175,47 +175,35 @@ export function generateEconomicCalendar(now: Date = new Date()): Array<{
+ }
+ 
+ /**
+- * Parses an RSS feed URL into a list of news items.
+- * Uses the browser/fetch-compatible RSS XML parsing.
++ * Market news from biquote (GET /api/news/market).
++ * The docs do not publish the response shape, so common field names are accepted.
+  */
+-export async function fetchRSSFeed(url: string): Promise<Array<{
+-  title: string;
+-  url: string;
+-  summary: string;
+-  published_at: string;
+-}>> {
+-  try {
+-    const res = await fetch(url, {
+-      headers: { 'User-Agent': 'Arcametra/1.0' },
+-      signal: AbortSignal.timeout(10_000),
+-    });
+-    if (!res.ok) return [];
+-    const xml = await res.text();
+-
+-    // Simple RSS item extraction without external XML parser
+-    const items: Array<{ title: string; url: string; summary: string; published_at: string }> = [];
+-    const itemRegex = /<item[^>]*>([\s\S]*?)<\/item>/gi;
+-    let match: RegExpExecArray | null;
+-    while ((match = itemRegex.exec(xml)) !== null && items.length < 20) {
+-      const itemXml = match[1];
+-      const titleMatch = itemXml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+-      const linkMatch = itemXml.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
+-      const descMatch = itemXml.match(/<description[^>]*>([\s\S]*?)<\/description>/i);
+-      const pubMatch = itemXml.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i);
+-
+-      const title = titleMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
+-      const link = linkMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
+-      const summary = descMatch?.[1]?.replace(/<[^>]*>/g, '').trim() || '';
+-      const publishedAt = pubMatch?.[1] ? new Date(pubMatch[1]).toISOString() : new Date().toISOString();
+-
+-      if (title && link) {
+-        items.push({ title, url: link, summary, published_at: publishedAt });
+-      }
+-    }
+-    return items;
+-  } catch {
+-    return [];
+-  }
++export function parseBiquoteNews(data: unknown): Array<{ source: string; title: string; url: string; summary: string | null; published_at: string }> {
++  const body = data as any;
++  const list: any[] = Array.isArray(body) ? body : body?.items ?? body?.articles ?? body?.news ?? body?.results ?? [];
++  return list.flatMap((row) => {
++    const title = String(row?.title ?? row?.headline ?? '').trim();
++    const url = String(row?.url ?? row?.link ?? '').trim();
++    if (!title || !/^https?:\/\//.test(url)) return [];
++    const date = new Date(row.publishedAt ?? row.published_at ?? row.published ?? row.pubDate ?? row.timestamp ?? row.time ?? Date.now());
++    const summary = String(row.summary ?? row.description ?? '').replace(/<[^>]*>/g, '').trim();
++    return [{
++      source: String(row.source?.name ?? row.source ?? 'biquote'),
++      title,
++      url,
++      summary: summary ? summary.slice(0, 500) : null,
++      published_at: (Number.isNaN(date.getTime()) ? new Date() : date).toISOString(),
++    }];
++  });
++}
++
++export async function fetchBiquoteNews() {
++  const res = await fetch('https://biquote.io/api/news/market?maxResults=50', {
++    headers: { 'User-Agent': 'Arcametra/1.0' },
++    signal: AbortSignal.timeout(10_000),
++  });
++  if (!res.ok) throw new Error(`biquote news HTTP ${res.status}`);
++  return parseBiquoteNews(await res.json());
+ }
+ 
+ /**
+@@ -344,90 +332,47 @@ export async function pollNews(
+ 
+   // NOTE: Synthetic calendar events are no longer inserted by the news poller.
+   // Economic calendar data comes exclusively from the calendar service
+-  // (ForexFactory weekly feed + FRED actuals) via /api/calendar.
++  // (biquote feed) via /api/calendar.
+   // The generateEconomicCalendar() function is retained for reference but
+   // no longer called here.
+ 
+-  // 2. RSS feeds (free, no API key)
+-  const rssFeeds = [
+-    'https://www.investing.com/rss/news.rss',
+-    'https://www.coindesk.com/arc/outboundfeeds/rss/',
+-  ];
+-
+-  for (const feedUrl of rssFeeds) {
+-    try {
+-      const items = await fetchRSSFeed(feedUrl);
+-      const source = new URL(feedUrl).hostname.replace('www.', '');
+-
+-      if (items.length === 0) continue;
+-
+-      // Fetch all existing URLs for this source in one query
+-      const existingUrls: Set<string> = new Set();
+-      const { data: existingRows, error: readErr } = await supabase
+-        .from('news_items')
+-        .select('url')
+-        .eq('source', source);
+-
+-      if (readErr) {
+-        errors.push(`RSS dedup read failed (${source}): ${readErr.message}`);
+-      } else {
+-        for (const row of existingRows ?? []) {
+-          if (row.url) existingUrls.add(row.url);
+-        }
+-      }
+-
+-      const newItems: NewsItemInsert[] = [];
+-      for (const item of items) {
+-        if (existingUrls.has(item.url)) {
+-          skipped += 1;
+-          continue;
+-        }
+-
+-        newItems.push({
+-          source,
+-          title: item.title,
+-          url: item.url,
+-          summary: item.summary?.slice(0, 500) ?? null,
+-          markets: ['neutral'],
+-          lean: 'neutral',
+-          importance: 1,
+-          published_at: item.published_at,
+-          event_time: null,
+-        });
+-      }
+-
+-      // Tag in batches (up to 10 per LLM request) to reduce LLM calls.
+-      const taggable = newItems.map((item) => ({
+-        title: item.title,
+-        summary: item.summary ?? '',
+-        source,
+-      }));
+-      const batchTags = await tagNewsBatch(taggable);
+-      const useLlmTags = batchTags !== null;
+-
+-      for (let i = 0; i < newItems.length; i += 1) {
+-        const tags = useLlmTags && batchTags ? batchTags[i] : null;
+-
+-        newItems[i] = {
+-          ...newItems[i],
+-          markets: tags?.markets ?? ['neutral'],
+-          lean: tags?.lean ?? 'neutral',
+-          importance: tags?.importance ?? 1,
+-        };
++  try {
++    const items = await fetchBiquoteNews();
++    if (items.length === 0) return { inserted, skipped, errors: ['biquote news returned no items'] };
++
++    const { data: existing, error: readErr } = await supabase
++      .from('news_items')
++      .select('url')
++      .in('url', items.map((i) => i.url));
++    if (readErr) errors.push(`dedup read failed: ${readErr.message}`);
++    const seen = new Set((existing ?? []).map((r) => r.url));
++
++    const fresh: typeof items = [];
++    for (const item of items) {
++      if (seen.has(item.url)) {
++        skipped += 1;
++        continue;
+       }
++      seen.add(item.url);
++      fresh.push(item);
++    }
+ 
+-      // Batch insert new RSS items
+-      if (newItems.length > 0) {
+-        const { error } = await supabase.from('news_items').insert(newItems);
+-        if (error) {
+-          errors.push(`RSS batch insert failed (${source}): ${error.message}`);
+-        } else {
+-          inserted += newItems.length;
+-        }
+-      }
+-    } catch (err) {
+-      errors.push(`RSS poll failed (${feedUrl}): ${err instanceof Error ? err.message : 'Unknown'}`);
++    const tags = await tagNewsBatch(fresh.map((i) => ({ title: i.title, summary: i.summary ?? '', source: i.source })));
++    const rows: NewsItemInsert[] = fresh.map((item, i) => ({
++      ...item,
++      markets: tags?.[i]?.markets ?? ['neutral'],
++      lean: tags?.[i]?.lean ?? 'neutral',
++      importance: tags?.[i]?.importance ?? 1,
++      event_time: null,
++    }));
++
++    if (rows.length > 0) {
++      const { error } = await supabase.from('news_items').insert(rows);
++      if (error) errors.push(`insert failed: ${error.message}`);
++      else inserted = rows.length;
+     }
++  } catch (err) {
++    errors.push(`biquote news poll failed: ${err instanceof Error ? err.message : 'Unknown'}`);
+   }
+ 
+   return { inserted, skipped, errors };
+diff --git a/web/src/components/CalendarPanel.tsx b/web/src/components/CalendarPanel.tsx
+index b3581d0..d9f0bbe 100644
+--- a/web/src/components/CalendarPanel.tsx
++++ b/web/src/components/CalendarPanel.tsx
+@@ -163,8 +163,7 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
+             <h2 className="text-xl font-bold text-gradient">Economic Calendar</h2>
+           </div>
+           <p className="text-muted text-sm">
+-            Upcoming economic events with Previous, Forecast, and Actual. Data from ForexFactory
+-            (weekly feed) with FRED-verified actuals for US releases.
++            Upcoming economic events with Previous, Forecast, and Actual. Data from biquote.io.
+           </p>
+         </div>
+         <button
+@@ -286,7 +285,7 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
+             <p className="text-lg text-muted font-medium">No calendar events found.</p>
+             {calendarMeta?.total === 0 ? (
+               <p className="text-muted text-sm">
+-                The ForexFactory feed returned no events. Try again later.
++                The biquote feed returned no events. Try again later.
+               </p>
+             ) : (
+               <p className="text-muted text-sm">
+-- 
+2.43.0
+

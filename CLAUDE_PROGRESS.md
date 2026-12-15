@@ -40,24 +40,21 @@ docs/         knowledge/
 ### Charts & Analysis
 - Raw OHLCV candle fetch from **biquote.io** (all 7 markets: XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY) with weekend skipping + aggregation (1m → 15m → 1h/4h/1d)
 - Candle cache: server 30s TTL, client 30s TTL, Refresh button forces fresh fetch (`?force=1`)
-- ICT/SMC engine: fractal swings, BOS/CHoCH structure, FVG, Order Blocks, equal highs/lows, liquidity (PDH/PDL/PWH/PWL), entry model with RR ≥ 2
+- ICT/SMC engine: fractal swings, BOS/CHoCH structure, FVG, Order Blocks, equal highs/lows, liquidity (PDH/PDL/PWH/PWL), entry model with **RR ≥ 1.5**
 - **`GET /api/candles` returns raw candles only** — no engine output (prevents free analysis bypass)
 - **`POST /api/analyze`** — quota-gated ICT/SMC analysis, saves record, returns explanation
 - Canvas chart (**Lightweight Charts v5**), PNG export with watermark + disclaimer
 - Bar window presets (80/150/300/All)
-- **Screenshot analysis: AI read only** — upload → Analyze → result (unmodified screenshot, read line, bias card, key levels max 6, trade idea or "No clear setup", explanation ≤5 sentences, disclaimer, Download/Analyse Another buttons). No OCR, no calibration, no drawing on screenshot.
 - Fullscreen chart mode (fixed to fill screen)
 - Multi-timeframe engine: 15m→1h/4h/1d aggregation, HTF trend bias, typed markers (13 kinds: swing, bos, choch, fvg, ob, breaker, eqh, eql, liquidity_pool, sweep, session_level, pd_array, equilibrium), ETag/304, gzip
 - Live engine for CRYPTO (BTCUSDT, ETHUSDT): Web Worker-based, confirmed marks on closed candles + provisional marks on forming candles, 4 state-machine models (ict2022, silverBullet, unicorn, turtleSoup)
-- Vision model for screenshot analysis: provider-agnostic (Groq or NVIDIA), separate `GROQ_VISION_MODEL` env var
-- Screenshot symbol detection: reads symbol from vision model output; defaults to `unknown` (not hardcoded BTCUSDT); accepts any non-empty symbol string
 
 ### Top-Down Liquidity Model (E1 add-on)
 - Order of analysis: 1D → 4H → 1H → 15m. Each lower TF receives context from above.
 - Liquidity pools from 1H/4H/1D swing highs/lows, equal highs/lows, PDH/PDL/PWH/PWL, session highs/lows (Asia, London, New York). 15m highs/lows are NOT pools — marked "internal" and used only as entry triggers.
 - Weights: 1D=4, 4H=3, 1H=2, internal 15m=0.5 (in `liquidityConfig.ts`). Bonuses for equal highs/lows cluster and number of touches. Swept pools get weight 0.
 - Pool status: untouched / swept / taken (decided on closed candles only).
-- Top-down setup flow: 1D bias/dealing range → 4H POIs → 1H pool sweep → 15m CHoCH → entry at OB/FVG → TP at nearest opposing HTF pool → stop beyond sweep extreme → min 1:2 R:R.
+- Top-down setup flow: 1D bias/dealing range → 4H POIs → 1H pool sweep → 15m CHoCH → entry at OB/FVG → TP at nearest opposing HTF pool → stop beyond sweep extreme → min 1:1.5 R:R.
 - Setup flow output per setup: direction, entry, stop, target, RR, confidence, HTF alignment, swept pool, entry POI.
 - Cap of 8 markers per view, ranked by weight and nearness to price.
 
@@ -73,7 +70,7 @@ docs/         knowledge/
 - Only HIGH-impact USD events count by default (configurable impacts/currencies/windows)
 - Engine behavior:
   - `upcoming` (within 30 min), `active`, `settling`: no new entry setups, `newsBlocked: true` with event name/time
-  - `cleared`: allow setup only if liquidity sweep + CHoCH after release candle, tagged "post-news", stop recalculated beyond news wick, RR recomputed, drop if RR < 2
+  - `cleared`: allow setup only if liquidity sweep + CHoCH after release candle, tagged "post-news", stop recalculated beyond news wick, RR recomputed, drop if RR < 1.5
   - Reduce confidence ~30% for setups within 60 min of high-impact event
 - If calendar unavailable/empty: `newsState = "unknown"` — no blocking, shows "News data unavailable"
 - API: adds `news` object to analysis response (state, event title, event time UTC, minutes, blocked)
@@ -132,12 +129,13 @@ docs/         knowledge/
 - Trade Idea card: direction, entry, stop, targets, RR, confidence, bias, updated time (local)
 - Explanation card: template-generated from engine fields only (max 6 sentences, no free-form AI)
 - Deep Analysis page: `/analysis/deep` with full-screen chart + collapsible sections (Market Structure, Liquidity, Order Flow, Risk Management)
-- Footer disclaimer: "Not financial advice. Chart by TradingView. Trade ideas use separate market data and can differ slightly from the chart prices. This is a scenario outlook, not a prediction or financial advice. Markets can move either way."
+- Footer disclaimer: "Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices. This is a scenario outlook, not a prediction or financial advice. Markets can move either way."
 - **Server:** `GET /api/market-overview?market=XAUUSD` — NOT quota-gated, auth required, ETag/304, gzip
 - Recompute only on 15m candle close via existing cron tick (`/api/cron/tick`)
 - All markets use biquote.io (free, no API key, 15,000 req/min per IP, CORS open)
 - Rate limiting protection: single SignalR connection per symbol/timeframe on server (max 35 connections for 7 markets × 5 timeframes), clients multiplexed via WebSocket
 - No Supabase egress for candles — all data streamed directly from biquote.io
+- **Market overview now fetches all 7 markets directly from biquote.io** (replaces Twelve Data + Binance/Coinbase fetchers)
 
 ### AI Chat
 - **Groq (default provider)** — Qwen models (text: `qwen-2.5-32b`, vision: `qwen-2.5-vl`), provider-agnostic `llm.ts` with Groq primary + NVIDIA fallback
@@ -150,10 +148,10 @@ docs/         knowledge/
 - CORS error handler returns JSON 403, logs rejected origin only
 - **WebLLM removed** — all chat now server-backed
 - Dedicated page at `/ai-chat`
-- Error boundary around app + screenshot analysis result; window error/unhandledrejection handlers
+- Error boundary around app; window error/unhandledrejection handlers
 
 ### Legal Pages
-- **Privacy Policy** (`/privacy`) — updated to current model (biquote.io, 7 markets, no WebLLM/screenshot analysis)
+- **Privacy Policy** (`/privacy`) — updated to current model (biquote.io, 7 markets, no WebLLM)
 - **Terms of Service** (`/terms`) — updated tier structure, Razorpay instead of crypto
 - **Refund Policy** (`/refund-policy`) — no refunds on any payments; all Pro/Max payments final
 
@@ -180,7 +178,6 @@ docs/         knowledge/
 - `GET /api/me`
 - `POST /api/analyze` (quota-gated ICT/SMC analysis)
 - `GET /api/candles` (raw OHLCV only)
-- `POST /api/analyze-screenshot` (quota-gated, shares same monthly counter as `/api/analyze`)
 - `GET /api/live-price` (crypto live price)
 - `POST /api/backtest` (quota-gated)
 - `GET /api/invoices`, `GET /api/invoices/:id`
@@ -215,12 +212,10 @@ docs/         knowledge/
 | `CRON_SECRET` | Yes | Cron job secret |
 | `GROQ_API_KEY` | Yes* | Groq API key (primary LLM provider) |
 | `GROQ_TEXT_MODEL` | No | Default: `qwen-2.5-32b` |
-| `GROQ_VISION_MODEL` | No | Default: `qwen-2.5-vl` (screenshot vision) |
 | `GROQ_BASE_URL` | No | Default: `https://api.groq.com/openai/v1` |
 | `LLM_PROVIDER` | No | `groq` or `nvidia` (auto-detected) |
 | `NVIDIA_API_KEY` | No | NVIDIA NIM fallback |
 | `NVIDIA_TEXT_MODEL` | No | NVIDIA text model |
-| `NVIDIA_VISION_MODEL` | No | NVIDIA vision model |
 | `LLM_DAILY_CAP` | No | Default: 300 |
 | `FRED_API_KEY` | No | Economic calendar actuals (optional) |
 | `TELEGRAM_BOT_TOKEN` | No | Contact form |
@@ -245,11 +240,10 @@ docs/         knowledge/
 **Server:**
 - `server/src/config/env.ts` — env parsing
 - `server/src/routes/analyze.ts` — multi-TF engine, markers, ETag/304, gzip; candles from biquote.io
-- `server/src/routes/analyzeScreenshot.ts` — AI-read-only screenshot analysis (no OCR, no calibration)
 - `server/src/routes/calendar.ts` — biquote.io economic calendar endpoint
 - `server/src/routes/chat.ts` — AI chat (Groq/NVIDIA, tier-based caps)
 - `server/src/routes/admin.ts` — admin routes with granular permissions
-- `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls calendar refresh
+- `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls calendar refresh + market overview compute
 - `server/src/routes/signalOutcomes.ts` — signal outcome API
 - `server/src/routes/backtest.ts` — backtester endpoint (with `useNewsLayer` flag)
 - `server/src/routes/marketOverview.ts` — 7-market overview endpoint (not quota-gated)
@@ -260,7 +254,6 @@ docs/         knowledge/
 - `server/src/services/realtimeBroadcaster.ts` — WebSocket server for real-time streaming
 - `server/src/services/marketData.ts` — candle fetch, aggregation, cache
 - `server/src/services/calendar.ts` — biquote calendar + FRED actuals
-- `server/src/services/screenshotAnalysis.ts` — screenshot vision analysis
 - `server/src/services/signalOutcome.ts` — signal outcome checking
 - `server/src/lib/llm.ts` — provider-agnostic LLM client (Groq + NVIDIA)
 - `server/src/engine/core.ts` — pure deterministic engine core (no Node deps)
@@ -283,14 +276,12 @@ docs/         knowledge/
 - `web/src/components/MarketChips.tsx` — horizontal scrollable market selector
 - `web/src/components/TradeIdeaCard.tsx` — trade idea display
 - `web/src/components/ExplanationCard.tsx` — template-generated explanation
-- `web/src/components/ScreenshotAnalyzer.tsx` — AI-read-only screenshot analysis (upload → Analyze → result)
 - `web/src/components/ErrorBoundary.tsx` — React error boundary + global error handlers
 - `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs
 - `web/src/components/CalendarPanel.tsx` — economic calendar UI
 - `web/src/components/AIChat.tsx` — Groq/NVIDIA AI chat with tier caps
 - `web/src/components/ui/collapsible.tsx` — collapsible sections for Deep Analysis
 - `web/src/pages/NewsPage.tsx` — news + calendar tab (Calendar default)
-- `web/src/pages/ScreenshotAnalysisPage.tsx` — screenshot analysis page
 - `web/src/pages/AnalysisPage.tsx` — 7-market overview with custom chart, trade idea, explanation
 - `web/src/pages/DeepAnalysisPage.tsx` — full-screen chart + deep dive sections
 - `web/src/pages/AIChatPage.tsx` — AI chat page
@@ -308,10 +299,10 @@ docs/         knowledge/
 
 ---
 
-## 6. Current State (HEAD = `ca5f676`)
+## 6. Current State (HEAD = `a9e606b`)
 
-- **Server:** typecheck ✅, build ✅, **260/260 tests pass**
-- **Web:** typecheck ✅, build ✅, **57/58 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue)
+- **Server:** typecheck ✅, build ✅, **261/261 tests pass**
+- **Web:** typecheck ✅, build ✅, **60/61 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue)
 - **Deploy:** on `main`; Render + Vercel auto-deploy from `main`
 - **Working tree:** clean
 
@@ -338,7 +329,7 @@ docs/         knowledge/
 | Feature | Status | Replacement |
 |---------|--------|-------------|
 | WebLLM (on-device AI) | ✅ Removed | Server-backed Groq/NVIDIA AI chat |
-| Screenshot OCR/Calibration | ✅ Removed | AI-read-only analysis (no drawing) |
+| Screenshot analysis (upload → Analyze → result) | ✅ Removed | N/A |
 | tesseract.js | ✅ Removed | N/A |
 | TradingView iframe widget | ✅ Replaced | Custom Lightweight Charts |
 | Binance/Coinbase/Twelve Data | ✅ Replaced | biquote.io (all 7 markets) |
@@ -350,16 +341,48 @@ docs/         knowledge/
 
 ## 9. Pending / Next Steps
 
+- **Fix live candles for all 7 symbols and all timeframes (biquote)** — currently chart updates only on reload; BTC 15m has a gap
+  1. Trace biquote SignalR → server → /api/realtime → MarketChart. Log where ticks stop. Check biquote docs, don't guess.
+  2. Web must open wss:// directly to Render (Vercel rewrites may not carry WebSockets).
+  3. Auto-reconnect and resubscribe on both hops.
+  4. On load/reconnect/tab focus, refetch candles (force=1) and backfill gaps.
+  5. Update the forming candle on every tick.
+  6. Show "Live" only if a tick arrived recently.
+  Test every symbol, then commit.
 - Razorpay subscription integration (test keys → production)
 - Public landing/pricing page explaining Free/Pro/Max tiers
 - Consistent "Not financial advice" disclaimers
 - Finalize `SETUP.md` with every key and dashboard setting
-- Owner verification of live flows (sign up, pay, analyze, screenshot, admin actions)
+- Owner verification of live flows (sign up, pay, analyze, admin actions)
 - Legal review before charging real users (refund policy, payment flow, disclaimers)
 - Error tracking / monitoring (Sentry)
 - Security headers hardening (CSP, HSTS)
 - Performance optimization (code-splitting, bundle analysis)
 - Brand assets: `icon-512.png`, `og-image.png`
+
+---
+
+## 10. Known Issues / Debugging
+
+### Live Candles Not Updating (Current Focus)
+**Symptom:** Chart updates only on reload; BTC 15m has a gap; "Live" indicator may show but no real-time updates.
+
+**Root Cause Investigation:**
+The flow is: biquote SignalR (`biquote.io/hubs/tick`) → Server (`biquoteSignalR.ts`) → EventEmitter → `realtimeBroadcaster.ts` (WebSocket at `/api/realtime`) → Client `MarketChart.tsx` WebSocket connection → `applyTick()` → Lightweight Charts `update()`.
+
+**Potential failure points to trace:**
+1. **SignalR connection** (`biquoteSignalR.ts`): Uses `@microsoft/signalr` HubConnection to `https://biquote.io/hubs/tick`, subscribes to all symbols via `Subscribe(BIQUOTE_SYMBOL_MAP values)`. Emits `'tick'` events via `EventEmitter`.
+2. **WebSocket broadcast** (`realtimeBroadcaster.ts`): Listens to `'tick'` events, broadcasts to clients subscribed to that symbol prefix. WebSocket at `/api/realtime` on same HTTP server as Express.
+3. **Client WebSocket** (`MarketChart.tsx`): Connects to `webEnv.apiUrl.replace(/^http/, 'ws')/api/realtime?token=...`. Subscribes to `symbol:timeframe`. On `'tick'` message, calls `applyTick()` and `candleSeries.update()`.
+
+**Key checks:**
+- SignalR `ReceiveTick` event payload structure matches `parseTick()` expectations
+- WebSocket `/api/realtime` is accessible from Vercel (Render hostname, not Vercel rewrites)
+- Auto-reconnect logic on both SignalR (server) and WebSocket (client)
+- `applyTick()` correctly updates forming candle
+- Tab focus visibility handler triggers `force=1` refetch
+
+**biquote.io docs reference:** https://biquote.io/docs/
 
 ---
 

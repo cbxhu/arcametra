@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import { DollarSign, ArrowLeft, Lock, LogOut } from 'lucide-react';
 import { useAuthContext } from '../App';
-import { UpgradeCheckout } from '../components/UpgradeCheckout';
 import {
   Button,
   Card,
@@ -13,8 +12,7 @@ import {
 } from '../components/ui';
 
 export function PlansBillingPage() {
-  const { session, me, handleSignOut } = useAuthContext();
-  const accessToken = session?.access_token ?? '';
+  const { me, handleSignOut } = useAuthContext();
   if (!me) throw new Error('PlansBillingPage requires authenticated user');
 
   const planLabel =
@@ -53,16 +51,6 @@ export function PlansBillingPage() {
               <ArrowLeft className="w-4 h-4" /> Back to Analysis
             </Link>
           </div>
-
-          <Separator variant="gradient" className="my-2" />
-
-          <UpgradeCheckout
-            accessToken={accessToken}
-            currentEffectivePlan={me.plan.effective}
-            onPlanActivated={async () => {
-              // Refresh quota after plan change
-            }}
-          />
 
           <Separator variant="gradient" className="my-2" />
 
