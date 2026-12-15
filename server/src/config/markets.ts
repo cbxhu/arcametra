@@ -8,7 +8,7 @@ import {
   isSupportedSymbol as isCryptoSymbol,
 } from './symbols.js';
 
-export const SUPPORTED_TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
+export const SUPPORTED_TIMEFRAMES = ['1m', '15m', '1h', '4h', '1d'] as const;
 export type SupportedTimeframe = (typeof SUPPORTED_TIMEFRAMES)[number];
 
 export type SupportedSymbol = (typeof SUPPORTED_SYMBOLS)[number];

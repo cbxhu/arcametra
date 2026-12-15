@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
  */
 function safeRemoveWidget(widget: any): void {
   if (!widget) return;
-  
+
   try {
     // First check if the widget's container still exists in the DOM
     // TradingView widget stores container id in _containerId (not _container_id)
@@ -39,12 +39,9 @@ function safeRemoveWidget(widget: any): void {
 function forceCleanupContainer(containerId: string): void {
   try {
     const container = document.getElementById(containerId);
-    if (container) {
-      // Remove all children
-      while (container.firstChild) {
-        container.removeChild(container.firstChild);
-      }
-    }
+    if (!container) return;
+    // Use innerHTML to clear - more robust than removeChild loop
+    container.innerHTML = '';
   } catch {
     // Ignore - best effort cleanup
   }
@@ -66,16 +63,12 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
   const widgetRef = useRef<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  // Track initialization to handle React 18 Strict Mode double-invoke
-  const initializedRef = useRef(false);
+  // Track if widget was successfully created for current props
+  const widgetCreatedRef = useRef(false);
+  // Prevent concurrent cleanup
   const cleanupInProgressRef = useRef(false);
 
   useEffect(() => {
-    // Skip if already initialized for this symbol/theme/height (React 18 Strict Mode double-invoke)
-    if (initializedRef.current && widgetRef.current) {
-      return;
-    }
-    
     let mounted = true;
     let scriptLoaded = false;
     let widgetCreated = false;
@@ -86,6 +79,7 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
         safeRemoveWidget(widgetRef.current);
         widgetRef.current = null;
       }
+      widgetCreatedRef.current = false;
 
       if (!containerRef.current) return;
 
@@ -141,7 +135,7 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
         });
 
         widgetCreated = true;
-        initializedRef.current = true;
+        widgetCreatedRef.current = true;
 
         // Widget loaded callback
         widgetRef.current.onChartReady(() => {
@@ -172,8 +166,8 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
       // Prevent concurrent cleanup calls
       if (cleanupInProgressRef.current) return;
       cleanupInProgressRef.current = true;
-      
-      // Only cleanup if widget was actually created
+
+      // Only cleanup if widget was actually created for this render cycle
       if (widgetRef.current && widgetCreated) {
         safeRemoveWidget(widgetRef.current);
       } else if (widgetRef.current) {
@@ -181,12 +175,7 @@ export function TradingViewChart({ symbol, height = 420, theme = 'dark' }: Tradi
         forceCleanupContainer(containerRef.current?.id ?? '');
       }
       widgetRef.current = null;
-      
-      // Reset initialization flag when symbol/theme/height changes
-      // (This effect re-runs with new deps, so we allow re-initialization)
-      if (!mounted) {
-        initializedRef.current = false;
-      }
+      widgetCreatedRef.current = false;
       cleanupInProgressRef.current = false;
     };
   }, [symbol, theme, height]);

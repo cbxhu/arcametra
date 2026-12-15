@@ -13,6 +13,7 @@ export {
   SelectGroup,
 } from './select';
 export { Separator } from './separator';
+export { Collapsible, CollapsibleTrigger, CollapsibleContent } from './collapsible';
 export { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
 export {
   Dialog,

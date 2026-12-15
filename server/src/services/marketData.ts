@@ -99,6 +99,7 @@ export function aggregateCandles(
   targetTimeframe: SupportedTimeframe
 ): RawCandle[] {
   const minutesPerCandle: Record<SupportedTimeframe, number> = {
+    '1m': 1,
     '15m': 15,
     '1h': 60,
     '4h': 240,
@@ -144,7 +145,8 @@ const LIVE_TICK_LIMIT = 200;
  * Used only by bootstrap/backfill, not by live ticks.
  */
 function backfillLimitForTimeframe(tf: SupportedTimeframe): number {
-  return { '15m': 500, '1h': 1000, '4h': 2500, '1d': 5000 }[tf];
+  return { '1m': 200,
+    '15m': 500, '1h': 1000, '4h': 2500, '1d': 5000 }[tf];
 }
 
 /**

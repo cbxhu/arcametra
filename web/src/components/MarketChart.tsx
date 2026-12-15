@@ -1,0 +1,600 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  createChart,
+  IChartApi,
+  ISeriesApi,
+  CandlestickSeries,
+  ChartOptions,
+  UTCTimestamp,
+  CreatePriceLineOptions,
+} from 'lightweight-charts';
+import type { EngineMarker, EngineLevel, EngineZone, LiquidityPool } from '../types/engine.js';
+import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
+import { fetchCandles, type CandlesResponse } from '../lib/api.js';
+import { useAuthContext } from '../App';
+
+interface CandleData {
+  time: UTCTimestamp;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume?: number;
+}
+
+interface MarketChartProps {
+  symbol?: string;
+  timeframe?: string;
+  height?: number;
+  onTimeframeChange?: (tf: string) => void;
+  markers?: EngineMarker[];
+  levels?: EngineLevel[];
+  zones?: EngineZone[];
+  liquidityPools?: LiquidityPool[];
+  tradeSetup?: {
+    direction: 'buy' | 'sell';
+    entry: number;
+    stop: number;
+    targets: number[];
+  } | null;
+  className?: string;
+}
+
+const TIMEFRAMES = ['1m', '15m', '1h', '4h', '1d'] as const;
+type Timeframe = (typeof TIMEFRAMES)[number];
+
+const TIMEFRAME_LABELS: Record<Timeframe, string> = {
+  '1m': '1m',
+  '15m': '15m',
+  '1h': '1h',
+  '4h': '4h',
+  '1d': '1d',
+};
+
+const CANDLE_LIMIT = 500;
+
+export function MarketChart({
+  symbol: initialSymbol = DEFAULT_MARKET,
+  timeframe: initialTimeframe = '15m',
+  height = 500,
+  onTimeframeChange,
+  markers = [],
+  levels = [],
+  zones = [],
+  liquidityPools = [],
+  tradeSetup = null,
+  className = '',
+}: MarketChartProps) {
+  const { session } = useAuthContext();
+  const accessToken = session?.access_token ?? '';
+
+  const chartRef = useRef<HTMLDivElement>(null);
+  const chartInstanceRef = useRef<IChartApi | null>(null);
+  const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+
+  const [currentSymbol, setCurrentSymbol] = useState<string>(initialSymbol);
+  const [currentTimeframe, setCurrentTimeframe] = useState<Timeframe>(initialTimeframe as Timeframe);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'error'>('disconnected');
+
+  const wsRef = useRef<WebSocket | null>(null);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const subscribedKeyRef = useRef<string | null>(null);
+
+  // Fetch initial candles
+  const fetchInitialCandles = useCallback(async () => {
+    if (!accessToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: false });
+      if (response.candles && response.candles.length > 0) {
+        const candleData: CandleData[] = response.candles.map((c: any) => ({
+          time: Math.floor(new Date(c.ts).getTime() / 1000) as UTCTimestamp,
+          open: c.open,
+          high: c.high,
+          low: c.low,
+          close: c.close,
+          volume: c.volume,
+        }));
+        candleSeriesRef.current?.setData(candleData);
+        chartInstanceRef.current?.timeScale().fitContent();
+        setLastUpdate(new Date());
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load candles');
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, currentSymbol, currentTimeframe]);
+
+  // Initialize chart
+  useEffect(() => {
+    if (!chartRef.current) return;
+
+    const chartOptions = {
+      layout: {
+        background: { type: 'solid', color: '#0f172a' },
+        textColor: '#e2e8f0',
+        fontSize: 11,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+      },
+      grid: {
+        vertLines: { color: '#1e293b', style: 0, visible: true },
+        horzLines: { color: '#1e293b', style: 0, visible: true },
+      },
+      crosshair: {
+        mode: 1, // CrosshairMode.Magnet
+        vertLine: { color: '#64748b', style: 2, width: 1, visible: true, labelVisible: true, labelBackgroundColor: '#1e293b' },
+        horzLine: { color: '#64748b', style: 2, width: 1, visible: true, labelVisible: true, labelBackgroundColor: '#1e293b' },
+      },
+      rightPriceScale: {
+        borderColor: '#334155',
+        scaleMargins: { top: 0.1, bottom: 0.1 },
+        autoScale: true,
+        mode: 0, // PriceScaleMode.Normal
+        borderVisible: true,
+        alignLabels: true,
+        entireTextOnly: false,
+        visible: true,
+      },
+      timeScale: {
+        borderColor: '#334155',
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 10,
+        barSpacing: 6,
+        minBarSpacing: 4,
+        fixLeftEdge: false,
+        fixRightEdge: false,
+        borderVisible: true,
+        visible: true,
+        rightBarStaysOnScroll: false,
+        lockVisibleTimeRangeOnResize: false,
+        maxBarSpacing: 20,
+        shiftVisibleRangeOnNewBar: true,
+        allowShiftVisibleRangeOnWhitespaceReplacement: true,
+        ticksVisible: true,
+        uniformDistribution: false,
+      },
+      handleScroll: {
+        mouseWheel: true,
+        pressedMouseMove: true,
+        horzTouchDrag: true,
+        vertTouchDrag: true,
+      },
+      handleScale: {
+        mouseWheel: true,
+        pinch: true,
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: true,
+      },
+      localization: {
+        locale: 'en-US',
+        dateFormat: 'dd MMM yyyy',
+        timeFormatter: (time: UTCTimestamp) => {
+          const date = new Date((time as number) * 1000);
+          return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+        },
+      },
+    } as ChartOptions;
+
+    const chart = createChart(chartRef.current, chartOptions);
+    chart.applyOptions({ height });
+
+    const candleSeries = chart.addSeries(CandlestickSeries, {
+      upColor: '#22c55e',
+      downColor: '#ef4444',
+      borderUpColor: '#22c55e',
+      borderDownColor: '#ef4444',
+      wickUpColor: '#22c55e',
+      wickDownColor: '#ef4444',
+      priceLineVisible: true,
+      lastValueVisible: true,
+      priceFormat: { type: 'price', precision: 5, minMove: 0.00001 },
+    });
+
+    chartInstanceRef.current = chart;
+    candleSeriesRef.current = candleSeries;
+
+    // Load initial data
+    fetchInitialCandles();
+
+    // Connect WebSocket for real-time updates
+    connectWebSocket();
+
+    // Cleanup
+    return () => {
+      chart.remove();
+      chartInstanceRef.current = null;
+      candleSeriesRef.current = null;
+      disconnectWebSocket();
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+      }
+    };
+  }, []); // Only run once on mount
+
+  // WebSocket connection for real-time updates
+  const connectWebSocket = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsUrl = `${protocol}//${window.location.host}/api/realtime`;
+
+    try {
+      const ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        setConnectionStatus('connected');
+        // Subscribe to current symbol/timeframe
+        const subKey = `${currentSymbol}:${currentTimeframe}`;
+        subscribedKeyRef.current = subKey;
+        ws.send(JSON.stringify({ type: 'subscribe', symbol: currentSymbol, timeframe: currentTimeframe }));
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data);
+          handleWebSocketMessage(message);
+        } catch (err) {
+          console.error('[MarketChart] WebSocket message parse error:', err);
+        }
+      };
+
+      ws.onclose = () => {
+        setConnectionStatus('disconnected');
+        // Attempt reconnection after 5 seconds
+        reconnectTimeoutRef.current = setTimeout(() => {
+          connectWebSocket();
+        }, 5000);
+      };
+
+      ws.onerror = () => {
+        setConnectionStatus('error');
+      };
+    } catch (err) {
+      console.error('[MarketChart] WebSocket connection error:', err);
+      setConnectionStatus('error');
+    }
+  }, [currentSymbol, currentTimeframe]);
+
+  const disconnectWebSocket = useCallback(() => {
+    if (wsRef.current) {
+      wsRef.current.close();
+      wsRef.current = null;
+    }
+    if (reconnectTimeoutRef.current) {
+      clearTimeout(reconnectTimeoutRef.current);
+      reconnectTimeoutRef.current = null;
+    }
+  }, []);
+
+  const handleWebSocketMessage = useCallback((message: any) => {
+    switch (message.type) {
+      case 'candle':
+        if (message.candle && candleSeriesRef.current) {
+          // Update the last candle if it's the same timestamp, or add new
+          const candle = message.candle;
+          const candleData: CandleData = {
+            time: Math.floor(candle.timestamp / 1000) as UTCTimestamp,
+            open: candle.open,
+            high: candle.high,
+            low: candle.low,
+            close: candle.close,
+            volume: candle.volume,
+          };
+          candleSeriesRef.current.update(candleData);
+          setLastUpdate(new Date());
+        }
+        break;
+      case 'subscribed':
+        console.log('[MarketChart] Subscribed to', message.symbol, message.timeframe);
+        break;
+      case 'status':
+        if (message.connected) {
+          setConnectionStatus('connected');
+        }
+        break;
+      case 'error':
+        console.error('[MarketChart] Server error:', message.message);
+        break;
+    }
+  }, []);
+
+  // Resubscribe when symbol/timeframe changes
+  useEffect(() => {
+    if (wsRef.current?.readyState === WebSocket.OPEN && subscribedKeyRef.current) {
+      // Unsubscribe from old
+      const [oldSymbol, oldTimeframe] = subscribedKeyRef.current.split(':');
+      wsRef.current.send(JSON.stringify({ type: 'unsubscribe', symbol: oldSymbol, timeframe: oldTimeframe }));
+    }
+    // Subscribe to new
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      const subKey = `${currentSymbol}:${currentTimeframe}`;
+      subscribedKeyRef.current = subKey;
+      wsRef.current.send(JSON.stringify({ type: 'subscribe', symbol: currentSymbol, timeframe: currentTimeframe }));
+    }
+    // Fetch initial candles for new symbol/timeframe
+    fetchInitialCandles();
+  }, [currentSymbol, currentTimeframe, fetchInitialCandles]);
+
+  // Render overlays (markers, levels, zones, liquidity pools, trade setup)
+  useEffect(() => {
+    if (!candleSeriesRef.current) return;
+    const series = candleSeriesRef.current;
+
+    // Draw trade setup (entry, stop, targets)
+    if (tradeSetup) {
+      drawTradeSetup(series, tradeSetup);
+    }
+
+    // Draw levels
+    drawLevels(series, levels);
+
+    // Draw zones (FVG, OB)
+    drawZones(series, zones);
+
+    // Draw liquidity pools
+    drawLiquidityPools(series, liquidityPools);
+
+    // Draw markers
+    drawMarkers(series, markers);
+  }, [tradeSetup, levels, zones, liquidityPools, markers]);
+
+  const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] }) => {
+    const isLong = setup.direction === 'buy';
+    const entryColor = isLong ? '#22c55e' : '#ef4444';
+    const stopColor = '#ef4444';
+    const targetColor = '#3b82f6';
+
+    // Entry line
+    series.createPriceLine({
+      price: setup.entry,
+      color: entryColor,
+      lineWidth: 2,
+      lineStyle: 0, // Solid
+      axisLabelVisible: true,
+      title: `${isLong ? 'Long' : 'Short'} Entry`,
+    } as CreatePriceLineOptions);
+
+    // Stop loss line
+    series.createPriceLine({
+      price: setup.stop,
+      color: stopColor,
+      lineWidth: 1,
+      lineStyle: 2, // Dashed
+      axisLabelVisible: true,
+      title: 'Stop Loss',
+    } as CreatePriceLineOptions);
+
+    // Target lines
+    setup.targets.forEach((target, i) => {
+      series.createPriceLine({
+        price: target,
+        color: targetColor,
+        lineWidth: 1,
+        lineStyle: i === 0 ? 0 : 2, // Solid for TP1, dashed for others
+        axisLabelVisible: true,
+        title: `TP${i + 1}`,
+      } as CreatePriceLineOptions);
+    });
+  };
+
+  const drawLevels = (series: ISeriesApi<'Candlestick'>, levels: EngineLevel[]) => {
+    if (levels.length === 0) return;
+
+    levels.forEach((level) => {
+      const isResistance = level.type.includes('high') || level.type.includes('resistance');
+      const color = isResistance ? '#f87171' : '#4ade80'; // red-400 / green-400
+      const lineStyle = level.type.includes('equal') ? 2 : 0; // Dashed for equal highs/lows
+
+      series.createPriceLine({
+        price: level.price,
+        color: color,
+        lineWidth: 1,
+        lineStyle,
+        axisLabelVisible: true,
+        title: level.type.replace('_', ' ').toUpperCase(),
+      } as CreatePriceLineOptions);
+    });
+  };
+
+  const drawZones = (series: ISeriesApi<'Candlestick'>, zones: EngineZone[]) => {
+    if (zones.length === 0) return;
+
+    zones.forEach((zone) => {
+      const isOB = zone.type === 'ob';
+      const isFVG = zone.type === 'fvg';
+      const color = isOB ? '#f59e0b' : '#8b5cf6'; // amber-500 / violet-500
+
+      series.createPriceLine({
+        price: zone.top,
+        color: color,
+        lineWidth: 1,
+        lineStyle: 0,
+        axisLabelVisible: false,
+      } as CreatePriceLineOptions);
+      series.createPriceLine({
+        price: zone.bottom,
+        color: color,
+        lineWidth: 1,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: `${zone.type.toUpperCase()} ${zone.top.toFixed(2)}–${zone.bottom.toFixed(2)}`,
+      } as CreatePriceLineOptions);
+    });
+  };
+
+  const drawLiquidityPools = (series: ISeriesApi<'Candlestick'>, pools: LiquidityPool[]) => {
+    if (pools.length === 0) return;
+
+    pools.forEach((pool) => {
+      const color = pool.side === 'buy' ? '#22c55e' : '#ef4444'; // green-500 / red-500
+      const statusColor = pool.status === 'untouched' ? '#22c55e' :
+                          pool.status === 'swept' ? '#f59e0b' : '#6b7280';
+
+      series.createPriceLine({
+        price: pool.price,
+        color: statusColor,
+        lineWidth: 2,
+        lineStyle: 0,
+        axisLabelVisible: true,
+        title: `${pool.source.replace('_', ' ').toUpperCase()} (${pool.status})`,
+      } as CreatePriceLineOptions);
+    });
+  };
+
+  const drawMarkers = (series: ISeriesApi<'Candlestick'>, markers: EngineMarker[]) => {
+    if (markers.length === 0) return;
+
+    markers.forEach((marker) => {
+      const color = marker.direction === 'up' ? '#22c55e' : '#ef4444';
+      series.createPriceLine({
+        price: marker.price,
+        color,
+        lineWidth: 1,
+        lineStyle: 3, // Dotted
+        axisLabelVisible: true,
+        title: marker.label,
+      } as CreatePriceLineOptions);
+    });
+  };
+
+  // Handle symbol change
+  const handleSymbolChange = (newSymbol: string) => {
+    setCurrentSymbol(newSymbol);
+  };
+
+  // Handle timeframe change
+  const handleTimeframeChange = (newTimeframe: Timeframe) => {
+    setCurrentTimeframe(newTimeframe);
+    onTimeframeChange?.(newTimeframe);
+  };
+
+  const selectedMarket = MARKETS.find((m) => m.id === currentSymbol);
+
+  return (
+    <div className={`relative flex flex-col ${className}`}>
+      {/* Header with symbol selector and timeframe */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
+        <div className="flex items-center gap-2">
+          <select
+            value={currentSymbol}
+            onChange={(e) => handleSymbolChange(e.target.value)}
+            className="bg-slate-800 border border-slate-700 text-slate-100 text-sm px-3 py-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
+          >
+            {MARKETS.map((market) => (
+              <option key={market.id} value={market.id}>
+                {market.label} ({market.id})
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-slate-500 px-2 py-1 bg-slate-800 rounded">
+            {connectionStatus === 'connected' ? (
+              <span className="flex items-center gap-1 text-green-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
+                Live
+              </span>
+            ) : connectionStatus === 'connecting' ? (
+              <span className="flex items-center gap-1 text-amber-400">
+                <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                </svg>
+                Connecting...
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-red-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+                Disconnected
+              </span>
+            )}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {TIMEFRAMES.map((tf) => (
+            <button
+              key={tf}
+              onClick={() => handleTimeframeChange(tf)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
+                currentTimeframe === tf
+                  ? 'bg-accent text-slate-900 shadow-lg shadow-accent/30'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+              }`}
+            >
+              {TIMEFRAME_LABELS[tf]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Chart Container */}
+      <div className="relative">
+        <div
+          ref={chartRef}
+          style={{ width: '100%', height: `${height}px` }}
+          className="rounded-xl bg-slate-900 border border-slate-800"
+        />
+        {loading && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 z-10 rounded-xl">
+            <div className="flex flex-col items-center gap-2 text-slate-400">
+              <svg className="w-8 h-8 animate-spin text-accent" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+              </svg>
+              <span>Loading {selectedMarket?.label ?? currentSymbol} {currentTimeframe} chart...</span>
+            </div>
+          </div>
+        )}
+        {error && (
+          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 z-10 rounded-xl">
+            <div className="text-center text-red-400 p-4">
+              <p className="font-medium">Failed to load chart</p>
+              <p className="text-sm text-slate-400 mt-1">{error}</p>
+              <button
+                onClick={fetchInitialCandles}
+                className="mt-3 px-4 py-2 bg-accent text-slate-900 rounded-lg text-sm font-medium hover:bg-accent/80 transition-colors"
+              >
+                Retry
+              </button>
+            </div>
+          </div>
+        )}
+        {lastUpdate && (
+          <div className="absolute bottom-2 right-2 text-xs text-slate-500 bg-slate-900/80 px-2 py-1 rounded">
+            Updated: {lastUpdate.toLocaleTimeString()}
+          </div>
+        )}
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap gap-4 mt-3 text-xs text-slate-500">
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-0.5 bg-green-500" /> Entry
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-0.5 bg-red-500" /> Stop
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-0.5 bg-blue-500" /> Targets
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-0.5 bg-amber-500 border-b border-dashed" /> Zones (OB/FVG)
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-0.5 bg-red-400" /> Resistance
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="w-3 h-0.5 bg-green-400" /> Support
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export default MarketChart;

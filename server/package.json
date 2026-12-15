@@ -11,12 +11,15 @@
     "test": "tsx --test src/*.test.ts src/**/*.test.ts"
   },
   "dependencies": {
+    "@microsoft/signalr": "^8.0.29",
     "@supabase/supabase-js": "^2.49.1",
+    "@types/ws": "^8.18.2",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "helmet": "^8.0.0"
+    "helmet": "^8.0.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

@@ -37,6 +37,7 @@ function cacheKey(symbol: string, timeframe: string): string {
  */
 function ttlUntilNextCandleClose(timeframe: SupportedTimeframe): number {
   const intervalSec: Record<SupportedTimeframe, number> = {
+    '1m': 60,
     '15m': 15 * 60,
     '1h': 60 * 60,
     '4h': 4 * 60 * 60,
@@ -50,6 +51,7 @@ function ttlUntilNextCandleClose(timeframe: SupportedTimeframe): number {
 }
 
 const BIQUOTE_INTERVAL: Record<SupportedTimeframe, string> = {
+  '1m': '1m',
   '15m': '15m',
   '1h': '1h',
   '4h': '4h',

@@ -15,6 +15,7 @@ import { PrivacyPage } from './pages/PrivacyPage';
 import { TermsPage } from './pages/TermsPage';
 import { RefundPolicyPage } from './pages/RefundPolicyPage';
 import { AnalysisPage } from './pages/AnalysisPage';
+import { DeepAnalysisPage } from './pages/DeepAnalysisPage';
 import { NewsPage } from './pages/NewsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { PlansBillingPage } from './pages/PlansBillingPage';
@@ -224,6 +225,7 @@ export function App() {
             <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
             {/* Protected routes */}
             <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
+            <Route path="/analysis/deep" element={<PrivateRoute><DeepAnalysisPage /></PrivateRoute>} />
             <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
             <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
             <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />

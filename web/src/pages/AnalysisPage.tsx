@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ExternalLink, Clock, AlertCircle } from 'lucide-react';
+import { ExternalLink, Clock, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuthContext } from '../App';
 import {
   Button,
@@ -12,11 +12,11 @@ import {
   Separator,
 } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
-import { fetchMarketOverview, type MarketOverviewResponse } from '../lib/api';
-import { TradingViewChart } from '../components/TradingViewChart';
-import { TradeIdeaCard } from '../components/TradeIdeaCard';
-import { ExplanationCard } from '../components/ExplanationCard';
-import { MarketChips } from '../components/MarketChips';
+import { fetchMarketOverview, type MarketOverviewResponse } from '../lib/api.js';
+import { MarketChart } from '../components/MarketChart.js';
+import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
+import { ExplanationCard } from '../components/ExplanationCard.js';
+import { MarketChips } from '../components/MarketChips.js';
 
 function formatTime(iso: string): string {
   try {
@@ -118,10 +118,10 @@ export function AnalysisPage() {
             />
           </div>
 
-          {/* Chart + TradingView Widget */}
+          {/* Custom Chart with Lightweight Charts */}
           <div className="relative">
             <div className="flex items-center justify-between mb-2">
-              <h3 className="font-medium text-sm">{selectedMarket?.label ?? selectedMarketKey} • 15m</h3>
+              <h3 className="font-medium text-sm">{selectedMarket?.label ?? selectedMarketKey}</h3>
               <div className="flex items-center gap-2">
                 {overview && renderDataStatus(overview.dataStatus, overview.candleAgeMinutes)}
                 {selectedMarket && (
@@ -138,22 +138,21 @@ export function AnalysisPage() {
                 )}
               </div>
             </div>
-            <TradingViewChart
-              symbol={selectedMarket?.tradingViewSymbol ?? 'OANDA:XAUUSD'}
-              height={420}
-              theme="dark"
+            <MarketChart
+              symbol={selectedMarketKey}
+              timeframe="15m"
+              height={480}
+              tradeSetup={overview && overview.direction ? {
+                direction: overview.direction,
+                entry: overview.entry!,
+                stop: overview.stop!,
+                targets: overview.targets,
+              } : null}
+              markers={overview ? [] : []}
+              levels={overview ? [] : []}
+              zones={overview ? [] : []}
+              liquidityPools={overview ? [] : []}
             />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 z-10 rounded-xl">
-                <div className="flex flex-col items-center gap-2 text-slate-400">
-                  <svg className="w-6 h-6 animate-spin text-accent" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  <span>Loading chart...</span>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* Bias/News Badge */}
@@ -200,7 +199,7 @@ export function AnalysisPage() {
           {/* Footer Disclaimer */}
           <div className="pt-2 border-t border-slate-800">
             <p className="text-xs text-muted text-center">
-              Not financial advice. Chart by TradingView. Trade ideas use separate market data and can differ slightly from the chart prices.
+              Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices.
               This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
             </p>
           </div>

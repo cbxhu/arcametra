@@ -16,6 +16,7 @@ export const BIQUOTE_SYMBOL_MAP: Record<string, string> = {
 
 /** Map our timeframes to biquote intervals */
 export const BIQUOTE_INTERVAL_MAP: Record<string, string> = {
+  '1m': '1m',
   '15m': '15m',
   '1h': '1h',
   '4h': '4h',
