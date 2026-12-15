@@ -355,129 +355,168 @@ export function MarketChart({
   }, [tradeSetup, levels, zones, liquidityPools, markers]);
 
   const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] } | null) => {
-    // Defensive: return early if setup is null or required values are missing
-    if (!setup || setup.entry == null || setup.stop == null) return;
+    if (!setup || setup.entry == null || setup.stop == null || !Number.isFinite(setup.entry) || !Number.isFinite(setup.stop)) return;
 
     const isLong = setup.direction === 'buy';
     const entryColor = isLong ? '#22c55e' : '#ef4444';
     const stopColor = '#ef4444';
     const targetColor = '#3b82f6';
 
-    // Entry line
-    series.createPriceLine({
+    const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+      try {
+        if (options.price == null || !Number.isFinite(options.price)) return;
+        series.createPriceLine(options);
+      } catch (err) {
+        console.warn('[MarketChart] Failed to create price line:', err);
+      }
+    };
+
+    safeCreatePriceLine({
       price: setup.entry,
       color: entryColor,
       lineWidth: 2,
-      lineStyle: 0, // Solid
+      lineStyle: 0,
       axisLabelVisible: true,
       title: `${isLong ? 'Long' : 'Short'} Entry`,
-    } as CreatePriceLineOptions);
+    });
 
-    // Stop loss line
-    series.createPriceLine({
+    safeCreatePriceLine({
       price: setup.stop,
       color: stopColor,
       lineWidth: 1,
-      lineStyle: 2, // Dashed
+      lineStyle: 2,
       axisLabelVisible: true,
       title: 'Stop Loss',
-    } as CreatePriceLineOptions);
+    });
 
-    // Target lines
-    setup.targets.forEach((target, i) => {
-      if (target == null) return;
-      series.createPriceLine({
+    (setup.targets ?? []).forEach((target, i) => {
+      if (target == null || !Number.isFinite(target)) return;
+      safeCreatePriceLine({
         price: target,
         color: targetColor,
         lineWidth: 1,
-        lineStyle: i === 0 ? 0 : 2, // Solid for TP1, dashed for others
+        lineStyle: i === 0 ? 0 : 2,
         axisLabelVisible: true,
         title: `TP${i + 1}`,
-      } as CreatePriceLineOptions);
+      });
     });
   };
 
   const drawLevels = (series: ISeriesApi<'Candlestick'>, levels: EngineLevel[]) => {
     if (levels.length === 0) return;
 
-    levels.forEach((level) => {
-      if (level.price == null) return;
-      const isResistance = level.type.includes('high') || level.type.includes('resistance');
-      const color = isResistance ? '#f87171' : '#4ade80'; // red-400 / green-400
-      const lineStyle = level.type.includes('equal') ? 2 : 0; // Dashed for equal highs/lows
+    const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+      try {
+        if (options.price == null || !Number.isFinite(options.price)) return;
+        series.createPriceLine(options);
+      } catch (err) {
+        console.warn('[MarketChart] Failed to create price line (levels):', err);
+      }
+    };
 
-      series.createPriceLine({
+    levels.forEach((level) => {
+      if (level.price == null || !Number.isFinite(level.price)) return;
+      const isResistance = level.type.includes('high') || level.type.includes('resistance');
+      const color = isResistance ? '#f87171' : '#4ade80';
+      const lineStyle = level.type.includes('equal') ? 2 : 0;
+
+      safeCreatePriceLine({
         price: level.price,
         color: color,
         lineWidth: 1,
         lineStyle,
         axisLabelVisible: true,
         title: level.type.replace('_', ' ').toUpperCase(),
-      } as CreatePriceLineOptions);
+      });
     });
   };
 
   const drawZones = (series: ISeriesApi<'Candlestick'>, zones: EngineZone[]) => {
     if (zones.length === 0) return;
 
-    zones.forEach((zone) => {
-      if (zone.top == null || zone.bottom == null) return;
-      const isOB = zone.type === 'ob';
-      const isFVG = zone.type === 'fvg';
-      const color = isOB ? '#f59e0b' : '#8b5cf6'; // amber-500 / violet-500
+    const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+      try {
+        if (options.price == null || !Number.isFinite(options.price)) return;
+        series.createPriceLine(options);
+      } catch (err) {
+        console.warn('[MarketChart] Failed to create price line (zones):', err);
+      }
+    };
 
-      series.createPriceLine({
+    zones.forEach((zone) => {
+      if (zone.top == null || zone.bottom == null || !Number.isFinite(zone.top) || !Number.isFinite(zone.bottom)) return;
+      const isOB = zone.type === 'ob';
+      const color = isOB ? '#f59e0b' : '#8b5cf6';
+
+      safeCreatePriceLine({
         price: zone.top,
         color: color,
         lineWidth: 1,
         lineStyle: 0,
         axisLabelVisible: false,
-      } as CreatePriceLineOptions);
-      series.createPriceLine({
+      });
+      safeCreatePriceLine({
         price: zone.bottom,
         color: color,
         lineWidth: 1,
         lineStyle: 0,
         axisLabelVisible: true,
         title: `${zone.type.toUpperCase()} ${zone.top.toFixed(2)}–${zone.bottom.toFixed(2)}`,
-      } as CreatePriceLineOptions);
+      });
     });
   };
 
   const drawLiquidityPools = (series: ISeriesApi<'Candlestick'>, pools: LiquidityPool[]) => {
     if (pools.length === 0) return;
 
+    const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+      try {
+        if (options.price == null || !Number.isFinite(options.price)) return;
+        series.createPriceLine(options);
+      } catch (err) {
+        console.warn('[MarketChart] Failed to create price line (pools):', err);
+      }
+    };
+
     pools.forEach((pool) => {
-      if (pool.price == null) return;
-      const color = pool.side === 'buy' ? '#22c55e' : '#ef4444'; // green-500 / red-500
+      if (pool.price == null || !Number.isFinite(pool.price)) return;
       const statusColor = pool.status === 'untouched' ? '#22c55e' :
                           pool.status === 'swept' ? '#f59e0b' : '#6b7280';
 
-      series.createPriceLine({
+      safeCreatePriceLine({
         price: pool.price,
         color: statusColor,
         lineWidth: 2,
         lineStyle: 0,
         axisLabelVisible: true,
         title: `${pool.source.replace('_', ' ').toUpperCase()} (${pool.status})`,
-      } as CreatePriceLineOptions);
+      });
     });
   };
 
   const drawMarkers = (series: ISeriesApi<'Candlestick'>, markers: EngineMarker[]) => {
     if (markers.length === 0) return;
 
+    const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+      try {
+        if (options.price == null || !Number.isFinite(options.price)) return;
+        series.createPriceLine(options);
+      } catch (err) {
+        console.warn('[MarketChart] Failed to create price line (markers):', err);
+      }
+    };
+
     markers.forEach((marker) => {
-      if (marker.price == null) return;
+      if (marker.price == null || !Number.isFinite(marker.price)) return;
       const color = marker.direction === 'up' ? '#22c55e' : '#ef4444';
-      series.createPriceLine({
+      safeCreatePriceLine({
         price: marker.price,
         color,
         lineWidth: 1,
-        lineStyle: 3, // Dotted
+        lineStyle: 3,
         axisLabelVisible: true,
         title: marker.label,
-      } as CreatePriceLineOptions);
+      });
     });
   };
 
