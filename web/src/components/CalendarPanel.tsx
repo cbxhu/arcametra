@@ -73,7 +73,6 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
   } | null>(null);
   const [filterImpact, setFilterImpact] = useState<string>('all');
   const [filterCurrency, setFilterCurrency] = useState<string>('all');
-  const [autoRefreshTimer, setAutoRefreshTimer] = useState<ReturnType<typeof setInterval> | null>(null);
   const tabVisible = useRef(true);
 
   const loadCalendar = useCallback(async () => {
@@ -116,12 +115,11 @@ export function CalendarPanel({ accessToken }: CalendarPanelProps) {
 
   // Auto-refresh every 5 minutes while the tab is visible.
   useEffect(() => {
-    if (!tabVisible.current) return;
-    if (autoRefreshTimer) clearInterval(autoRefreshTimer);
-    const timer = setInterval(() => void loadCalendar(), 5 * 60 * 1000);
-    setAutoRefreshTimer(timer);
+    const timer = setInterval(() => {
+      if (tabVisible.current) void loadCalendar();
+    }, 5 * 60 * 1000);
     return () => clearInterval(timer);
-  }, [loadCalendar, autoRefreshTimer]);
+  }, [loadCalendar]);
 
   useEffect(() => {
     const onVisibilityChange = () => {
