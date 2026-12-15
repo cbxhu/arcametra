@@ -1,13 +1,13 @@
 /**
  * Real-time Broadcaster WebSocket Server
  *
- * Broadcasts real-time candle updates from biquote SignalR to connected web clients.
+ * Broadcasts live biquote ticks to connected web clients.
  * Clients connect via WebSocket to receive live chart updates.
  *
  * Protocol:
  * - Client -> Server: { type: 'subscribe', symbol: 'XAUUSD', timeframe: '15m' }
  * - Client -> Server: { type: 'unsubscribe', symbol: 'XAUUSD', timeframe: '15m' }
- * - Server -> Client: { type: 'candle', symbol: 'XAUUSD', timeframe: '15m', candle: {...} }
+ * - Server -> Client: { type: 'tick', symbol: 'XAUUSD', price, time }
  * - Server -> Client: { type: 'status', connected: true, subscriberCount: 5 }
  * - Server -> Client: { type: 'error', message: '...' }
  * - Server -> Client: { type: 'pong' }
@@ -17,7 +17,7 @@
 
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer, Server as HttpServer } from 'http';
-import { getBiquoteSignalRManager, RealtimeCandle } from './biquoteSignalR.js';
+import { getBiquoteTickStream, RealtimeTick } from './biquoteSignalR.js';
 import type { IncomingMessage } from 'http';
 import { parse } from 'url';
 
@@ -36,13 +36,14 @@ interface ClientMessage {
   timeframe?: string;
 }
 
-type ServerMessageType = 'candle' | 'status' | 'error' | 'pong' | 'subscribed' | 'unsubscribed';
+type ServerMessageType = 'tick' | 'status' | 'error' | 'pong' | 'subscribed' | 'unsubscribed';
 
 interface ServerMessage {
   type: ServerMessageType;
   symbol?: string;
   timeframe?: string;
-  candle?: RealtimeCandle;
+  price?: number;
+  time?: number;
   connected?: boolean;
   subscriberCount?: number;
   message?: string;
@@ -51,7 +52,7 @@ interface ServerMessage {
 export class RealtimeBroadcaster {
   private wss: WebSocketServer | null = null;
   private clients = new Map<WebSocket, ClientConnection>();
-  private signalRManager = getBiquoteSignalRManager();
+  private stream = getBiquoteTickStream();
   private httpServer: HttpServer | null = null;
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 
@@ -71,10 +72,8 @@ export class RealtimeBroadcaster {
       console.error('[realtimeBroadcaster] WebSocket server error:', err);
     });
 
-    // Listen for SignalR candle updates
-    this.signalRManager.on('candle', (candle: RealtimeCandle) => {
-      this.broadcastCandle(candle);
-    });
+    this.stream.on('tick', (tick: RealtimeTick) => this.broadcastTick(tick));
+    this.stream.start();
 
     // Start heartbeat to detect dead connections
     this.heartbeatInterval = setInterval(() => {
@@ -163,66 +162,27 @@ export class RealtimeBroadcaster {
     }
   }
 
-  private async handleSubscribe(ws: WebSocket, client: ClientConnection, symbol: string, timeframe: string): Promise<void> {
-    const subKey = `${symbol.toUpperCase()}:${timeframe.toLowerCase()}`;
-
-    // Check if already subscribed
-    if (client.subscriptions.has(subKey)) {
-      this.send(ws, { type: 'subscribed', symbol, timeframe, message: 'Already subscribed' });
-      return;
-    }
-
-    try {
-      // Subscribe to SignalR manager
-      const unsubscribe = await this.signalRManager.subscribe(symbol, timeframe, (candle) => {
-        // This callback will be called by SignalR manager
-        // We'll broadcast via the broadcastCandle method
-      });
-
-      // Store unsubscribe function on client (we'll need to track this)
-      // For simplicity, we'll just track the subscription key
-      client.subscriptions.add(subKey);
-
-      // Send confirmation
-      const count = this.signalRManager.getSubscriberCount(symbol, timeframe);
-      this.send(ws, { type: 'subscribed', symbol, timeframe, subscriberCount: count });
-      console.log(`[realtimeBroadcaster] Client subscribed to ${subKey} (${count} total subscribers)`);
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Subscription failed';
-      this.send(ws, { type: 'error', message: errorMsg });
-    }
+  private handleSubscribe(ws: WebSocket, client: ClientConnection, symbol: string, timeframe: string): void {
+    client.subscriptions.add(`${symbol.toUpperCase()}:${timeframe.toLowerCase()}`);
+    this.send(ws, { type: 'subscribed', symbol, timeframe });
   }
 
   private handleUnsubscribe(client: ClientConnection, symbol: string, timeframe: string): void {
     const subKey = `${symbol.toUpperCase()}:${timeframe.toLowerCase()}`;
     client.subscriptions.delete(subKey);
-    // Note: The SignalR manager auto-unsubscribes when subscriber count reaches 0
     this.send(client.ws, { type: 'unsubscribed', symbol, timeframe });
   }
 
   private handleDisconnect(ws: WebSocket, client: ClientConnection): void {
-    // Unsubscribe from all subscriptions
-    for (const subKey of client.subscriptions) {
-      const [symbol, timeframe] = subKey.split(':');
-      // SignalR manager handles cleanup automatically when subscriber count reaches 0
-    }
     this.clients.delete(ws);
     console.log(`[realtimeBroadcaster] Client disconnected (${this.clients.size} total)`);
   }
 
-  private broadcastCandle(candle: RealtimeCandle): void {
-    const subKey = `${candle.symbol}:${candle.timeframe}`;
-    const message: ServerMessage = {
-      type: 'candle',
-      symbol: candle.symbol,
-      timeframe: candle.timeframe,
-      candle,
-    };
-
-    // Send to all clients subscribed to this symbol/timeframe
+  private broadcastTick(tick: RealtimeTick): void {
+    const prefix = `${tick.symbol}:`;
     for (const [ws, client] of this.clients) {
-      if (client.subscriptions.has(subKey) && ws.readyState === WebSocket.OPEN) {
-        this.send(ws, message);
+      if ([...client.subscriptions].some((k) => k.startsWith(prefix))) {
+        this.send(ws, { type: 'tick', ...tick });
       }
     }
   }

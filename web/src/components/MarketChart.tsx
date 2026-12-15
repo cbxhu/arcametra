@@ -1,3 +1,4 @@
+import { applyTick, TF_SECONDS, type Bar } from '../lib/liveBar';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import {
   createChart,
@@ -83,10 +84,14 @@ export function MarketChart({
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'error'>('disconnected');
 
   const wsRef = useRef<WebSocket | null>(null);
+  const keyRef = useRef('');
+  const reloadRef = useRef<(silent?: boolean) => void>(() => {});
+  const lastTickRef = useRef(0);
+  const [isLive, setIsLive] = useState(false);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const subscribedKeyRef = useRef<string | null>(null);
   const hasDataRef = useRef(false);
-  const lastBarRef = useRef<{ time: number; close: number; prevClose: number | null } | null>(null);
+  const lastBarRef = useRef<(Bar & { prevClose: number | null; key: string }) | null>(null);
   const [livePrice, setLivePrice] = useState<{ price: number; prevClose: number | null; dir: 'up' | 'down' | null } | null>(null);
   const linesRef = useRef<any[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
@@ -94,16 +99,21 @@ export function MarketChart({
   useEffect(() => { setCurrentSymbol(initialSymbol); }, [initialSymbol]);
 
   // Fetch initial candles
-  const fetchInitialCandles = useCallback(async () => {
+  const fetchInitialCandles = useCallback(async (silent = false) => {
     if (!accessToken) return;
-    setLoading(true);
-    setError(null);
-    hasDataRef.current = false;
-    lastBarRef.current = null;
-    setLivePrice(null);
-    try { candleSeriesRef.current?.setData([]); } catch { /* ignore */ }
+    const key = `${currentSymbol}:${currentTimeframe}`;
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+      hasDataRef.current = false;
+      lastBarRef.current = null;
+      setLivePrice(null);
+      setIsLive(false);
+      try { candleSeriesRef.current?.setData([]); } catch { /* ignore */ }
+    }
     try {
-      const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: false });
+      const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: silent });
+      if (keyRef.current !== key) return; // symbol changed while loading
       if (response.candles && response.candles.length > 0) {
         const byTime = new Map<number, CandleData>();
         for (const c of response.candles as any[]) {
@@ -115,15 +125,20 @@ export function MarketChart({
         const candleData = [...byTime.values()].sort((a, b) => (a.time as number) - (b.time as number));
         if (candleData.length > 0) {
           try {
+            // Keep the forming bar built from ticks; history holds closed bars only
+            const forming = silent && lastBarRef.current?.key === key ? lastBarRef.current : null;
+            if (forming && forming.time > (candleData[candleData.length - 1].time as number)) {
+              candleData.push({ ...candleData[candleData.length - 1], time: forming.time as UTCTimestamp, open: forming.open, high: forming.high, low: forming.low, close: forming.close });
+            }
             candleSeriesRef.current?.setData(candleData);
             hasDataRef.current = true;
             const n = candleData.length;
             const last = candleData[n - 1];
             const prev = n > 1 ? candleData[n - 2].close : null;
-            lastBarRef.current = { time: last.time as number, close: last.close, prevClose: prev };
+            lastBarRef.current = { time: last.time as number, open: last.open, high: last.high, low: last.low, close: last.close, prevClose: prev, key };
             setLivePrice({ price: last.close, prevClose: prev, dir: null });
             setDataVersion((v) => v + 1);
-            chartInstanceRef.current?.timeScale().fitContent();
+            if (!silent) chartInstanceRef.current?.timeScale().fitContent();
           } catch (e) {
             console.warn('[MarketChart] setData failed:', e);
           }
@@ -258,9 +273,10 @@ export function MarketChart({
       ws.onopen = () => {
         setConnectionStatus('connected');
         // Subscribe to current symbol/timeframe
-        const subKey = `${currentSymbol}:${currentTimeframe}`;
-        subscribedKeyRef.current = subKey;
-        ws.send(JSON.stringify({ type: 'subscribe', symbol: currentSymbol, timeframe: currentTimeframe }));
+        const [symbol, timeframe] = keyRef.current.split(':');
+        subscribedKeyRef.current = keyRef.current;
+        ws.send(JSON.stringify({ type: 'subscribe', symbol, timeframe }));
+        reloadRef.current(true); // backfill anything missed while disconnected
       };
 
       ws.onmessage = (event) => {
@@ -305,38 +321,29 @@ export function MarketChart({
 
   const handleWebSocketMessage = useCallback((message: any) => {
     switch (message.type) {
-      case 'candle':
-        if (message.candle && candleSeriesRef.current) {
-          // Update the last candle if it's the same timestamp, or add new
-          const candle = message.candle;
-          // Defensive: check all required fields are present and valid
-          if (candle.timestamp == null || candle.open == null || candle.high == null || candle.low == null || candle.close == null) {
-            console.warn('[MarketChart] Received candle with null values, skipping:', candle);
-            break;
-          }
-          const candleData: CandleData = {
-            time: Math.floor(Number(candle.timestamp) / 1000) as UTCTimestamp,
-            open: Number(candle.open),
-            high: Number(candle.high),
-            low: Number(candle.low),
-            close: Number(candle.close),
-            volume: Number(candle.volume) || 0,
-          };
-          if (!hasDataRef.current || ![candleData.time as number, candleData.open, candleData.high, candleData.low, candleData.close].every(Number.isFinite)) break;
-          try {
-            candleSeriesRef.current.update(candleData);
-            const lb = lastBarRef.current;
-            const t = candleData.time as number;
-            const prevClose = lb && t > lb.time ? lb.close : lb ? lb.prevClose : null;
-            const dir = lb ? (candleData.close > lb.close ? 'up' : candleData.close < lb.close ? 'down' : null) : null;
-            lastBarRef.current = { time: lb && t < lb.time ? lb.time : t, close: candleData.close, prevClose };
-            setLivePrice({ price: candleData.close, prevClose, dir });
-            setLastUpdate(new Date());
-          } catch (e) {
-            console.warn('[MarketChart] update skipped:', e);
-          }
+      case 'tick': {
+        const lb = lastBarRef.current;
+        const [symbol, timeframe] = keyRef.current.split(':');
+        if (message.symbol !== symbol || !lb || lb.key !== keyRef.current || !hasDataRef.current) break;
+        const bar = applyTick(lb, Number(message.price), Math.floor(Number(message.time) / 1000), TF_SECONDS[timeframe]);
+        if (!bar) break;
+        try {
+          candleSeriesRef.current?.update({ ...bar, time: bar.time as UTCTimestamp });
+        } catch (e) {
+          console.warn('[MarketChart] update skipped:', e);
+          break;
         }
+        const rolled = bar.time > lb.time;
+        const prevClose = rolled ? lb.close : lb.prevClose;
+        lastBarRef.current = { ...bar, prevClose, key: lb.key };
+        setLivePrice({ price: bar.close, prevClose, dir: bar.close > lb.close ? 'up' : bar.close < lb.close ? 'down' : null });
+        lastTickRef.current = Date.now();
+        setIsLive(true);
+        setLastUpdate(new Date());
+        // New bar: reload history so the closed bar matches biquote exactly
+        if (rolled) reloadRef.current(true);
         break;
+      }
       case 'subscribed':
         console.log('[MarketChart] Subscribed to', message.symbol, message.timeframe);
         break;
@@ -367,6 +374,22 @@ export function MarketChart({
     // Fetch initial candles for new symbol/timeframe
     fetchInitialCandles();
   }, [currentSymbol, currentTimeframe, fetchInitialCandles]);
+
+  keyRef.current = `${currentSymbol}:${currentTimeframe}`;
+  reloadRef.current = fetchInitialCandles;
+
+  // "Live" only while ticks are arriving; refill gaps when the tab comes back
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (Date.now() - lastTickRef.current > 30_000) setIsLive(false);
+    }, 5000);
+    const onVisible = () => { if (document.visibilityState === 'visible') reloadRef.current(true); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
 
   // Render overlays (markers, levels, zones, liquidity pools, trade setup)
   useEffect(() => {
@@ -608,7 +631,7 @@ export function MarketChart({
             </span>
           )}
           <span className="text-xs text-slate-500 px-2 py-1 bg-slate-800 rounded">
-            {connectionStatus === 'connected' ? (
+            {connectionStatus === 'connected' && isLive ? (
               <span className="flex items-center gap-1 text-green-400">
                 <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
                 Live
@@ -675,7 +698,7 @@ export function MarketChart({
               <p className="font-medium">Failed to load chart</p>
               <p className="text-sm text-slate-400 mt-1">{error}</p>
               <button
-                onClick={fetchInitialCandles}
+                onClick={() => fetchInitialCandles()}
                 className="mt-3 px-4 py-2 bg-accent text-slate-900 rounded-lg text-sm font-medium hover:bg-accent/80 transition-colors"
               >
                 Retry
