@@ -142,10 +142,10 @@ export function AnalysisPage() {
               symbol={selectedMarketKey}
               timeframe="15m"
               height={480}
-              tradeSetup={overview && overview.direction ? {
+              tradeSetup={overview && overview.direction && overview.entry != null && overview.stop != null ? {
                 direction: overview.direction,
-                entry: overview.entry!,
-                stop: overview.stop!,
+                entry: overview.entry,
+                stop: overview.stop,
                 targets: overview.targets,
               } : null}
               markers={overview ? [] : []}

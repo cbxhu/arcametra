@@ -91,17 +91,21 @@ export function MarketChart({
     try {
       const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: false });
       if (response.candles && response.candles.length > 0) {
-        const candleData: CandleData[] = response.candles.map((c: any) => ({
-          time: Math.floor(new Date(c.ts).getTime() / 1000) as UTCTimestamp,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          volume: c.volume,
-        }));
-        candleSeriesRef.current?.setData(candleData);
-        chartInstanceRef.current?.timeScale().fitContent();
-        setLastUpdate(new Date());
+        const candleData: CandleData[] = response.candles
+          .filter((c: any) => c.ts != null && c.open != null && c.high != null && c.low != null && c.close != null)
+          .map((c: any) => ({
+            time: Math.floor(new Date(c.ts).getTime() / 1000) as UTCTimestamp,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume ?? 0,
+          }));
+        if (candleData.length > 0) {
+          candleSeriesRef.current?.setData(candleData);
+          chartInstanceRef.current?.timeScale().fitContent();
+          setLastUpdate(new Date());
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load candles');
@@ -279,13 +283,18 @@ export function MarketChart({
         if (message.candle && candleSeriesRef.current) {
           // Update the last candle if it's the same timestamp, or add new
           const candle = message.candle;
+          // Defensive: check all required fields are present and valid
+          if (candle.timestamp == null || candle.open == null || candle.high == null || candle.low == null || candle.close == null) {
+            console.warn('[MarketChart] Received candle with null values, skipping:', candle);
+            break;
+          }
           const candleData: CandleData = {
             time: Math.floor(candle.timestamp / 1000) as UTCTimestamp,
             open: candle.open,
             high: candle.high,
             low: candle.low,
             close: candle.close,
-            volume: candle.volume,
+            volume: candle.volume ?? 0,
           };
           candleSeriesRef.current.update(candleData);
           setLastUpdate(new Date());
@@ -345,7 +354,10 @@ export function MarketChart({
     drawMarkers(series, markers);
   }, [tradeSetup, levels, zones, liquidityPools, markers]);
 
-  const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] }) => {
+  const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] } | null) => {
+    // Defensive: return early if setup is null or required values are missing
+    if (!setup || setup.entry == null || setup.stop == null) return;
+
     const isLong = setup.direction === 'buy';
     const entryColor = isLong ? '#22c55e' : '#ef4444';
     const stopColor = '#ef4444';
@@ -373,6 +385,7 @@ export function MarketChart({
 
     // Target lines
     setup.targets.forEach((target, i) => {
+      if (target == null) return;
       series.createPriceLine({
         price: target,
         color: targetColor,
@@ -388,6 +401,7 @@ export function MarketChart({
     if (levels.length === 0) return;
 
     levels.forEach((level) => {
+      if (level.price == null) return;
       const isResistance = level.type.includes('high') || level.type.includes('resistance');
       const color = isResistance ? '#f87171' : '#4ade80'; // red-400 / green-400
       const lineStyle = level.type.includes('equal') ? 2 : 0; // Dashed for equal highs/lows
@@ -407,6 +421,7 @@ export function MarketChart({
     if (zones.length === 0) return;
 
     zones.forEach((zone) => {
+      if (zone.top == null || zone.bottom == null) return;
       const isOB = zone.type === 'ob';
       const isFVG = zone.type === 'fvg';
       const color = isOB ? '#f59e0b' : '#8b5cf6'; // amber-500 / violet-500
@@ -433,6 +448,7 @@ export function MarketChart({
     if (pools.length === 0) return;
 
     pools.forEach((pool) => {
+      if (pool.price == null) return;
       const color = pool.side === 'buy' ? '#22c55e' : '#ef4444'; // green-500 / red-500
       const statusColor = pool.status === 'untouched' ? '#22c55e' :
                           pool.status === 'swept' ? '#f59e0b' : '#6b7280';
@@ -452,6 +468,7 @@ export function MarketChart({
     if (markers.length === 0) return;
 
     markers.forEach((marker) => {
+      if (marker.price == null) return;
       const color = marker.direction === 'up' ? '#22c55e' : '#ef4444';
       series.createPriceLine({
         price: marker.price,
