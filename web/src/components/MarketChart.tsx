@@ -235,7 +235,7 @@ export function MarketChart({
   const connectWebSocket = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
 
-    const wsUrl = `${webEnv.apiUrl.replace(/^http/, 'ws')}/api/realtime`;
+    const wsUrl = `${webEnv.apiUrl.replace(/^http/, 'ws')}/api/realtime?token=${encodeURIComponent(accessToken)}`;
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -277,6 +277,9 @@ export function MarketChart({
 
   const disconnectWebSocket = useCallback(() => {
     if (wsRef.current) {
+      wsRef.current.onclose = null;
+      wsRef.current.onerror = null;
+      wsRef.current.onmessage = null;
       wsRef.current.close();
       wsRef.current = null;
     }

@@ -139,6 +139,7 @@ export function AnalysisPage() {
               </div>
             </div>
             <MarketChart
+              key={selectedMarketKey}
               symbol={selectedMarketKey}
               timeframe="15m"
               height={480}
