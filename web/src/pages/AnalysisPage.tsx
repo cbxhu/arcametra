@@ -141,6 +141,7 @@ export function AnalysisPage() {
             <MarketChart
               key={selectedMarketKey}
               symbol={selectedMarketKey}
+              showSymbolSelect={false}
               timeframe="15m"
               height={480}
               tradeSetup={overview && overview.direction && overview.entry != null && overview.stop != null ? {

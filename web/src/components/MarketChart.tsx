@@ -39,6 +39,7 @@ interface MarketChartProps {
     targets: number[];
   } | null;
   className?: string;
+  showSymbolSelect?: boolean;
 }
 
 const TIMEFRAMES = ['1m', '15m', '1h', '4h', '1d'] as const;
@@ -65,6 +66,7 @@ export function MarketChart({
   liquidityPools = [],
   tradeSetup = null,
   className = '',
+  showSymbolSelect = true,
 }: MarketChartProps) {
   const { session } = useAuthContext();
   const accessToken = session?.access_token ?? '';
@@ -84,8 +86,12 @@ export function MarketChart({
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const subscribedKeyRef = useRef<string | null>(null);
   const hasDataRef = useRef(false);
+  const lastBarRef = useRef<{ time: number; close: number; prevClose: number | null } | null>(null);
+  const [livePrice, setLivePrice] = useState<{ price: number; prevClose: number | null; dir: 'up' | 'down' | null } | null>(null);
   const linesRef = useRef<any[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
+
+  useEffect(() => { setCurrentSymbol(initialSymbol); }, [initialSymbol]);
 
   // Fetch initial candles
   const fetchInitialCandles = useCallback(async () => {
@@ -93,6 +99,9 @@ export function MarketChart({
     setLoading(true);
     setError(null);
     hasDataRef.current = false;
+    lastBarRef.current = null;
+    setLivePrice(null);
+    try { candleSeriesRef.current?.setData([]); } catch { /* ignore */ }
     try {
       const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: false });
       if (response.candles && response.candles.length > 0) {
@@ -108,6 +117,11 @@ export function MarketChart({
           try {
             candleSeriesRef.current?.setData(candleData);
             hasDataRef.current = true;
+            const n = candleData.length;
+            const last = candleData[n - 1];
+            const prev = n > 1 ? candleData[n - 2].close : null;
+            lastBarRef.current = { time: last.time as number, close: last.close, prevClose: prev };
+            setLivePrice({ price: last.close, prevClose: prev, dir: null });
             setDataVersion((v) => v + 1);
             chartInstanceRef.current?.timeScale().fitContent();
           } catch (e) {
@@ -311,6 +325,12 @@ export function MarketChart({
           if (!hasDataRef.current || ![candleData.time as number, candleData.open, candleData.high, candleData.low, candleData.close].every(Number.isFinite)) break;
           try {
             candleSeriesRef.current.update(candleData);
+            const lb = lastBarRef.current;
+            const t = candleData.time as number;
+            const prevClose = lb && t > lb.time ? lb.close : lb ? lb.prevClose : null;
+            const dir = lb ? (candleData.close > lb.close ? 'up' : candleData.close < lb.close ? 'down' : null) : null;
+            lastBarRef.current = { time: lb && t < lb.time ? lb.time : t, close: candleData.close, prevClose };
+            setLivePrice({ price: candleData.close, prevClose, dir });
             setLastUpdate(new Date());
           } catch (e) {
             console.warn('[MarketChart] update skipped:', e);
@@ -559,6 +579,7 @@ export function MarketChart({
       {/* Header with symbol selector and timeframe */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
         <div className="flex items-center gap-2">
+          {showSymbolSelect && (
           <select
             value={currentSymbol}
             onChange={(e) => handleSymbolChange(e.target.value)}
@@ -570,6 +591,22 @@ export function MarketChart({
               </option>
             ))}
           </select>
+          )}
+          {livePrice && (
+            <span
+              className={`text-sm font-semibold tabular-nums px-2 py-1 rounded bg-slate-800 ${
+                livePrice.dir === 'up' ? 'text-green-400' : livePrice.dir === 'down' ? 'text-red-400' : 'text-slate-100'
+              }`}
+              title="Live price"
+            >
+              {livePrice.price.toFixed(currentSymbol === 'USDJPY' ? 3 : ['EURUSD', 'GBPUSD'].includes(currentSymbol) ? 5 : 2)}
+              {livePrice.prevClose != null && livePrice.prevClose !== 0 && (
+                <span className="ml-1 text-xs font-normal text-slate-400">
+                  {(((livePrice.price - livePrice.prevClose) / livePrice.prevClose) * 100).toFixed(2)}%
+                </span>
+              )}
+            </span>
+          )}
           <span className="text-xs text-slate-500 px-2 py-1 bg-slate-800 rounded">
             {connectionStatus === 'connected' ? (
               <span className="flex items-center gap-1 text-green-400">
@@ -609,6 +646,10 @@ export function MarketChart({
           ))}
         </div>
       </div>
+
+      {error && (
+        <div className="mb-2 text-xs text-red-400">{currentSymbol} {currentTimeframe}: {error}</div>
+      )}
 
       {/* Chart Container */}
       <div className="relative">

@@ -100,7 +100,10 @@ export async function fetchBiquoteOhlc(
 function parseBiquoteOhlc(data: BiquoteOhlcResponse, limit: number): FetchResult {
   // biquote returns bars with isOpen: true for the current forming candle
   // We only want closed candles for analysis
-  const closedBars = data.bars
+  // Sort oldest -> newest: the API may return bars in descending order, which would
+  // make slice(-limit) keep the OLDEST bars and the engine see reversed data.
+  const closedBars = [...data.bars]
+    .sort((a, b) => new Date(a.openTime).getTime() - new Date(b.openTime).getTime())
     .filter((bar) => !bar.isOpen)
     .slice(-limit) // Take the most recent closed candles
     .map((bar) => ({
