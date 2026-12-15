@@ -1,0 +1,365 @@
+diff --git a/server/src/engine/core.ts b/server/src/engine/core.ts
+index a4091d9..afbf840 100644
+--- a/server/src/engine/core.ts
++++ b/server/src/engine/core.ts
+@@ -1022,7 +1022,7 @@ function buildSetup(
+ 
+   const reward = Math.abs(nextTarget.price - entry);
+   const rr = roundPrice(reward / risk);
+-  if (!Number.isFinite(rr) || rr < 2) return [];
++  if (!Number.isFinite(rr) || rr < 1.5) return [];
+ 
+   return [{ direction, entry: roundPrice(entry), stop: roundPrice(stop), targets: [roundPrice(nextTarget.price)], rr }];
+ }
+@@ -1162,7 +1162,7 @@ function determineSetupFlow(
+   const risk = direction === 'long' ? setup.entry - stop : stop - setup.entry;
+   const reward = direction === 'long' ? target - setup.entry : setup.entry - target;
+   const rr = risk > 0 ? reward / risk : 0;
+-  if (rr < 2) return null;
++  if (rr < 1.5) return null;
+ 
+   const biasAligns = (bias: string | undefined, dir: CoreDirection) => {
+     if (!bias || bias === 'range' || bias === 'limited') return true;
+diff --git a/server/src/engine/ictSmc.ts b/server/src/engine/ictSmc.ts
+index 63b887e..ddfbc84 100644
+--- a/server/src/engine/ictSmc.ts
++++ b/server/src/engine/ictSmc.ts
+@@ -577,7 +577,7 @@ function buildSetup(
+ 
+   const reward = Math.abs(nextTarget.price - entry);
+   const rr = roundPrice(reward / risk);
+-  if (!Number.isFinite(rr) || rr < 2) return [];
++  if (!Number.isFinite(rr) || rr < 1.5) return [];
+ 
+   return [
+     {
+diff --git a/server/src/engine/ictSmcEnhancements.ts b/server/src/engine/ictSmcEnhancements.ts
+index b716b40..e0bed82 100644
+--- a/server/src/engine/ictSmcEnhancements.ts
++++ b/server/src/engine/ictSmcEnhancements.ts
+@@ -24,7 +24,7 @@ const RECENT_WINDOW = 10; // candles considered "recent" for sweep/CHoCH recency
+ /**
+  * Computes a confidence score (0-100) for a single setup based on confluence:
+  *
+- * - Base: 40 (any valid setup that passes the engine's RR >= 2 filter)
++ * - Base: 40 (any valid setup that passes the engine's RR >= 1.5 filter)
+  * - Zone unmitigated: +20 (the entry zone hasn't been mitigated yet)
+  * - Liquidity swept on entry side: +15 (sweep happened on the required side)
+  * - CHoCH present in structure: +10 (market structure changed in setup direction)
+@@ -38,7 +38,7 @@ export function computeSetupConfidence(
+   candles: EngineCandle[],
+   output: EngineOutput,
+ ): number {
+-  let score = 40; // base: passed RR >= 2 filter
++  let score = 40; // base: passed RR >= 1.5 filter
+   const atr = averageTrueRange(candles, 14);
+   const lastClose = Math.abs(candles.at(-1)?.close ?? 1);
+   const tolerance = Math.max(atr * 0.5, lastClose * 0.001);
+diff --git a/server/src/engine/liquidity.ts b/server/src/engine/liquidity.ts
+index 0000166..281d2ed 100644
+--- a/server/src/engine/liquidity.ts
++++ b/server/src/engine/liquidity.ts
+@@ -606,7 +606,7 @@ function determineSetupFlow(
+   const risk = direction === 'long' ? setup.entry - stop : stop - setup.entry;
+   const reward = direction === 'long' ? target - setup.entry : setup.entry - target;
+   const rr = risk > 0 ? reward / risk : 0;
+-  if (rr < 2) return null;
++  if (rr < 1.5) return null;
+ 
+   // HTF alignment check: bias 'bullish' aligns with 'long', 'bearish' with 'short'
+   const biasAligns = (bias: string | undefined, dir: 'long' | 'short') => {
+diff --git a/server/src/services/marketOverview.ts b/server/src/services/marketOverview.ts
+index 4162ac3..1bb1e1b 100644
+--- a/server/src/services/marketOverview.ts
++++ b/server/src/services/marketOverview.ts
+@@ -11,6 +11,7 @@
+  * - Non-crypto candles stored in Supabase (15m only, prune >30 days)
+  */
+ 
++import { fetchBiquoteOhlc } from './biquote.js';
+ import { env } from '../config/env.js';
+ import { getSupabaseAdmin } from '../lib/supabase.js';
+ import { analyzeIctSmc, type EngineCandle, type EngineOutput, type EngineSetup } from '../engine/ictSmc.js';
+@@ -25,7 +26,6 @@ import { newsState, type NewsEventLike } from '../engine/news.js';
+ import { getCalendarSnapshot } from '../services/calendar.js';
+ import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
+ import { MARKET_CONFIGS, MarketConfig, DEFAULT_MARKET_KEY } from '../config/marketOverview.js';
+-import { fetch15mCandles } from './marketData.js';
+ 
+ export interface MarketOverview {
+   market: string;
+@@ -182,19 +182,22 @@ async function fetchTwelveData15m(symbol: string, limit: number): Promise<Engine
+  * Crypto uses Binance/Coinbase (via fetch15mCandles), others use Twelve Data.
+  */
+ async function fetchMarketCandles(config: MarketConfig, limit: number): Promise<EngineCandle[]> {
+-  if (!config.usesTwelveData) {
+-    // Crypto: use existing Binance/Coinbase fetcher
+-    const result = await fetch15mCandles(config.binanceSymbol!, limit);
+-    return result.candles;
++  // All markets come from biquote.io
++  const result = await fetchBiquoteOhlc(config.key, '15m', limit);
++  if (result.error) {
++    console.warn(`[marketOverview] biquote ${config.key}: ${result.error}`);
+   }
+-
+-  // Non-crypto: use Twelve Data
+-  if (!config.twelveDataSymbol) {
+-    console.warn(`[marketOverview] No Twelve Data symbol for ${config.key}`);
+-    return [];
+-  }
+-
+-  return fetchTwelveData15m(config.twelveDataSymbol, limit);
++  return result.candles
++    .map((c) => ({
++      ts: c.ts instanceof Date ? c.ts : new Date(c.ts),
++      open: Number(c.open),
++      high: Number(c.high),
++      low: Number(c.low),
++      close: Number(c.close),
++      volume: Number(c.volume ?? 0),
++    }))
++    .filter((c) => Number.isFinite(c.ts.getTime()) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close) && c.high >= c.low)
++    .slice(-limit);
+ }
+ 
+ /**
+@@ -230,7 +233,7 @@ function buildExplanation(output: EngineOutput, market: string, timeframe: strin
+   const zones = output.zones;
+ 
+   const trendText = trend === 'bullish' ? 'bullish' : trend === 'bearish' ? 'bearish' : 'ranging';
+-  const validSetup = setups.find((s) => s.rr >= 2);
++  const validSetup = setups.find((s) => s.rr >= 1.5);
+ 
+   if (!validSetup) {
+     // No valid setup - explain bias and key levels
+@@ -415,8 +418,8 @@ export async function computeMarketOverview(config: MarketConfig): Promise<Marke
+     };
+   }
+ 
+-  // Find valid setup (RR >= 2)
+-  const validSetup = output15m.setups.find((s) => s.rr >= 2);
++  // Find valid setup (RR >= 1.5)
++  const validSetup = output15m.setups.find((s) => s.rr >= 1.5);
+ 
+   // Determine bias from trend
+   const bias = output15m.trend;
+diff --git a/web/src/components/MarketChart.tsx b/web/src/components/MarketChart.tsx
+index c31f45c..0aac742 100644
+--- a/web/src/components/MarketChart.tsx
++++ b/web/src/components/MarketChart.tsx
+@@ -12,6 +12,7 @@ import type { EngineMarker, EngineLevel, EngineZone, LiquidityPool } from '../ty
+ import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
+ import { fetchCandles, type CandlesResponse } from '../lib/api.js';
+ import { useAuthContext } from '../App';
++import { webEnv } from '../config/env';
+ 
+ interface CandleData {
+   time: UTCTimestamp;
+@@ -82,28 +83,36 @@ export function MarketChart({
+   const wsRef = useRef<WebSocket | null>(null);
+   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+   const subscribedKeyRef = useRef<string | null>(null);
++  const hasDataRef = useRef(false);
++  const linesRef = useRef<any[]>([]);
++  const [dataVersion, setDataVersion] = useState(0);
+ 
+   // Fetch initial candles
+   const fetchInitialCandles = useCallback(async () => {
+     if (!accessToken) return;
+     setLoading(true);
+     setError(null);
++    hasDataRef.current = false;
+     try {
+       const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: false });
+       if (response.candles && response.candles.length > 0) {
+-        const candleData: CandleData[] = response.candles
+-          .filter((c: any) => c.ts != null && c.open != null && c.high != null && c.low != null && c.close != null)
+-          .map((c: any) => ({
+-            time: Math.floor(new Date(c.ts).getTime() / 1000) as UTCTimestamp,
+-            open: c.open,
+-            high: c.high,
+-            low: c.low,
+-            close: c.close,
+-            volume: c.volume ?? 0,
+-          }));
++        const byTime = new Map<number, CandleData>();
++        for (const c of response.candles as any[]) {
++          const t = Math.floor(new Date(c.ts).getTime() / 1000);
++          const o = Number(c.open), h = Number(c.high), l = Number(c.low), cl = Number(c.close);
++          if (![t, o, h, l, cl].every(Number.isFinite)) continue;
++          byTime.set(t, { time: t as UTCTimestamp, open: o, high: h, low: l, close: cl, volume: Number(c.volume) || 0 });
++        }
++        const candleData = [...byTime.values()].sort((a, b) => (a.time as number) - (b.time as number));
+         if (candleData.length > 0) {
+-          candleSeriesRef.current?.setData(candleData);
+-          chartInstanceRef.current?.timeScale().fitContent();
++          try {
++            candleSeriesRef.current?.setData(candleData);
++            hasDataRef.current = true;
++            setDataVersion((v) => v + 1);
++            chartInstanceRef.current?.timeScale().fitContent();
++          } catch (e) {
++            console.warn('[MarketChart] setData failed:', e);
++          }
+           setLastUpdate(new Date());
+         }
+       }
+@@ -211,6 +220,7 @@ export function MarketChart({
+ 
+     // Cleanup
+     return () => {
++      hasDataRef.current = false;
+       chart.remove();
+       chartInstanceRef.current = null;
+       candleSeriesRef.current = null;
+@@ -225,8 +235,7 @@ export function MarketChart({
+   const connectWebSocket = useCallback(() => {
+     if (wsRef.current?.readyState === WebSocket.OPEN) return;
+ 
+-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+-    const wsUrl = `${protocol}//${window.location.host}/api/realtime`;
++    const wsUrl = `${webEnv.apiUrl.replace(/^http/, 'ws')}/api/realtime?token=${encodeURIComponent(accessToken)}`;
+ 
+     try {
+       const ws = new WebSocket(wsUrl);
+@@ -268,6 +277,9 @@ export function MarketChart({
+ 
+   const disconnectWebSocket = useCallback(() => {
+     if (wsRef.current) {
++      wsRef.current.onclose = null;
++      wsRef.current.onerror = null;
++      wsRef.current.onmessage = null;
+       wsRef.current.close();
+       wsRef.current = null;
+     }
+@@ -289,15 +301,20 @@ export function MarketChart({
+             break;
+           }
+           const candleData: CandleData = {
+-            time: Math.floor(candle.timestamp / 1000) as UTCTimestamp,
+-            open: candle.open,
+-            high: candle.high,
+-            low: candle.low,
+-            close: candle.close,
+-            volume: candle.volume ?? 0,
++            time: Math.floor(Number(candle.timestamp) / 1000) as UTCTimestamp,
++            open: Number(candle.open),
++            high: Number(candle.high),
++            low: Number(candle.low),
++            close: Number(candle.close),
++            volume: Number(candle.volume) || 0,
+           };
+-          candleSeriesRef.current.update(candleData);
+-          setLastUpdate(new Date());
++          if (!hasDataRef.current || ![candleData.time as number, candleData.open, candleData.high, candleData.low, candleData.close].every(Number.isFinite)) break;
++          try {
++            candleSeriesRef.current.update(candleData);
++            setLastUpdate(new Date());
++          } catch (e) {
++            console.warn('[MarketChart] update skipped:', e);
++          }
+         }
+         break;
+       case 'subscribed':
+@@ -333,8 +350,12 @@ export function MarketChart({
+ 
+   // Render overlays (markers, levels, zones, liquidity pools, trade setup)
+   useEffect(() => {
+-    if (!candleSeriesRef.current) return;
++    if (!candleSeriesRef.current || !hasDataRef.current) return;
+     const series = candleSeriesRef.current;
++    for (const l of linesRef.current) {
++      try { series.removePriceLine(l); } catch { /* ignore */ }
++    }
++    linesRef.current = [];
+ 
+     // Draw trade setup (entry, stop, targets)
+     if (tradeSetup) {
+@@ -352,7 +373,7 @@ export function MarketChart({
+ 
+     // Draw markers
+     drawMarkers(series, markers);
+-  }, [tradeSetup, levels, zones, liquidityPools, markers]);
++  }, [tradeSetup, levels, zones, liquidityPools, markers, dataVersion]);
+ 
+   const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] } | null) => {
+     if (!setup || setup.entry == null || setup.stop == null || !Number.isFinite(setup.entry) || !Number.isFinite(setup.stop)) return;
+@@ -365,7 +386,7 @@ export function MarketChart({
+     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+       try {
+         if (options.price == null || !Number.isFinite(options.price)) return;
+-        series.createPriceLine(options);
++        linesRef.current.push(series.createPriceLine(options));
+       } catch (err) {
+         console.warn('[MarketChart] Failed to create price line:', err);
+       }
+@@ -408,7 +429,7 @@ export function MarketChart({
+     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+       try {
+         if (options.price == null || !Number.isFinite(options.price)) return;
+-        series.createPriceLine(options);
++        linesRef.current.push(series.createPriceLine(options));
+       } catch (err) {
+         console.warn('[MarketChart] Failed to create price line (levels):', err);
+       }
+@@ -437,7 +458,7 @@ export function MarketChart({
+     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+       try {
+         if (options.price == null || !Number.isFinite(options.price)) return;
+-        series.createPriceLine(options);
++        linesRef.current.push(series.createPriceLine(options));
+       } catch (err) {
+         console.warn('[MarketChart] Failed to create price line (zones):', err);
+       }
+@@ -472,7 +493,7 @@ export function MarketChart({
+     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+       try {
+         if (options.price == null || !Number.isFinite(options.price)) return;
+-        series.createPriceLine(options);
++        linesRef.current.push(series.createPriceLine(options));
+       } catch (err) {
+         console.warn('[MarketChart] Failed to create price line (pools):', err);
+       }
+@@ -500,7 +521,7 @@ export function MarketChart({
+     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
+       try {
+         if (options.price == null || !Number.isFinite(options.price)) return;
+-        series.createPriceLine(options);
++        linesRef.current.push(series.createPriceLine(options));
+       } catch (err) {
+         console.warn('[MarketChart] Failed to create price line (markers):', err);
+       }
+diff --git a/web/src/pages/AnalysisPage.tsx b/web/src/pages/AnalysisPage.tsx
+index c3e1ea0..1b101b0 100644
+--- a/web/src/pages/AnalysisPage.tsx
++++ b/web/src/pages/AnalysisPage.tsx
+@@ -1,5 +1,5 @@
+ import { useCallback, useEffect, useState } from 'react';
+-import { useSearchParams } from 'react-router-dom';
++import { useSearchParams, Link } from 'react-router-dom';
+ import { ExternalLink, Clock, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+ import { useAuthContext } from '../App';
+ import {
+@@ -139,6 +139,7 @@ export function AnalysisPage() {
+               </div>
+             </div>
+             <MarketChart
++              key={selectedMarketKey}
+               symbol={selectedMarketKey}
+               timeframe="15m"
+               height={480}
+@@ -192,9 +193,11 @@ export function AnalysisPage() {
+ 
+           {/* Deep Analysis Button */}
+           <Separator />
+-          <Button variant="outline" className="w-full justify-center" disabled>
+-            Deep analysis is coming soon
+-          </Button>
++          <Link to={`/analysis/deep?market=${selectedMarketKey}`}>
++            <Button variant="outline" className="w-full justify-center">
++              Deep analysis
++            </Button>
++          </Link>
+ 
+           {/* Footer Disclaimer */}
+           <div className="pt-2 border-t border-slate-800">

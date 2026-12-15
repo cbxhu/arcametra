@@ -1,0 +1,35 @@
+diff --git a/web/src/components/MarketChart.tsx b/web/src/components/MarketChart.tsx
+index 9c5915e..0aac742 100644
+--- a/web/src/components/MarketChart.tsx
++++ b/web/src/components/MarketChart.tsx
+@@ -235,7 +235,7 @@ export function MarketChart({
+   const connectWebSocket = useCallback(() => {
+     if (wsRef.current?.readyState === WebSocket.OPEN) return;
+ 
+-    const wsUrl = `${webEnv.apiUrl.replace(/^http/, 'ws')}/api/realtime`;
++    const wsUrl = `${webEnv.apiUrl.replace(/^http/, 'ws')}/api/realtime?token=${encodeURIComponent(accessToken)}`;
+ 
+     try {
+       const ws = new WebSocket(wsUrl);
+@@ -277,6 +277,9 @@ export function MarketChart({
+ 
+   const disconnectWebSocket = useCallback(() => {
+     if (wsRef.current) {
++      wsRef.current.onclose = null;
++      wsRef.current.onerror = null;
++      wsRef.current.onmessage = null;
+       wsRef.current.close();
+       wsRef.current = null;
+     }
+diff --git a/web/src/pages/AnalysisPage.tsx b/web/src/pages/AnalysisPage.tsx
+index c3e1ea0..a43a0c1 100644
+--- a/web/src/pages/AnalysisPage.tsx
++++ b/web/src/pages/AnalysisPage.tsx
+@@ -139,6 +139,7 @@ export function AnalysisPage() {
+               </div>
+             </div>
+             <MarketChart
++              key={selectedMarketKey}
+               symbol={selectedMarketKey}
+               timeframe="15m"
+               height={480}

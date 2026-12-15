@@ -577,7 +577,7 @@ function buildSetup(
 
   const reward = Math.abs(nextTarget.price - entry);
   const rr = roundPrice(reward / risk);
-  if (!Number.isFinite(rr) || rr < 2) return [];
+  if (!Number.isFinite(rr) || rr < 1.5) return [];
 
   return [
     {

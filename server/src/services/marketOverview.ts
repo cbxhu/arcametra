@@ -11,6 +11,7 @@
  * - Non-crypto candles stored in Supabase (15m only, prune >30 days)
  */
 
+import { fetchBiquoteOhlc } from './biquote.js';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput, type EngineSetup } from '../engine/ictSmc.js';
@@ -25,7 +26,6 @@ import { newsState, type NewsEventLike } from '../engine/news.js';
 import { getCalendarSnapshot } from '../services/calendar.js';
 import { incrementSupabaseCalls } from '../lib/supabaseCounter.js';
 import { MARKET_CONFIGS, MarketConfig, DEFAULT_MARKET_KEY } from '../config/marketOverview.js';
-import { fetch15mCandles } from './marketData.js';
 
 export interface MarketOverview {
   market: string;
@@ -182,19 +182,22 @@ async function fetchTwelveData15m(symbol: string, limit: number): Promise<Engine
  * Crypto uses Binance/Coinbase (via fetch15mCandles), others use Twelve Data.
  */
 async function fetchMarketCandles(config: MarketConfig, limit: number): Promise<EngineCandle[]> {
-  if (!config.usesTwelveData) {
-    // Crypto: use existing Binance/Coinbase fetcher
-    const result = await fetch15mCandles(config.binanceSymbol!, limit);
-    return result.candles;
+  // All markets come from biquote.io
+  const result = await fetchBiquoteOhlc(config.key, '15m', limit);
+  if (result.error) {
+    console.warn(`[marketOverview] biquote ${config.key}: ${result.error}`);
   }
-
-  // Non-crypto: use Twelve Data
-  if (!config.twelveDataSymbol) {
-    console.warn(`[marketOverview] No Twelve Data symbol for ${config.key}`);
-    return [];
-  }
-
-  return fetchTwelveData15m(config.twelveDataSymbol, limit);
+  return result.candles
+    .map((c) => ({
+      ts: c.ts instanceof Date ? c.ts : new Date(c.ts),
+      open: Number(c.open),
+      high: Number(c.high),
+      low: Number(c.low),
+      close: Number(c.close),
+      volume: Number(c.volume ?? 0),
+    }))
+    .filter((c) => Number.isFinite(c.ts.getTime()) && Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close) && c.high >= c.low)
+    .slice(-limit);
 }
 
 /**
@@ -230,7 +233,7 @@ function buildExplanation(output: EngineOutput, market: string, timeframe: strin
   const zones = output.zones;
 
   const trendText = trend === 'bullish' ? 'bullish' : trend === 'bearish' ? 'bearish' : 'ranging';
-  const validSetup = setups.find((s) => s.rr >= 2);
+  const validSetup = setups.find((s) => s.rr >= 1.5);
 
   if (!validSetup) {
     // No valid setup - explain bias and key levels
@@ -415,8 +418,8 @@ export async function computeMarketOverview(config: MarketConfig): Promise<Marke
     };
   }
 
-  // Find valid setup (RR >= 2)
-  const validSetup = output15m.setups.find((s) => s.rr >= 2);
+  // Find valid setup (RR >= 1.5)
+  const validSetup = output15m.setups.find((s) => s.rr >= 1.5);
 
   // Determine bias from trend
   const bias = output15m.trend;

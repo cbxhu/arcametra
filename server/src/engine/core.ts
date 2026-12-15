@@ -1022,7 +1022,7 @@ function buildSetup(
 
   const reward = Math.abs(nextTarget.price - entry);
   const rr = roundPrice(reward / risk);
-  if (!Number.isFinite(rr) || rr < 2) return [];
+  if (!Number.isFinite(rr) || rr < 1.5) return [];
 
   return [{ direction, entry: roundPrice(entry), stop: roundPrice(stop), targets: [roundPrice(nextTarget.price)], rr }];
 }
@@ -1162,7 +1162,7 @@ function determineSetupFlow(
   const risk = direction === 'long' ? setup.entry - stop : stop - setup.entry;
   const reward = direction === 'long' ? target - setup.entry : setup.entry - target;
   const rr = risk > 0 ? reward / risk : 0;
-  if (rr < 2) return null;
+  if (rr < 1.5) return null;
 
   const biasAligns = (bias: string | undefined, dir: CoreDirection) => {
     if (!bias || bias === 'range' || bias === 'limited') return true;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { ExternalLink, Clock, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuthContext } from '../App';
 import {
@@ -193,9 +193,11 @@ export function AnalysisPage() {
 
           {/* Deep Analysis Button */}
           <Separator />
-          <Button variant="outline" className="w-full justify-center" disabled>
-            Deep analysis is coming soon
-          </Button>
+          <Link to={`/analysis/deep?market=${selectedMarketKey}`}>
+            <Button variant="outline" className="w-full justify-center">
+              Deep analysis
+            </Button>
+          </Link>
 
           {/* Footer Disclaimer */}
           <div className="pt-2 border-t border-slate-800">

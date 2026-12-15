@@ -24,7 +24,7 @@ const RECENT_WINDOW = 10; // candles considered "recent" for sweep/CHoCH recency
 /**
  * Computes a confidence score (0-100) for a single setup based on confluence:
  *
- * - Base: 40 (any valid setup that passes the engine's RR >= 2 filter)
+ * - Base: 40 (any valid setup that passes the engine's RR >= 1.5 filter)
  * - Zone unmitigated: +20 (the entry zone hasn't been mitigated yet)
  * - Liquidity swept on entry side: +15 (sweep happened on the required side)
  * - CHoCH present in structure: +10 (market structure changed in setup direction)
@@ -38,7 +38,7 @@ export function computeSetupConfidence(
   candles: EngineCandle[],
   output: EngineOutput,
 ): number {
-  let score = 40; // base: passed RR >= 2 filter
+  let score = 40; // base: passed RR >= 1.5 filter
   const atr = averageTrueRange(candles, 14);
   const lastClose = Math.abs(candles.at(-1)?.close ?? 1);
   const tolerance = Math.max(atr * 0.5, lastClose * 0.001);

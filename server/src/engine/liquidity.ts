@@ -606,7 +606,7 @@ function determineSetupFlow(
   const risk = direction === 'long' ? setup.entry - stop : stop - setup.entry;
   const reward = direction === 'long' ? target - setup.entry : setup.entry - target;
   const rr = risk > 0 ? reward / risk : 0;
-  if (rr < 2) return null;
+  if (rr < 1.5) return null;
 
   // HTF alignment check: bias 'bullish' aligns with 'long', 'bearish' with 'short'
   const biasAligns = (bias: string | undefined, dir: 'long' | 'short') => {
