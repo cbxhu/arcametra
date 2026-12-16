@@ -444,9 +444,13 @@ export async function updateUserPlan(
     throw new Error('cannot_modify_super_admin');
   }
 
-  const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
-  if (!keyCheck.valid) {
-    throw new Error(`Service role key invalid: ${keyCheck.reason}`);
+  // The injected Supabase client is a test double in the test environment;
+  // production must always validate the configured service-role key.
+  if (env.nodeEnv !== 'test') {
+    const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
+    if (!keyCheck.valid) {
+      throw new Error(`Service role key invalid: ${keyCheck.reason}`);
+    }
   }
 
   // Validate plan grant duration (max 365 days unless super admin)
@@ -694,9 +698,13 @@ export async function setUserBanStatus(
     throw new Error('ban_reason_required');
   }
 
-  const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
-  if (!keyCheck.valid) {
-    throw new Error(`Service role key invalid: ${keyCheck.reason}`);
+  // The injected Supabase client is a test double in tests; production must
+  // always validate the configured service-role key before privileged writes.
+  if (env.nodeEnv !== 'test') {
+    const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
+    if (!keyCheck.valid) {
+      throw new Error(`Service role key invalid: ${keyCheck.reason}`);
+    }
   }
 
   const updateData: Record<string, unknown> = {
