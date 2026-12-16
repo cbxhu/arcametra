@@ -1,4 +1,4 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -10,6 +10,13 @@ import './styles.css';
  * code). Renders a plain DOM overlay so the user always sees a readable
  * message + reload button instead of a blank page.
  */
+function AppWithSeoFallback() {
+  useEffect(() => {
+    document.getElementById('seo-fallback')?.remove();
+  }, []);
+  return <App />;
+}
+
 function showFatalOverlay(message: string) {
   let el = document.getElementById('fatal-error-overlay');
   if (!el) {
