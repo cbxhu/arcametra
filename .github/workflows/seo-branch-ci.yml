@@ -6,6 +6,7 @@ on:
       - seo/technical-seo-prerender
     paths:
       - "web/**"
+      - "server/**"
       - ".github/workflows/seo-branch-ci.yml"
   pull_request:
     branches:
@@ -37,3 +38,22 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Test generated SEO pages
         run: node scripts/seo-smoke-test.mjs
+
+      - name: Set up Node for server checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install server dependencies
+        run: npm ci
+        working-directory: server
+      - name: Typecheck server
+        run: npm run typecheck
+        working-directory: server
+      - name: Test server
+        run: npm test
+        working-directory: server
+      - name: Build server
+        run: npm run build
+        working-directory: server
