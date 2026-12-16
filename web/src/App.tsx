@@ -201,7 +201,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
 
   const retryAccountLoad = useCallback(() => {
     if (!session?.access_token) return;
-    void loadMe(session.access_token, session);
+    void loadMe(session.access_token);
   }, [session, loadMe]);
 
   const handleSignOut = async () => {
