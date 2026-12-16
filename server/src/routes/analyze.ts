@@ -269,7 +269,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Use multi-TF cache keyed by symbol|lastCandleTime15m
-      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, lastCandleTime1m);
+      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, lastCandleTime1m, rawTimeframe);
       let multiTfResult: MultiTfResult;
       if (cachedMultiTf) {
         multiTfResult = cachedMultiTf;
@@ -280,7 +280,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           sourceCandles1m,
           primaryTimeframe: rawTimeframe,
         });
-        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTime1m);
+        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTime1m, rawTimeframe);
       }
 
       // Get the specific timeframe output for the requested analysis
