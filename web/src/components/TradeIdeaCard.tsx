@@ -48,7 +48,8 @@ export function TradeIdeaCard({
 }: TradeIdeaCardProps) {
   const isNewsBlocked = news?.blocked ?? false;
   const newsEvent = news?.eventTitle ? ` (${news.eventTitle})` : '';
-  const updatedTime = format(new Date(updatedAt), 'HH:mm');
+  const updatedDate = new Date(updatedAt);
+  const updatedTime = Number.isFinite(updatedDate.getTime()) ? format(updatedDate, 'HH:mm') : '—';
 
   // Format price with appropriate decimals
   const fmt = (price: number | null) => price === null ? '—' : price.toFixed(price >= 1000 ? 2 : price >= 100 ? 2 : price >= 10 ? 3 : 4);
