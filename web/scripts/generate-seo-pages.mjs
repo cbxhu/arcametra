@@ -88,7 +88,7 @@ for (const page of pages) {
     .replace(/<meta name="twitter:card" content="[^"]*"\s*\/?>/i, '<meta name="twitter:card" content="summary_large_image">')
     .replace(/<meta name="twitter:image" content="[^"]*"\s*\/?>/i, '<meta name="twitter:image" content="' + BASE + '/og-image.png">')
     .replace('</head>', '<meta name="twitter:title" content="' + title + '">\n<meta name="twitter:description" content="' + description + '">\n</head>')
-    .replace('<div id="root"></div>', '<div id="root">' + sharedNav + content + '</div>')
+    .replace('<div id="root"></div>', '<div id="seo-fallback">' + sharedNav + content + '</div><div id="root"></div>')
     .replace('</head>', structuredData(page) + '\n</head>');
   if (page.path === '/') html = html.replace('</head>', '<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">\n</head>');
   const outDir = page.path === '/' ? DIST : path.join(DIST, page.path.slice(1));
