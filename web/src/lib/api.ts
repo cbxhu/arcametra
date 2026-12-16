@@ -1,4 +1,4 @@
-import { webEnv } from '../config/env';
+import { webEnv } from '../config/env.js';
 import { ClientTtlCache, clientCacheKey } from './cache.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
