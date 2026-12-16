@@ -52,6 +52,8 @@ export interface SavedAnalysis {
 
 export interface AnalyzeRouteDeps {
   getProfile?: (user: { id: string; email: string }) => Promise<ProfileRow>;
+  /** Explicit admin-table membership check; admins and super admins receive unlimited analysis. */
+  isAdmin?: (userId: string) => Promise<boolean>;
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<EngineCandle[]>;
   runEngine?: (symbol: string, timeframe: string, candles: EngineCandle[]) => EngineOutput;
   consumeQuota?: (
@@ -158,10 +160,26 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         : await ensureProfile(supabase!, user);
 
       const planInfo = resolveEffectivePlan(profile);
+      // Admins are stored in the separate admins table; checking only
+      // profiles.is_super_admin leaves ordinary admins subject to user limits.
+      let hasUnlimitedAnalysis = planInfo.isSuperAdmin;
+      if (!hasUnlimitedAnalysis) {
+        if (deps.isAdmin) {
+          hasUnlimitedAnalysis = await deps.isAdmin(user.id);
+        } else if (supabase) {
+          const { data, error } = await supabase
+            .from('admins')
+            .select('user_id')
+            .eq('user_id', user.id)
+            .maybeSingle<{ user_id: string }>();
+          if (error) throw new Error(`Failed to verify admin analysis access: ${error.message}`);
+          hasUnlimitedAnalysis = Boolean(data);
+        }
+      }
 
       // Pre-check quota (read only). Quota is consumed only after the analysis
       // succeeds, so a failed run never deducts the limit.
-      if (!planInfo.isSuperAdmin && !usingCustomDeps) {
+      if (!hasUnlimitedAnalysis && !usingCustomDeps) {
         const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
         const used = await getPeriodUsage(supabase!, user.id, period);
         if (planInfo.quotaConfig.limit !== null && used >= planInfo.quotaConfig.limit) {
@@ -179,7 +197,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Pre-check live session quota (in-memory, no Supabase call). Gives
       // early feedback before we spend time fetching candles and running the
       // engine.
-      const liveSessionInfo = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
+      const liveSessionInfo = getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
       if (!liveSessionInfo.unlimited && liveSessionInfo.remaining !== null && liveSessionInfo.remaining <= 0) {
         res.status(403).json({
           error: 'session_quota_exceeded',
@@ -273,9 +291,8 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
 
       // Consume quota only after the analysis succeeded.
       let quotaResult: ConsumeQuotaResult;
-      if (planInfo.isSuperAdmin) {
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        quotaResult = { allowed: true, quota: buildQuotaSummary(period, planInfo.quotaConfig.period ?? 'month', null, 0) };
+      if (hasUnlimitedAnalysis) {
+        quotaResult = { allowed: true, quota: buildQuotaSummary('unlimited', 'month', null, 0) };
       } else if (usingCustomDeps) {
         // For tests with custom deps, use the month-based quota
         const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
@@ -297,7 +314,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Consume live session quota (in-memory, no Supabase call).
-      const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
+      const liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
       if (!liveSessionResult.allowed) {
         res.status(403).json({
           error: 'session_quota_exceeded',
