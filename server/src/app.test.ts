@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
 import type { SupabaseClient as ImportedSupabaseClient } from '@supabase/supabase-js';
-import { createApp, type AppOptions } from './app.js';
+import { createApp, isTrustedArcametraPreviewOrigin, type AppOptions } from './app.js';
 import { normalizeSecret } from './config/env.js';
 import {
   clearCandlesCache,
@@ -2046,3 +2046,11 @@ test('POST /api/signal-outcomes/check returns checked count', async () => {
   }
 });
 
+
+test('CORS preview allowlist accepts only HTTPS Arcametra Vercel project hosts', () => {
+  assert.equal(isTrustedArcametraPreviewOrigin('https://arcametra-git-feat-fractal-mtf-ict-engine-cbxhus-projects.vercel.app'), true);
+  assert.equal(isTrustedArcametraPreviewOrigin('https://arcametra-a1b2c3-cbxhus-projects.vercel.app'), true);
+  assert.equal(isTrustedArcametraPreviewOrigin('http://arcametra-a1b2c3-cbxhus-projects.vercel.app'), false);
+  assert.equal(isTrustedArcametraPreviewOrigin('https://evil-arcametra-a1b2c3-cbxhus-projects.vercel.app'), false);
+  assert.equal(isTrustedArcametraPreviewOrigin('https://arcametra-a1b2c3.vercel.app'), false);
+});
