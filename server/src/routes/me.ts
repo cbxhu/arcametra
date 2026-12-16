@@ -18,6 +18,7 @@ import { getLiveSessionQuota, type LiveSessionQuotaInfo } from '../lib/liveSessi
 export interface MeRouteDeps {
   getProfile?: (user: { id: string; email: string }) => Promise<ProfileRow>;
   getUsage?: (userId: string, period: string) => Promise<number>;
+  isAdmin?: (userId: string) => Promise<boolean>;
 }
 
 // Approximate response-byte egress tracking per endpoint (kept in memory only;
@@ -50,13 +51,14 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
 
     try {
       let profile: ProfileRow;
+      let supabase: ReturnType<typeof getSupabaseAdmin> = null;
       let getUsage: ((period: string) => Promise<number>) | undefined;
 
       if (deps.getProfile && deps.getUsage) {
         profile = await deps.getProfile(user);
         getUsage = (period: string) => deps.getUsage!(user.id, period);
       } else {
-        const supabase = getSupabaseAdmin();
+        supabase = getSupabaseAdmin();
         if (!supabase) {
           res.status(503).json({ error: 'supabase_not_configured' });
           return;
@@ -66,20 +68,34 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
       }
 
       const planInfo = resolveEffectivePlan(profile);
+      let isAdmin = planInfo.isSuperAdmin;
+      if (!isAdmin) {
+        if (deps.isAdmin) {
+          isAdmin = await deps.isAdmin(user.id);
+        } else if (supabase) {
+          const { data, error } = await supabase
+            .from('admins')
+            .select('user_id')
+            .eq('user_id', user.id)
+            .maybeSingle<{ user_id: string }>();
+          if (error) throw new Error(`Failed to verify admin status: ${error.message}`);
+          isAdmin = Boolean(data);
+        }
+      }
       // Read usage for the effective plan's actual quota period. Free plans
       // use a UTC day key; Pro uses a UTC month key. Super admins bypass all
       // analysis quotas regardless of their stored plan.
-      const quotaConfig = planInfo.isSuperAdmin
+      const quotaConfig = isAdmin
         ? { period: null, limit: null }
         : planInfo.quotaConfig;
       const period = getCurrentPeriodKey(new Date(), quotaConfig.period);
       const periodType = quotaConfig.period ?? 'month';
       const used =
-        planInfo.isSuperAdmin || quotaConfig.period === null
+        isAdmin || quotaConfig.period === null
           ? 0
           : await getUsage!(period);
       const quota: QuotaSummary = buildQuotaSummary(period, periodType, quotaConfig.limit, used);
-      const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
+      const liveSessionQuota = getLiveSessionQuota(user.id, isAdmin ? 'max' : planInfo.effectivePlan);
 
       const payload = {
         profile: {
@@ -94,6 +110,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           planExpiresAt: planInfo.planExpiresAt,
           quotaConfig,
           isSuperAdmin: planInfo.isSuperAdmin,
+          isAdmin,
         },
         quota,
         liveSessionQuota,
