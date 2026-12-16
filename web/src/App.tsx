@@ -130,7 +130,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     }
   }, []);
 
-  const loadMe = useCallback(async (accessToken: string, sess: Session | null) => {
+  const loadMe = useCallback(async (accessToken: string) => {
     setMeError(null);
     const maxAttempts = 3;
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -195,7 +195,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     setMe(null);
     setMeError(null);
     if (session?.access_token) {
-      void loadMe(session.access_token, session);
+      void loadMe(session.access_token);
     }
   }, [session, loadMe]);
 
