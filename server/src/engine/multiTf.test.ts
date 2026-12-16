@@ -107,6 +107,25 @@ describe('runMultiTfAnalysis', () => {
     assert.ok(result.timeframes.has('1d'), 'has 1d');
   });
 
+  it('runs native 1m analysis with 15m parent context when 1m candles are supplied', () => {
+    const base = createCandles15m(300);
+    const start = base[0].ts.getTime();
+    const candles1m = base.map((c, index) => ({
+      ...c,
+      ts: new Date(start + index * 60 * 1000),
+    }));
+    const result = runMultiTfAnalysis('XAUUSD', createCandles15m(300), {
+      sourceCandles1m: candles1m,
+      primaryTimeframe: '1m',
+    });
+
+    assert.ok(result.timeframes.has('1m'));
+    assert.equal(result.timeframes.get('1m')?.timeframe, '1m');
+    assert.equal(result.fractal.primaryTimeframe, '1m');
+    assert.equal(result.fractal.contexts['1m']?.parentTimeframe, '15m');
+    assert.ok(result.markers.has('1m'));
+  });
+
   it('returns markers for each timeframe', () => {
     const candles15m = createCandles15m(300);
     const result = runMultiTfAnalysis('BTCUSDT', candles15m);
