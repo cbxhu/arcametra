@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { EngineOutput } from './ictSmc.js';
 import { buildFractalAnalysis } from './fractalContext.js';
+import type { EngineMarker } from './markers.js';
 
 function output(timeframe: string, trend: EngineOutput['trend'], levels: EngineOutput['levels'] = []): EngineOutput {
   return {
@@ -68,5 +69,38 @@ describe('buildFractalAnalysis', () => {
     const result = buildFractalAnalysis(new Map([['1m', child], ['15m', parent]]), '1m');
     assert.equal(result.contexts['1m'].concepts.length, 1);
     assert.equal(result.contexts['1m'].concepts[0].alignment, 'countertrend');
+  });
+
+  it('preserves CISD and MSS as distinct concepts inside the parent range', () => {
+    const parent = output('15m', 'bearish', [
+      { type: 'swing_high', price: 110 },
+      { type: 'swing_low', price: 90 },
+    ]);
+    const child = output('1m', 'bullish');
+    const markerBase = {
+      timeframe: '1m',
+      direction: 'long' as const,
+      priceRange: { top: 100, bottom: 100, mid: 100 },
+      timeRange: { start: '2026-01-01T00:00:00.000Z', end: null },
+      status: 'fresh' as const,
+      confirmedAt: '2026-01-01T00:01:00.000Z',
+      htfTrend: 'bearish' as const,
+    };
+    const markers: EngineMarker[] = [
+      { ...markerBase, id: 'cisd-1', kind: 'cisd', reason: 'Bullish CISD' },
+      { ...markerBase, id: 'mss-1', kind: 'mss', reason: 'Bullish MSS' },
+    ];
+
+    const result = buildFractalAnalysis(
+      new Map([['1m', child], ['15m', parent]]),
+      '1m',
+      new Map([['1m', markers]]),
+    );
+    const concepts = result.contexts['1m'].concepts;
+
+    assert.equal(concepts.find((concept) => concept.id === 'cisd-1')?.kind, 'cisd');
+    assert.equal(concepts.find((concept) => concept.id === 'mss-1')?.kind, 'mss');
+    assert.equal(concepts.every((concept) => concept.scope === 'internal'), true);
+    assert.equal(concepts.every((concept) => concept.alignment === 'countertrend'), true);
   });
 });
