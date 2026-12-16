@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
-import { ExternalLink, Clock, AlertCircle, TrendingUp, BarChart2, Cpu, Zap, Shield } from 'lucide-react';
+import { ExternalLink, Clock, AlertCircle, TrendingUp, BarChart2 } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
 import {
@@ -14,7 +14,6 @@ import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js
 import { fetchMe, fetchAnalyzeChart, type MarketOverviewResponse, type MeResponse, type AnalyzeChartResponse } from '../lib/api.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
-import { ExplanationCard } from '../components/ExplanationCard.js';
 import { MarketChips } from '../components/MarketChips.js';
 
 function formatTime(iso: string): string {
@@ -318,60 +317,6 @@ export function AnalysisPage() {
             </Card>
           </section>
         )}
-
-        {/* Methodology Section */}
-        <section className="flex flex-col gap-gutter-md pt-gutter-lg border-t border-dark-outline-variant">
-          <h3 className="font-headline text-title-md text-dark-on-surface flex items-center gap-gutter-sm">
-            <Cpu className="w-5 h-5 text-dark-primary" aria-hidden="true" />
-            How the engine works
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
-            <Card variant="elevated" className="neon-card-glow-sm p-4">
-              <div className="flex items-center gap-gutter-sm mb-2">
-                <div className="w-8 h-8 rounded-lg bg-dark-primary/20 flex items-center justify-center">
-                  <BarChart2 className="w-5 h-5 text-dark-primary" aria-hidden="true" />
-                </div>
-                <h4 className="font-headline text-label-lg text-dark-on-surface">Multi-Timeframe Bias</h4>
-              </div>
-              <p className="font-body text-body-sm text-dark-on-surface-variant">
-                Aggregates 1m→15m→1h→4h→1d candles. Higher timeframes set the directional bias.
-              </p>
-            </Card>
-            <Card variant="elevated" className="neon-card-glow-sm p-4">
-              <div className="flex items-center gap-gutter-sm mb-2">
-                <div className="w-8 h-8 rounded-lg bg-dark-secondary/20 flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-dark-secondary" aria-hidden="true" />
-                </div>
-                <h4 className="font-headline text-label-lg text-dark-on-surface">Structure (BOS/CHoCH)</h4>
-              </div>
-              <p className="font-body text-body-sm text-dark-on-surface-variant">
-                Detects Break of Structure and Change of Character to confirm trend direction.
-              </p>
-            </Card>
-            <Card variant="elevated" className="neon-card-glow-sm p-4">
-              <div className="flex items-center gap-gutter-sm mb-2">
-                <div className="w-8 h-8 rounded-lg bg-dark-tertiary/20 flex items-center justify-center">
-                  <Shield className="w-5 h-5 text-dark-tertiary" aria-hidden="true" />
-                </div>
-                <h4 className="font-headline text-label-lg text-dark-on-surface">Liquidity & Sweeps</h4>
-              </div>
-              <p className="font-body text-body-sm text-dark-on-surface-variant">
-                Maps equal highs/lows and swing points. Entries trigger after liquidity is swept.
-              </p>
-            </Card>
-            <Card variant="elevated" className="neon-card-glow-sm p-4">
-              <div className="flex items-center gap-gutter-sm mb-2">
-                <div className="w-8 h-8 rounded-lg bg-dark-accent/20 flex items-center justify-center">
-                  <Cpu className="w-5 h-5 text-dark-accent" aria-hidden="true" />
-                </div>
-                <h4 className="font-headline text-label-lg text-dark-on-surface">Entry Model & RR</h4>
-              </div>
-              <p className="font-body text-body-sm text-dark-on-surface-variant">
-                OB/FVG entry zones in premium/discount. Stop beyond structure. Targets at opposing liquidity. RR ≥ 1.5.
-              </p>
-            </Card>
-          </div>
-        </section>
 
         {/* Footer Disclaimer */}
         <div className="pt-gutter-md border-t border-dark-outline-variant">

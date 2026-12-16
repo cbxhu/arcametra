@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
@@ -7,8 +7,8 @@ import { Button, Badge } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
-import { ExplanationCard } from '../components/ExplanationCard.js';
 import { runAnalysis, type MarketOverviewResponse } from '../lib/api.js';
+import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 
 function formatTime(iso: string): string {
   const date = new Date(iso);
@@ -32,27 +32,28 @@ export function DeepAnalysisPage() {
   const marketFromUrl = params?.market?.toUpperCase() || searchParams.get('market')?.toUpperCase() || DEFAULT_MARKET;
   const validMarketKey = marketFromState || (MARKETS.some((m) => m.id === marketFromUrl) ? marketFromUrl : DEFAULT_MARKET);
 
-  const [overview, setOverview] = useState<MarketOverviewResponse | null>(overviewFromState ?? null);
-  const [loading, setLoading] = useState(!overviewFromState);
   const [error, setError] = useState<string | null>(null);
   const [deepAnalysisResult, setDeepAnalysisResult] = useState<MarketOverviewResponse | null>(null);
   const [deepLoading, setDeepLoading] = useState(false);
+  const deepRequestInFlight = useRef(false);
 
-  // If no overview from state, redirect back to analysis
+  // Deep analysis requires the originating overview. A direct visit or refresh
+  // has no router state, so return to the analysis page instead of hanging.
   useEffect(() => {
-    if (!overviewFromState && !loading) {
-      navigate('/analysis', { replace: true });
-    }
-  }, [overviewFromState, loading, navigate]);
+    if (!overviewFromState) navigate('/analysis', { replace: true });
+  }, [overviewFromState, navigate]);
 
   // Load deep analysis if we have overview but not deep result
   const runDeepAnalysis = async () => {
-    if (!accessToken || !validMarketKey) return;
+    if (!accessToken || !validMarketKey || deepLoading || deepAnalysisResult || deepRequestInFlight.current) return;
+    deepRequestInFlight.current = true;
     setDeepLoading(true);
     setError(null);
     try {
       const result = await runAnalysis(accessToken, validMarketKey, '15m');
-      setDeepAnalysisResult(result.analysis.result_json as unknown as MarketOverviewResponse);
+      const normalized = toDeepAnalysisOverview(result);
+      if (!normalized) throw new Error('Deep analysis returned incomplete data. Please try again.');
+      setDeepAnalysisResult(normalized);
     } catch (err) {
       if (err instanceof Error) {
         setError(err.message);
@@ -60,37 +61,14 @@ export function DeepAnalysisPage() {
         setError('Failed to run deep analysis');
       }
     } finally {
+      deepRequestInFlight.current = false;
       setDeepLoading(false);
     }
   };
 
   const selectedMarket = MARKETS.find((m) => m.id === validMarketKey);
 
-  if (loading && !overviewFromState) {
-    return (
-      <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
-        <Head title="Deep Analysis" description="Deep analysis for market" path="/analysis/deep" noIndex />
-        <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
-          <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
-            <Link to="/analysis" className="flex items-center gap-gutter-sm">
-              <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
-            </Link>
-            <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
-              <Link to="/analysis" className="hover:text-dark-primary">Analysis</Link>
-              <Link to="/news" className="hover:text-dark-primary">News</Link>
-              <Link to="/ai-chat" className="hover:text-dark-primary">AI Chat</Link>
-              <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
-              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
-              <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
-            </nav>
-          </div>
-        </header>
-        <main className="flex-1 flex items-center justify-center">
-          <div className="animate-pulse text-dark-on-surface-variant">Loading deep analysis...</div>
-        </main>
-      </div>
-    );
-  }
+  if (!overviewFromState) return null;
 
   // Use deep analysis result if available, otherwise fall back to overview from state
   const displayOverview = deepAnalysisResult || overviewFromState;
@@ -165,6 +143,10 @@ export function DeepAnalysisPage() {
             />
           </div>
 
+          {error && (
+            <p role="alert" className="text-center text-dark-error font-body text-body-sm">{error}</p>
+          )}
+
           {/* Deep Analysis Button */}
           {!deepAnalysisResult && (
             <section className="flex flex-col gap-gutter-sm">
@@ -210,20 +192,9 @@ export function DeepAnalysisPage() {
               explanation={displayOverview.explanation}
               updatedAt={displayOverview.updatedAt}
               dataStatus={displayOverview.dataStatus}
+              showDeepAnalysisButton={false}
               unavailableReason={displayOverview.unavailableReason}
               news={displayOverview.news}
-              onDeepAnalysis={runDeepAnalysis}
-            />
-          </section>
-        )}
-
-        {/* Analysis explanation — retain user-facing findings, hide internal methodology */}
-        {displayOverview && displayOverview.direction && (
-          <section className="flex flex-col gap-gutter-md">
-            <ExplanationCard
-              explanation={displayOverview.explanation}
-              direction={displayOverview.direction}
-              market={displayOverview.market}
             />
           </section>
         )}
