@@ -11,7 +11,7 @@ const engineOutput: EngineOutput = {
   zones: [{ type: 'ob', top: 2690, bottom: 2688, direction: 'long', mitigated: false, startTs: '2026-12-17T00:00:00.000Z' }],
   liquidity: [{ price: 2700, swept: false }],
   structure: [{ type: 'BOS', price: 2695, ts: '2026-12-17T00:15:00.000Z' }],
-  setups: [{ direction: 'long', entry: 2690, stop: 2685, targets: [2700], rr: 2, confidence: 78 }],
+  setups: [{ direction: 'long', entry: 2690, stop: 2685, targets: [2700], rr: 2, confidence: 78, postNews: false }],
   news: { state: 'none', eventTitle: null, eventTimeUtc: null, minutesUntil: null, blocked: false },
 };
 
