@@ -87,7 +87,7 @@ export function AnalysisPage() {
       setAnalysisResponse(data);
       setOverview(toDeepAnalysisOverview(data, marketKey));
       // Update quota display from response
-      setMeData((prev) => prev ? { ...prev, quota: data.quota, liveSessionQuota: data.liveSessionQuota } : null);
+      setMeData((prev) => prev ? { ...prev, quota: data.quota, liveSessionQuota: data.liveSessionQuota ?? prev.liveSessionQuota } : null);
     } catch (err) {
       if (err instanceof Error) {
         setError(err.message);
