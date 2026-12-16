@@ -1,7 +1,9 @@
 import { AIChat } from '../components/AIChat';
 import { Link } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Button } from '../components/ui';
+import { Head } from '../components/Head';
 
 export function AIChatPage() {
   const { me, handleSignOut, session } = useAuthContext();
@@ -9,15 +11,17 @@ export function AIChatPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      <Head
+        title="AI Assistant"
+        description="Ask the Arcametra AI assistant about markets, ICT/SMC concepts, or how to use the platform. Free: 10 messages/day, Pro: 20/day, Max: 40/day."
+        path="/ai-chat"
+        noIndex
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/workspace" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 
@@ -45,7 +49,7 @@ export function AIChatPage() {
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
           <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Workspace
           </Link>
           <div className="flex items-center gap-gutter-sm">

@@ -1,4 +1,23 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /profile
+Disallow: /plans
+Disallow: /ai-chat
+Disallow: /workspace
+Disallow: /analysis
+Disallow: /news
+Disallow: /login
 
-Sitemap: https://arcametra.com/sitemap.xml
+User-agent: GPTBot
+Allow: /
+User-agent: OAI-SearchBot
+Allow: /
+User-agent: ClaudeBot
+Allow: /
+User-agent: PerplexityBot
+Allow: /
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://arcametra.vercel.app/sitemap.xml

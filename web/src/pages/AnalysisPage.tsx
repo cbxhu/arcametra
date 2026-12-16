@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
+import { Head } from '../components/Head';
 import {
   Button,
   Card,
@@ -84,15 +85,17 @@ export function AnalysisPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      <Head
+        title="Market Analysis"
+        description="7-market overview with ICT/SMC trade ideas: entry, stop, targets, R:R. XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY."
+        path="/analysis"
+        noIndex
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/workspace" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 

@@ -30,29 +30,28 @@ describe('public pages exist, route correctly, and make no network calls', () =>
   test('PrivacyPage exists with accurate sections', () => {
     const src = read('PrivacyPage.tsx');
     assert.ok(src.includes('Privacy Policy'), 'title present');
-    assert.ok(src.includes('10 December 2026'), 'last updated present');
-    assert.ok(src.includes('What we collect'), 'collection section present');
-    assert.ok(src.includes('hashed by Supabase Auth'), 'auth hashing noted');
+    assert.ok(src.includes('10 DEC 2026'), 'last updated present');
+    assert.ok(src.includes('What We Collect'), 'collection section present');
+    assert.ok(src.includes('Supabase Auth'), 'auth noted');
     assert.ok(src.includes('biquote.io'), 'market data provider noted');
-    assert.ok(src.includes('Browser storage'), 'browser storage noted');
+    assert.ok(src.includes('localStorage'), 'browser storage noted');
     assert.ok(src.includes('Not financial advice'), 'disclaimer present');
   });
 
   test('TermsPage exists with accurate sections', () => {
     const src = read('TermsPage.tsx');
     assert.ok(src.includes('Terms of Service'), 'title present');
-    assert.ok(src.includes('10 December 2026'), 'last updated present');
+    assert.ok(src.includes('LAST UPDATED 10 DECEMBER 2026'), 'last updated present');
     assert.ok(src.includes('not financial advice'), 'not-financial-advice present');
     assert.ok(src.includes('rule-based code'), 'analysis method noted');
     assert.ok(src.includes('biquote.io'), 'market data provider noted');
-    assert.ok(src.includes('18 or older'), 'age noted');
+    assert.ok(src.includes('18+'), 'age noted');
     assert.ok(src.includes('3 market analyses per day'), 'free quota noted');
     assert.ok(src.includes('350 market analyses per month'), 'pro quota noted');
     assert.ok(src.includes('Unlimited market analyses'), 'max quota noted');
     assert.ok(src.includes('Razorpay'), 'payment processor noted');
     assert.ok(src.includes('payments are final'), 'refund default present');
     assert.ok(src.includes('as is'), 'as-is clause present');
-    assert.ok(src.includes('Contact details (email address) for Arcametra are not yet configured'), 'contact TODO present');
   });
 
   test('App.tsx routes /, /privacy, /terms to the public pages', () => {

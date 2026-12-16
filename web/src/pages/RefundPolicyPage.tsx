@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../App';
 import { Button, Card } from '../components/ui';
+import { Head } from '../components/Head';
 
 export function RefundPolicyPage() {
   const navigate = useNavigate();
@@ -9,14 +10,15 @@ export function RefundPolicyPage() {
   // Public page - no auth required
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-legal">
+      <Head
+        title="Refund Policy"
+        description="Arcametra Refund Policy — all payments for Pro and Max plans are final with no refunds under any circumstances."
+        path="/refund-policy"
+      />
+
       <header className="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90">
         <div className="max-w-4xl mx-auto px-gutter-md md:px-gutter-lg h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
           <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant">
@@ -37,8 +39,7 @@ export function RefundPolicyPage() {
         <Card variant="elevated" className="neon-card-glow-sm">
           <div className="p-6 flex flex-col gap-gutter-xs">
             <div className="flex items-center gap-gutter-sm">
-              <span className="material-symbols-outlined text-title-md text-dark-error" aria-hidden="true">gavel</span>
-              <h2 className="font-headline text-title-md text-dark-on-surface">No Refunds — All Payments Final</h2>
+              <span className="font-headline text-title-md text-dark-error">No Refunds — All Payments Final</span>
             </div>
             <p className="font-body text-body-md text-dark-on-surface-variant">
               All payments for Pro ($10/mo) and Max ($50/mo) are final. We do not issue refunds under any circumstances once activated.

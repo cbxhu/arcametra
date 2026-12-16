@@ -21,6 +21,8 @@ import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { AdminPage } from './pages/AdminPage';
 import { AIChatPage } from './pages/AIChatPage';
+import { LearnIctSmcBasicsPage } from './pages/LearnIctSmcBasicsPage';
+import { LearnHowArcametraAnalysesPage } from './pages/LearnHowArcametraAnalysesPage';
 import { webEnv } from './config/env';
 import {
   ApiError,
@@ -217,6 +219,8 @@ export function App() {
             <Route path="/login" element={<LoginPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/contact" element={<ContactPage />} />
+            <Route path="/learn/ict-smc-basics" element={<LearnIctSmcBasicsPage />} />
+            <Route path="/learn/how-arcametra-analyses" element={<LearnHowArcametraAnalysesPage />} />
 
             <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
             {/* Protected routes */}

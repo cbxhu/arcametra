@@ -167,7 +167,7 @@ describe('source-level checks: market overview page structure', () => {
     assert.ok(pageSrc.includes("dataStatus === 'unavailable'"), 'expected unavailable handling');
     assert.ok(pageSrc.includes("dataStatus === 'stale'"), 'expected stale handling');
     assert.ok(pageSrc.includes('Live'), 'expected live badge text');
-    assert.ok(pageSrc.includes('bg-green-500'), 'expected live badge green color');
+    assert.ok(pageSrc.includes('status-active'), 'expected live badge variant');
   });
 
   test('AnalysisPage shows footer disclaimer', () => {

@@ -1,5 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
+import { Head } from '../components/Head';
 import { Button, Card, Badge } from '../components/ui';
 
 export function PlansBillingPage() {
@@ -12,15 +14,17 @@ export function PlansBillingPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg">
+      <Head
+        title="Plans & Billing"
+        description="Arcametra plans: Free (3 analyses/day), Pro (350/month), Max (Unlimited). Upgrade for higher quotas and AI chat limits."
+        path="/plans"
+        noIndex
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/workspace" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 
@@ -59,7 +63,7 @@ export function PlansBillingPage() {
             </div>
           </div>
           <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Workspace
           </Link>
         </div>

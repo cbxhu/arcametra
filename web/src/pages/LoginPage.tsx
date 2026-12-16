@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { AuthCard } from '../components/AuthCard';
 import { Button, Card } from '../components/ui';
+import { Head } from '../components/Head';
 
 export function LoginPage() {
   const { session, me, authReady } = useAuthContext();
@@ -11,6 +12,7 @@ export function LoginPage() {
   if (!authReady) {
     return (
       <div className="min-h-screen flex flex-col neon-mesh-bg-auth">
+        <Head title="Sign In" description="Sign in to Arcametra for ICT/SMC market analysis" path="/login" noIndex />
         <div className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center justify-center gap-gutter-md">
             <Loader2 className="w-10 h-10 text-dark-primary animate-spin" />
@@ -32,6 +34,7 @@ export function LoginPage() {
   if (session && !me) {
     return (
       <div className="min-h-screen flex flex-col neon-mesh-bg-auth">
+        <Head title="Sign In" description="Sign in to Arcametra for ICT/SMC market analysis" path="/login" noIndex />
         <div className="flex-1 flex items-center justify-center">
           <div className="flex flex-col items-center justify-center gap-gutter-md">
             <Loader2 className="w-10 h-10 text-dark-primary animate-spin" />
@@ -44,14 +47,16 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-auth">
+      <Head
+        title="Sign In"
+        description="Sign in to Arcametra for ICT/SMC market analysis, charts, and your account. Free tier: 3 analyses/day, 10 AI chat/day."
+        path="/login"
+        noIndex
+      />
+
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
         </div>
@@ -61,11 +66,6 @@ export function LoginPage() {
         <Card variant="elevated" className="neon-card-glow w-full max-w-md">
           <div className="p-8 text-center">
             <div className="flex items-center justify-center gap-gutter-sm mb-gutter-md">
-              <span className="neon-border-wrap rounded-DEFAULT">
-                <span className="inline-flex items-center justify-center w-12 h-12 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-                </span>
-              </span>
               <h1 className="font-display text-display-lg-mobile text-dark-on-surface">Arcametra</h1>
             </div>
             <p className="font-body text-body-md text-dark-on-surface-variant mb-gutter-xl">
@@ -73,8 +73,7 @@ export function LoginPage() {
             </p>
             <AuthCard />
             <div className="mt-gutter-xl pt-gutter-lg border-t border-dark-outline-variant space-y-gutter-md">
-              <p className="font-body text-body-sm text-dark-on-surface-variant flex items-center justify-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">terminal</span>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
                 New accounts start on the Free plan with 3 analyses/day, 10 AI chat/day.
               </p>
               <p className="font-body text-body-sm text-dark-on-surface-variant leading-relaxed">

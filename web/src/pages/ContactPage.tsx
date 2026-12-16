@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, MessageCircle, Send, ArrowLeft } from 'lucide-react';
 import { webEnv } from '../config/env';
 import { Button, Card, Input, Textarea } from '../components/ui';
+import { Head } from '../components/Head';
 
 export function ContactPage() {
   const [sending, setSending] = useState(false);
@@ -48,15 +49,16 @@ export function ContactPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg">
+      <Head
+        title="Contact"
+        description="Contact the Arcametra team for questions, feature requests, or support. Messages are forwarded via Telegram."
+        path="/contact"
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 
@@ -81,18 +83,18 @@ export function ContactPage() {
         {/* Page Header */}
         <div className="flex items-center justify-between gap-gutter-md">
           <div className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
+            <div className="neon-border-wrap rounded-DEFAULT">
               <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">mail</span>
+                <Mail className="w-5 h-5" aria-hidden="true" />
               </span>
-            </span>
+            </div>
             <div>
               <h1 className="font-headline text-headline-lg text-dark-on-surface">Contact Us</h1>
               <p className="font-body text-body-sm text-dark-on-surface-variant">Have a question, feature request, or need support? Send us a message.</p>
             </div>
           </div>
           <Link to="/" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Home
           </Link>
         </div>
@@ -133,7 +135,7 @@ export function ContactPage() {
               {submitStatus === 'success' && (
                 <div className="p-4 rounded-lg bg-dark-secondary/15 text-dark-secondary border border-dark-secondary/40">
                   <div className="flex items-center gap-gutter-sm">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">check_circle</span>
+                    <MessageCircle className="w-5 h-5" aria-hidden="true" />
                     <p className="font-body text-body-sm">Message sent</p>
                   </div>
                   <p className="font-body text-body-xs text-dark-on-surface-variant mt-gutter-xs">{submitMessage}</p>
@@ -142,7 +144,7 @@ export function ContactPage() {
               {submitStatus === 'error' && (
                 <div className="p-4 rounded-lg bg-dark-error/15 text-dark-error border border-dark-error/40">
                   <div className="flex items-center gap-gutter-sm">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">error</span>
+                    <Mail className="w-5 h-5" aria-hidden="true" />
                     <p className="font-body text-body-sm">Send failed</p>
                   </div>
                   <p className="font-body text-body-xs text-dark-on-surface-variant mt-gutter-xs">{submitMessage}</p>

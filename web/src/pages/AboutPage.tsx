@@ -1,18 +1,19 @@
 import { Link } from 'react-router-dom';
-import { CheckCircle, ArrowLeft } from 'lucide-react';
+import { Head } from '../components/Head';
 import { Button, Card } from '../components/ui';
 
 export function AboutPage() {
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-legal">
+      <Head
+        title="About"
+        description="Learn about Arcametra — rule-based ICT/SMC chart analysis for 7 markets with TradingView charts, entry models, and market news."
+        path="/about"
+      />
+
       <header className="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90">
         <div className="max-w-4xl mx-auto px-gutter-md md:px-gutter-lg h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
           <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant">

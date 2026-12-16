@@ -3,6 +3,7 @@ import { Shield, ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { AdminDashboard } from '../components/AdminDashboard';
 import { Button } from '../components/ui';
+import { Head } from '../components/Head';
 
 export function AdminPage() {
   const { session, me, handleSignOut } = useAuthContext();
@@ -11,15 +12,17 @@ export function AdminPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      <Head
+        title="Admin Dashboard"
+        description="Arcametra admin dashboard for super admins: user management, audit logs, data health, payments, and configuration."
+        path="/admin"
+        noIndex
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/workspace" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 

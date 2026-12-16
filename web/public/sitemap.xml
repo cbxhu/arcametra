@@ -1,39 +1,52 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://arcametra.com/</loc>
-    <lastmod>2026-12-08</lastmod>
+    <loc>https://arcametra.vercel.app/</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://arcametra.com/privacy</loc>
-    <lastmod>2026-12-08</lastmod>
+    <loc>https://arcametra.vercel.app/about</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://arcametra.vercel.app/contact</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+  <url>
+    <loc>https://arcametra.vercel.app/privacy</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://arcametra.com/terms</loc>
-    <lastmod>2026-12-08</lastmod>
+    <loc>https://arcametra.vercel.app/terms</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://arcametra.com/about</loc>
-    <lastmod>2026-12-08</lastmod>
+    <loc>https://arcametra.vercel.app/refund-policy</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://arcametra.com/contact</loc>
-    <lastmod>2026-12-08</lastmod>
-    <changefreq>yearly</changefreq>
+    <loc>https://arcametra.vercel.app/learn/ict-smc-basics</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://arcametra.com/login</loc>
-    <lastmod>2026-12-08</lastmod>
-    <changefreq>yearly</changefreq>
-    <priority>0.3</priority>
+    <loc>https://arcametra.vercel.app/learn/how-arcametra-analyses</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
   </url>
 </urlset>

@@ -1,0 +1,16 @@
+# Arcametra
+> Rule-based ICT/SMC chart analysis for XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY. Informational only, not financial advice.
+
+## What it does
+- Live charts with entry, stop, targets and R:R from a rule-based engine (FVG, order blocks, liquidity, BOS/CHoCH)
+- Market news and economic calendar
+- Free plan: 3 analyses/day, 10 AI chat/day
+
+## Pages
+- [Home](https://arcametra.vercel.app/)
+- [About](https://arcametra.vercel.app/about)
+- [Terms](https://arcametra.vercel.app/terms)
+- [Privacy](https://arcametra.vercel.app/privacy)
+- [Contact](https://arcametra.vercel.app/contact)
+- [ICT/SMC Basics](https://arcametra.vercel.app/learn/ict-smc-basics)
+- [How Arcametra Analyses](https://arcametra.vercel.app/learn/how-arcametra-analyses)

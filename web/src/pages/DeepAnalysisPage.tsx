@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
+import { Head } from '../components/Head';
 import { Button, Card, Badge, Collapsible, CollapsibleTrigger, CollapsibleContent } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { fetchMarketOverview, type MarketOverviewResponse } from '../lib/api.js';
@@ -69,14 +70,10 @@ export function DeepAnalysisPage() {
   if (loading) {
     return (
       <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+        <Head title="Deep Analysis" description="Deep analysis for market" path="/analysis/deep" noIndex />
         <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
             <Link to="/workspace" className="flex items-center gap-gutter-sm">
-              <span className="neon-border-wrap rounded-DEFAULT">
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-                </span>
-              </span>
               <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
             </Link>
             <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
@@ -110,14 +107,10 @@ export function DeepAnalysisPage() {
   if (error) {
     return (
       <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+        <Head title="Deep Analysis Error" description="Failed to load deep analysis" path="/analysis/deep" noIndex />
         <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
             <Link to="/workspace" className="flex items-center gap-gutter-sm">
-              <span className="neon-border-wrap rounded-DEFAULT">
-                <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-                </span>
-              </span>
               <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
             </Link>
             <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
@@ -138,7 +131,7 @@ export function DeepAnalysisPage() {
         <main className="flex-1 max-w-2xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
           <div className="flex items-center justify-between gap-gutter-md">
             <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline">
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               Workspace
             </Link>
           </div>
@@ -147,7 +140,7 @@ export function DeepAnalysisPage() {
               <p className="font-body text-body-md">Failed to load deep analysis</p>
               <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-sm">{error}</p>
               <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline mt-gutter-md inline-block">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 Back to Workspace
               </Link>
             </div>
@@ -159,15 +152,17 @@ export function DeepAnalysisPage() {
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      <Head
+        title="Deep Analysis"
+        description={`Deep analysis for ${selectedMarket?.label ?? validMarketKey}: market structure, liquidity, order flow, and risk management details.`}
+        path="/analysis/deep"
+        noIndex
+      />
+
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/workspace" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 
@@ -192,7 +187,7 @@ export function DeepAnalysisPage() {
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
           <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
-            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Workspace
           </Link>
           <div className="flex items-center gap-gutter-sm">
