@@ -222,17 +222,21 @@ export function extractMssMarkers(
   for (const event of output.structure) {
     if (event.type !== 'CHoCH') continue;
     const index = candles.findIndex((candle) => candle.ts.toISOString() === event.ts);
-    if (index < 15) continue;
+    if (index < 20) continue;
     const candle = candles[index];
     const range = candle.high - candle.low;
     if (!(range > 0)) continue;
 
-    const prior = candles.slice(Math.max(0, index - 14), index);
-    const atr = prior.reduce((sum, item) => sum + Math.max(
-      item.high - item.low,
-      Math.abs(item.high - candle.close),
-      Math.abs(item.low - candle.close),
-    ), 0) / Math.max(1, prior.length);
+    const priorStart = Math.max(0, index - 14);
+    const prior = candles.slice(priorStart, index);
+    const atr = prior.reduce((sum, item, offset) => {
+      const previousClose = candles[priorStart + offset - 1]?.close ?? item.close;
+      return sum + Math.max(
+        item.high - item.low,
+        Math.abs(item.high - previousClose),
+        Math.abs(item.low - previousClose),
+      );
+    }, 0) / Math.max(1, prior.length);
     const volumeWindow = candles.slice(Math.max(0, index - 20), index);
     const averageVolume = volumeWindow.reduce((sum, item) => sum + item.volume, 0) / Math.max(1, volumeWindow.length);
     const body = Math.abs(candle.close - candle.open);
