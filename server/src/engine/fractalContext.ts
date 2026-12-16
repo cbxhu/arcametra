@@ -156,6 +156,9 @@ export function buildFractalAnalysis(
     const timeframeMarkers = markers?.get(timeframe);
     if (timeframeMarkers) {
       for (const marker of timeframeMarkers) {
+        // Top-down liquidity pools are attached to every chart's marker list;
+        // keep each pool on its source timeframe to avoid duplicating it as LTF liquidity.
+        if (marker.timeframe !== timeframe) continue;
         const markerKind: FractalConceptKind =
           marker.kind === 'ob' ? 'order_block' :
           marker.kind === 'fvg' ? 'fair_value_gap' :
