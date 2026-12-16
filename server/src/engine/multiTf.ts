@@ -160,15 +160,15 @@ export function runMultiTfAnalysis(
   outputs.set('1d', out1d);
 
   // 4h - HTF is 1d
-  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime);
+  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime, false);
   outputs.set('4h', out4h);
 
   // 1h - HTF is 4h
-  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime);
+  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime, false);
   outputs.set('1h', out1h);
 
   // 15m - HTF is 1h
-  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime);
+  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime, false);
   outputs.set('15m', out15m);
 
   // Build candles map for marker extraction
