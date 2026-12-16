@@ -175,6 +175,17 @@ export function DeepAnalysisPage() {
 
 
 
+        {deepLoading && (
+          <section role="status" aria-live="polite" className="rounded-xl border border-dark-primary/30 bg-dark-primary/5 p-4">
+            <p className="font-body text-body-md text-dark-on-surface">
+              Generating the full AI explanation from engine evidence across timeframes…
+            </p>
+            <p className="mt-1 font-body text-body-sm text-dark-on-surface-variant">
+              Checking structure, liquidity, MSS/CISD, order blocks, fair value gaps, and risk levels.
+            </p>
+          </section>
+        )}
+
         {deepAnalysisResult && (
           <section aria-labelledby="deep-analysis-explanation" className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-5 md:p-6">
             <h2 id="deep-analysis-explanation" className="font-headline text-title-lg text-dark-on-surface">
