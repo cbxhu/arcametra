@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
@@ -38,14 +38,10 @@ export function DeepAnalysisPage() {
   const [deepAnalysisResult, setDeepAnalysisResult] = useState<MarketOverviewResponse | null>(null);
   const [deepLoading, setDeepLoading] = useState(false);
   const deepRequestInFlight = useRef(false);
-
-  // Deep analysis requires the originating overview; avoid a blank loading screen on direct visits.
-  useEffect(() => {
-    if (!overviewFromState) navigate('/analysis', { replace: true });
-  }, [overviewFromState, navigate]);
+  const deepStartedForPage = useRef(false);
 
   // Run once per user confirmation and map the real engine response to the UI contract.
-  const runDeepAnalysis = async () => {
+  const runDeepAnalysis = useCallback(async () => {
     if (!accessToken || !validMarketKey || deepRequestInFlight.current || deepAnalysisResult) return;
     deepRequestInFlight.current = true;
     setDeepLoading(true);
@@ -59,7 +55,18 @@ export function DeepAnalysisPage() {
       deepRequestInFlight.current = false;
       setDeepLoading(false);
     }
-  };
+  }, [accessToken, validMarketKey, deepAnalysisResult, activeTimeframe]);
+
+  // The first Deep Analysis click navigates here; start the AI analysis automatically.
+  useEffect(() => {
+    if (!overviewFromState) {
+      navigate('/analysis', { replace: true });
+      return;
+    }
+    if (!accessToken || deepStartedForPage.current) return;
+    deepStartedForPage.current = true;
+    void runDeepAnalysis();
+  }, [overviewFromState, navigate, accessToken, runDeepAnalysis]);
 
   const selectedMarket = MARKETS.find((m) => m.id === validMarketKey);
 
