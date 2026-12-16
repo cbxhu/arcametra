@@ -43,6 +43,13 @@ export interface MarketOverview {
   candleAgeMinutes: number | null;
   /** If dataStatus is 'unavailable', the reason. */
   unavailableReason?: string;
+  /** News state from engine output. */
+  news?: {
+    state: string;
+    blocked: boolean;
+    eventTitle?: string | null;
+    minutesUntil?: number | null;
+  };
 }
 
 interface CachedOverview {

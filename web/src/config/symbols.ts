@@ -2,28 +2,28 @@ export interface SymbolEntry {
   symbol: string;
   label: string;
   category: 'commodity' | 'crypto-major' | 'forex';
-  source: 'biquote';
+  source: 'provider';
 }
 
 /**
- * 7-market overview symbols — all powered by biquote.io
+ * 7-market overview symbols — all powered by market data providers
  *
  * Covers: Gold, Crude Oil, BTC, ETH, EURUSD, GBPUSD, USDJPY
- * All symbols use biquote.io as the data source (free, no API key, CORS open)
+ * All symbols use market data providers (free, no API key, CORS open)
  */
 export const MARKET_OVERVIEW_SYMBOLS: SymbolEntry[] = [
   // Commodities
-  { symbol: 'XAUUSD', label: 'Gold', category: 'commodity', source: 'biquote' },
-  { symbol: 'USOIL', label: 'Crude Oil', category: 'commodity', source: 'biquote' },
+  { symbol: 'XAUUSD', label: 'Gold', category: 'commodity', source: 'provider' },
+  { symbol: 'USOIL', label: 'Crude Oil', category: 'commodity', source: 'provider' },
 
   // Crypto
-  { symbol: 'BTCUSD', label: 'Bitcoin', category: 'crypto-major', source: 'biquote' },
-  { symbol: 'ETHUSD', label: 'Ethereum', category: 'crypto-major', source: 'biquote' },
+  { symbol: 'BTCUSD', label: 'Bitcoin', category: 'crypto-major', source: 'provider' },
+  { symbol: 'ETHUSD', label: 'Ethereum', category: 'crypto-major', source: 'provider' },
 
   // Forex
-  { symbol: 'EURUSD', label: 'EUR/USD', category: 'forex', source: 'biquote' },
-  { symbol: 'GBPUSD', label: 'GBP/USD', category: 'forex', source: 'biquote' },
-  { symbol: 'USDJPY', label: 'USD/JPY', category: 'forex', source: 'biquote' },
+  { symbol: 'EURUSD', label: 'EUR/USD', category: 'forex', source: 'provider' },
+  { symbol: 'GBPUSD', label: 'GBP/USD', category: 'forex', source: 'provider' },
+  { symbol: 'USDJPY', label: 'USD/JPY', category: 'forex', source: 'provider' },
 ];
 
 export const DEFAULT_SYMBOL = 'XAUUSD';

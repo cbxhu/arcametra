@@ -58,11 +58,15 @@ export interface MeResponse {
     stored: PlanTier;
     effective: PlanTier;
     planExpiresAt: string | null;
-    monthlyLimit: number | null;
+    quotaConfig: {
+      period: 'day' | 'month' | null;
+      limit: number | null;
+    };
     isSuperAdmin: boolean;
   };
   quota: {
-    month: string;
+    period: string;
+    periodType: 'day' | 'month';
     limit: number | null;
     used: number;
     remaining: number | null;
@@ -662,7 +666,7 @@ export interface SymbolHealthEntry {
   rowsUpserted: number;
   upstreamStatus: string;
   lastError: string | null;
-  twelveDataCreditsUsedToday: number | null;
+  providerCreditsUsedToday: number | null;
 }
 
 export interface DataHealthResponse {
@@ -721,6 +725,7 @@ export interface NewsItem {
 export interface NewsListResponse {
   items: NewsItem[];
   total: number;
+  count: number;
   cached: boolean;
 }
 
@@ -1460,6 +1465,13 @@ export interface MarketOverviewResponse {
   };
 }
 
+export interface AnalyzeChartResponse {
+  overview: MarketOverviewResponse;
+  quota: MeResponse['quota'];
+  liveSessionQuota: MeResponse['liveSessionQuota'];
+  disclaimer: string;
+}
+
 export async function fetchMarketOverview(
   accessToken: string,
   market: string,
@@ -1470,6 +1482,25 @@ export async function fetchMarketOverview(
     },
   });
   const data = (await res.json()) as MarketOverviewResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+export async function fetchAnalyzeChart(
+  accessToken: string,
+  market: string,
+): Promise<AnalyzeChartResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/market-overview/analyze-chart`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ market }),
+  });
+  const data = (await res.json()) as AnalyzeChartResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }

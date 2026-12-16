@@ -33,7 +33,7 @@ describe('public pages exist, route correctly, and make no network calls', () =>
     assert.ok(src.includes('10 DEC 2026'), 'last updated present');
     assert.ok(src.includes('What We Collect'), 'collection section present');
     assert.ok(src.includes('Supabase Auth'), 'auth noted');
-    assert.ok(src.includes('biquote.io'), 'market data provider noted');
+    assert.ok(src.includes('market data providers'), 'market data provider noted');
     assert.ok(src.includes('localStorage'), 'browser storage noted');
     assert.ok(src.includes('Not financial advice'), 'disclaimer present');
   });
@@ -44,12 +44,12 @@ describe('public pages exist, route correctly, and make no network calls', () =>
     assert.ok(src.includes('LAST UPDATED 10 DECEMBER 2026'), 'last updated present');
     assert.ok(src.includes('not financial advice'), 'not-financial-advice present');
     assert.ok(src.includes('rule-based code'), 'analysis method noted');
-    assert.ok(src.includes('biquote.io'), 'market data provider noted');
+    assert.ok(src.includes('market data providers'), 'market data provider noted');
     assert.ok(src.includes('18+'), 'age noted');
     assert.ok(src.includes('3 market analyses per day'), 'free quota noted');
     assert.ok(src.includes('350 market analyses per month'), 'pro quota noted');
     assert.ok(src.includes('Unlimited market analyses'), 'max quota noted');
-    assert.ok(src.includes('Razorpay'), 'payment processor noted');
+    assert.ok(src.includes('Payment processing'), 'payment processor noted');
     assert.ok(src.includes('payments are final'), 'refund default present');
     assert.ok(src.includes('as is'), 'as-is clause present');
   });

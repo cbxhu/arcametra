@@ -51,15 +51,21 @@ export function DialogTrigger({ asChild = false, children, ...props }: DialogTri
 interface DialogContentProps {
   children: ReactNode;
   className?: string;
+  onClose?: () => void;
 }
 
-export function DialogContent({ children, className = '' }: DialogContentProps) {
+export function DialogContent({ children, className = '', onClose }: DialogContentProps) {
   const { open, onOpenChange } = useDialogContext();
 
   if (!open) return null;
 
+  const handleClose = () => {
+    onOpenChange(false);
+    onClose?.();
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => onOpenChange(false)}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={handleClose}>
       <div
         className={`w-full max-w-lg rounded-lg bg-dark-surface-container border border-dark-outline-variant ${className}`}
         onClick={(e) => e.stopPropagation()}

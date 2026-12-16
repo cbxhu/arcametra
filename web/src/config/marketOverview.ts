@@ -12,12 +12,12 @@ export interface MarketConfig {
   label: string;
   /** TradingView symbol for the free Advanced Chart widget. */
   tvSymbol: string;
-  /** Twelve Data symbol for fetching candles (if applicable). */
-  twelveDataSymbol?: string;
-  /** Binance/Exchange symbol for crypto markets. */
-  binanceSymbol?: string;
-  /** Whether this market uses Twelve Data (true) or Binance (false). */
-  usesTwelveData: boolean;
+  /** Data provider symbol for fetching candles (if applicable). */
+  providerSymbol?: string;
+  /** Exchange symbol for crypto markets. */
+  exchangeSymbol?: string;
+  /** Whether this market uses external data provider (true) or exchange (false). */
+  usesProvider: boolean;
   /** Market category for grouping/display. */
   category: 'metal' | 'energy' | 'crypto' | 'forex';
   /** Trading hours note for UI (optional). */
@@ -29,8 +29,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'XAUUSD',
     label: 'Gold',
     tvSymbol: 'OANDA:XAUUSD',
-    twelveDataSymbol: 'XAU/USD',
-    usesTwelveData: true,
+    providerSymbol: 'XAU/USD',
+    usesProvider: true,
     category: 'metal',
     tradingHours: 'Sun 22:00 – Fri 22:00 UTC',
   },
@@ -38,8 +38,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'USOIL',
     label: 'Crude Oil',
     tvSymbol: 'TVC:USOIL',
-    twelveDataSymbol: 'WTI',
-    usesTwelveData: true,
+    providerSymbol: 'WTI',
+    usesProvider: true,
     category: 'energy',
     tradingHours: 'Sun 22:00 – Fri 22:00 UTC',
   },
@@ -47,8 +47,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'BTCUSD',
     label: 'Bitcoin',
     tvSymbol: 'BINANCE:BTCUSDT',
-    binanceSymbol: 'BTCUSDT',
-    usesTwelveData: false,
+    exchangeSymbol: 'BTCUSDT',
+    usesProvider: false,
     category: 'crypto',
     tradingHours: '24/7',
   },
@@ -56,8 +56,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'ETHUSD',
     label: 'Ethereum',
     tvSymbol: 'BINANCE:ETHUSDT',
-    binanceSymbol: 'ETHUSDT',
-    usesTwelveData: false,
+    exchangeSymbol: 'ETHUSDT',
+    usesProvider: false,
     category: 'crypto',
     tradingHours: '24/7',
   },
@@ -65,8 +65,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'EURUSD',
     label: 'EUR/USD',
     tvSymbol: 'FX:EURUSD',
-    twelveDataSymbol: 'EUR/USD',
-    usesTwelveData: true,
+    providerSymbol: 'EUR/USD',
+    usesProvider: true,
     category: 'forex',
     tradingHours: 'Sun 22:00 – Fri 22:00 UTC',
   },
@@ -74,8 +74,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'USDJPY',
     label: 'USD/JPY',
     tvSymbol: 'FX:USDJPY',
-    twelveDataSymbol: 'USD/JPY',
-    usesTwelveData: true,
+    providerSymbol: 'USD/JPY',
+    usesProvider: true,
     category: 'forex',
     tradingHours: 'Sun 22:00 – Fri 22:00 UTC',
   },
@@ -83,8 +83,8 @@ export const MARKET_CONFIGS: MarketConfig[] = [
     key: 'GBPUSD',
     label: 'GBP/USD',
     tvSymbol: 'FX:GBPUSD',
-    twelveDataSymbol: 'GBP/USD',
-    usesTwelveData: true,
+    providerSymbol: 'GBP/USD',
+    usesProvider: true,
     category: 'forex',
     tradingHours: 'Sun 22:00 – Fri 22:00 UTC',
   },

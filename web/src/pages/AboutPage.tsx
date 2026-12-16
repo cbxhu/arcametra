@@ -50,7 +50,7 @@ export function AboutPage() {
               <li>Rule-based ICT/SMC analysis: FVG, OB, liquidity, BOS/CHoCH, entry/SL/TP with RR filtering</li>
               <li>Brief explanation and Deep Analysis for each trade idea</li>
               <li>Economic calendar and market news feed</li>
-              <li>Market data from biquote.io (free, no API key)</li>
+              <li>Market data from third-party providers</li>
             </ul>
           </div>
         </Card>

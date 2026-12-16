@@ -341,7 +341,7 @@ export function MarketChart({
         lastTickRef.current = Date.now();
         setIsLive(true);
         setLastUpdate(new Date());
-        // New bar: reload history so the closed bar matches biquote exactly
+        // New bar: reload history so the closed bar matches the data source exactly
         if (rolled) reloadRef.current(true);
         break;
       }

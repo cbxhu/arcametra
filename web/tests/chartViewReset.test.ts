@@ -157,13 +157,12 @@ describe('source-level checks: market overview page structure', () => {
     assert.ok(marketChartSrc.includes('drawMarkers'), 'expected markers drawing');
   });
 
-  test('AnalysisPage loads market overview', () => {
-    assert.ok(pageSrc.includes('fetchMarketOverview'), 'expected market overview fetch');
+  test('AnalysisPage loads market overview via analyze-chart', () => {
+    assert.ok(pageSrc.includes('fetchAnalyzeChart'), 'expected analyze chart fetch');
     assert.ok(pageSrc.includes('loadOverview'), 'expected load overview function');
   });
 
   test('AnalysisPage shows data status badges (live/stale/unavailable)', () => {
-    assert.ok(pageSrc.includes('renderDataStatus'), 'expected renderDataStatus function');
     assert.ok(pageSrc.includes("dataStatus === 'unavailable'"), 'expected unavailable handling');
     assert.ok(pageSrc.includes("dataStatus === 'stale'"), 'expected stale handling');
     assert.ok(pageSrc.includes('Live'), 'expected live badge text');
@@ -172,7 +171,7 @@ describe('source-level checks: market overview page structure', () => {
 
   test('AnalysisPage shows footer disclaimer', () => {
     assert.ok(pageSrc.includes('Not financial advice'), 'expected disclaimer');
-    assert.ok(pageSrc.includes('biquote.io'), 'expected biquote.io attribution');
+    assert.ok(pageSrc.includes('market data from third-party providers'), 'expected data provider attribution');
     assert.ok(pageSrc.includes('This is a scenario outlook'), 'expected outlook disclaimer');
   });
 });

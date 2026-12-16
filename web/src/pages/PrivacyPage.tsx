@@ -57,7 +57,7 @@ export function PrivacyPage() {
           <div className="p-6 flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-title-md text-dark-on-surface">Who Processes Your Data</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
-              Supabase (Auth &amp; database), Render &amp; Vercel (hosting &amp; basic logs), biquote.io (market data for all 7 symbols),
+              Supabase (Auth &amp; database), Render &amp; Vercel (hosting &amp; basic logs), market data providers (market data for all 7 symbols),
               Telegram (contact form messages &amp; Pro/Max channel link), Razorpay (when enabled), TradingView (chart embeds).
             </p>
           </div>
@@ -68,10 +68,10 @@ export function PrivacyPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">How Analysis Works</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
               Analysis is rule-based code (ICT/SMC engine) applied to candlestick data — not a person forecasting markets.
-              Data comes from biquote.io (free, no API key). It can be delayed, missing, or wrong.
+              Data comes from market data providers. It can be delayed, missing, or wrong.
               The engine detects market structure (swings, BOS/CHoCH, order blocks, fair value gaps, liquidity sweeps)
               and produces an entry model with risk/reward filtering.
-              Free-tier hosting (Render, Vercel) may sleep or be briefly unavailable; biquote.io may be rate-limited or unreachable.
+              Hosting infrastructure may sleep or be briefly unavailable; market data providers may be rate-limited or unreachable.
               We make no guarantees about accuracy, availability, or any trading outcome.
             </p>
           </div>

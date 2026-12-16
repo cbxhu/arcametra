@@ -1,5 +1,6 @@
 import { format } from 'date-fns';
-import { Badge, Chip, Button } from '../components/ui';
+import { useState } from 'react';
+import { Badge, Chip, Button, Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui';
 
 interface TradeIdeaCardProps {
   market: string;
@@ -27,6 +28,7 @@ interface TradeIdeaCardProps {
  * Trade Idea card showing direction, entry, stop, targets, RR, confidence.
  * Shows "Paused for news" when news blocks new entries.
  * Shows "No clear setup" when no valid setup exists.
+ * Deep Analysis button opens confirmation dialog before running POST /analyze.
  */
 export function TradeIdeaCard({
   market,
@@ -53,6 +55,13 @@ export function TradeIdeaCard({
 
   const biasVariant = bias === 'bullish' ? 'success' : bias === 'bearish' ? 'usage' : 'usage-accent';
   const biasLabel = bias === 'bullish' ? 'Bullish' : bias === 'bearish' ? 'Bearish' : 'Neutral';
+
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  const handleConfirmDeepAnalysis = () => {
+    setConfirmOpen(false);
+    onDeepAnalysis?.();
+  };
 
   if (dataStatus === 'unavailable') {
     return (
@@ -94,81 +103,97 @@ export function TradeIdeaCard({
     <div className="flex flex-col gap-gutter-md p-6">
       <div className="flex items-center justify-between flex-wrap gap-gutter-sm">
         <span className="font-headline text-title-md text-dark-on-surface">{market}</span>
-        <div className="flex items-center gap-gutter-sm flex-wrap">
-          <Badge variant={biasVariant}>{biasLabel}</Badge>
-          {confidence && (
-            <Badge variant={confidence === 'high' ? 'success' : confidence === 'medium' ? 'usage-accent' : 'usage'}
-              className={confidence === 'high' ? '' : confidence === 'medium' ? 'bg-dark-tertiary/15 text-dark-tertiary border-dark-tertiary/40' : 'bg-dark-error/15 text-dark-error border-dark-error/40'}
-            >
-              {confidence.charAt(0).toUpperCase() + confidence.slice(1)} confidence
-            </Badge>
-          )}
-        </div>
+        {direction && (
+          <Badge variant={direction === 'buy' ? 'success' : 'usage'}>
+            {direction === 'buy' ? 'Buy' : 'Sell'}
+          </Badge>
+        )}
+        <Badge variant={biasVariant}>{biasLabel}</Badge>
+        {isNewsBlocked && (
+          <Badge variant="usage-accent" className="border-dark-tertiary/40 text-dark-tertiary bg-dark-tertiary/10">
+            Paused for news{newsEvent}
+          </Badge>
+        )}
       </div>
 
-      {isNewsBlocked ? (
-        <div className="p-4 rounded-lg bg-dark-surface-container-low border border-dark-tertiary/40 flex items-center gap-gutter-sm">
-          <span className="material-symbols-outlined text-title-md text-dark-tertiary" aria-hidden="true">pause_circle</span>
-          <span className="font-body text-body-md text-dark-on-surface-variant">New setups paused for high-impact news{newsEvent}.</span>
-        </div>
-      ) : direction ? (
-        <div className="space-y-gutter-sm">
-          <div className="grid grid-cols-2 gap-gutter-sm">
-            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
-              <span className="font-label text-label-sm text-dark-on-surface-variant">Direction</span>
-              <span className="font-mono text-mono-md text-dark-primary block mt-gutter-xs">
-                {direction === 'buy' ? 'Buy' : 'Sell'}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
-              <span className="font-label text-label-sm text-dark-on-surface-variant">Entry</span>
-              <span className="font-mono text-mono-md text-dark-on-surface tabular-nums block mt-gutter-xs">
-                {fmt(entry)}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
-              <span className="font-label text-label-sm text-dark-on-surface-variant">Stop Loss</span>
-              <span className="font-mono text-mono-md text-dark-error tabular-nums block mt-gutter-xs">
-                {fmt(stop)}
-              </span>
-            </div>
-            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
-              <span className="font-label text-label-sm text-dark-on-surface-variant">Take Profit 1</span>
-              <span className="font-mono text-mono-md text-dark-secondary tabular-nums block mt-gutter-xs">
-                {fmt(targets[0])}
-              </span>
-            </div>
-            {targets[1] && (
-              <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
-                <span className="font-label text-label-sm text-dark-on-surface-variant">Take Profit 2</span>
-                <span className="font-mono text-mono-md text-dark-secondary tabular-nums block mt-gutter-xs">
-                  {fmt(targets[1])}
-                </span>
-              </div>
-            )}
-            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-secondary/40">
-              <span className="font-label text-label-sm text-dark-on-surface-variant">Risk/Reward</span>
-              <span className="font-mono text-mono-md text-dark-secondary tabular-nums block mt-gutter-xs font-semibold">
-                1:{rr?.toFixed(1)}
-              </span>
-            </div>
+      {direction && entry !== null && stop !== null ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-md">
+          <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
+            <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Entry</p>
+            <p className="font-display text-headline-md text-dark-on-surface mt-gutter-xs tabular-nums">{fmt(entry)}</p>
+          </div>
+          <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
+            <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Stop Loss</p>
+            <p className="font-display text-headline-md text-dark-error mt-gutter-xs tabular-nums">{fmt(stop)}</p>
+          </div>
+          <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
+            <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Target 1</p>
+            <p className="font-display text-headline-md text-dark-primary mt-gutter-xs tabular-nums">{fmt(targets[0] ?? null)}</p>
+          </div>
+          <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
+            <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">R:R</p>
+            <p className="font-display text-headline-md text-dark-tertiary mt-gutter-xs tabular-nums">{rr?.toFixed(2) ?? '—'}</p>
           </div>
         </div>
       ) : (
-        <div className="flex flex-col items-center justify-center py-gutter-lg text-center">
-          <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant mb-gutter-sm" aria-hidden="true">analytics</span>
+        <div className="text-center py-gutter-lg">
           <p className="font-body text-body-md text-dark-on-surface-variant">No clear setup right now</p>
           <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-sm">Bias: <span className="font-mono text-mono-md text-dark-primary">{biasLabel}</span></p>
           <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-xs">Watch key levels for a valid entry</p>
         </div>
       )}
 
+      {targets.length > 1 && direction && (
+        <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
+          <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider mb-gutter-sm">Additional Targets</p>
+          <div className="flex flex-wrap gap-gutter-sm">
+            {targets.slice(1).map((t, i) => (
+              <Chip key={i} variant="market">
+                TP{i + 2}: {fmt(t)}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
         <span className="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">Updated {updatedTime}</span>
-        <Button variant="secondary-accent" size="sm" onClick={onDeepAnalysis} disabled={!direction}>
-          <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
-          Deep Analysis
-        </Button>
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="secondary-accent" size="sm" disabled={!direction}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
+              Deep analysis (uses 1 more analysis)
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md" onClose={() => setConfirmOpen(false)}>
+            <DialogHeader>
+              <DialogTitle>Confirm Deep Analysis</DialogTitle>
+              <DialogDescription>
+                This will run a full multi-timeframe ICT/SMC analysis for <strong>{market}</strong> and save it to your history.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="p-4 space-y-4">
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
+                <strong>Cost:</strong> 1 analysis from your quota (Free: 3/day, Pro: 350/month, Max: Unlimited).
+              </p>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
+                The deep analysis includes multi-timeframe bias, market structure, liquidity mapping, order flow (OB/FVG),
+                premium/discount entry zones, stop placement, targets at opposing liquidity, and R:R filtering (≥ 1.5).
+              </p>
+              <p className="font-body text-body-sm text-dark-on-surface-variant italic">
+                This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="secondary-accent" size="sm" onClick={handleConfirmDeepAnalysis}>
+                Run Deep Analysis
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );

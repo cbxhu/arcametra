@@ -21,12 +21,13 @@ interface CollapsibleProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: ReactNode;
+  className?: string;
 }
 
-export function Collapsible({ open, onOpenChange, children }: CollapsibleProps) {
+export function Collapsible({ open, onOpenChange, children, className = '' }: CollapsibleProps) {
   return (
     <CollapsibleContext.Provider value={{ open, onOpenChange }}>
-      <div>{children}</div>
+      <div className={className}>{children}</div>
     </CollapsibleContext.Provider>
   );
 }

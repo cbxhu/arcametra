@@ -262,7 +262,7 @@ export function ProfilePage() {
               </div>
 
               <p className="font-body text-body-sm text-dark-on-surface-variant">
-                {quota.month} &nbsp;•&nbsp;
+                {quota.periodType === 'day' ? 'Daily' : 'Monthly'} ({quota.period}) &nbsp;•&nbsp;
                 {quota.unlimited ? 'Unlimited analyses' : `${quota.used} / ${quota.limit ?? 0} used`} &nbsp;•&nbsp;
                 {quota.remaining ?? 0} left
               </p>

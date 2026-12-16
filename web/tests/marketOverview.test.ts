@@ -22,12 +22,12 @@ test('Market Overview Config (Web) - each market has required fields', () => {
     assert.ok(m.key, 'key is truthy');
     assert.ok(m.label, 'label is truthy');
     assert.ok(m.tvSymbol, 'tvSymbol is truthy');
-    assert.strictEqual(typeof m.usesTwelveData, 'boolean');
+    assert.strictEqual(typeof m.usesProvider, 'boolean');
     assert.ok(['metal', 'energy', 'crypto', 'forex'].includes(m.category));
-    if (m.usesTwelveData) {
-      assert.ok(m.twelveDataSymbol, 'twelveDataSymbol is truthy');
+    if (m.usesProvider) {
+      assert.ok(m.providerSymbol, 'providerSymbol is truthy');
     } else {
-      assert.ok(m.binanceSymbol, 'binanceSymbol is truthy');
+      assert.ok(m.exchangeSymbol, 'exchangeSymbol is truthy');
     }
   }
 });

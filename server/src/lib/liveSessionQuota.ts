@@ -2,20 +2,19 @@
  * Live session quota service.
  *
  * Tracks how many analyses a user has run within a rolling time window
- * (default 1 hour), separate from the monthly analysis quota. All state is
+ * (default 1 hour), separate from the daily/monthly analysis quota. All state is
  * in-memory (TtlCache) — zero Supabase writes. The cache is cold when a
  * Render instance spins up, which is fine: it still limits rapid-fire
  * analysis within a running instance's lifetime.
  *
- * Limits per tier (configurable via env):
- *   LIVE_SESSION_QUOTA_FREE  (default 3 per hour)
- *   LIVE_SESSION_QUOTA_PRO   (default 10 per hour)
- *   LIVE_SESSION_QUOTA_MAX   (default null = unlimited)
+ * Limits per tier (aligned with plan quotas):
+ *   Free: 3 per hour (allows using all daily quota in one hour)
+ *   Pro: 10 per hour (well above 350/month average of ~0.5/hour)
+ *   Max: unlimited
  *
- * The window length is LIVE_SESSION_QUOTA_WINDOW_MINS (default 60).
+ * The window length is 60 minutes.
  */
 import { TtlCache } from './cache.js';
-import { env } from '../config/env.js';
 
 export type LiveSessionTier = 'free' | 'pro' | 'max';
 
@@ -27,38 +26,14 @@ export interface LiveSessionQuotaInfo {
   unlimited: boolean;
 }
 
-const DEFAULT_LIMITS: Record<LiveSessionTier, number | null> = {
+const LIMITS: Record<LiveSessionTier, number | null> = {
   free: 3,
   pro: 10,
   max: null,
 };
 
-const DEFAULT_WINDOW_MINUTES = 60;
-
-function parseLimit(raw: string | undefined, fallback: number | null): number | null {
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return parsed;
-}
-
-function parseWindowMinutes(raw: string | undefined, fallback: number): number {
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-const WINDOW_MINUTES = parseWindowMinutes(
-  process.env.LIVE_SESSION_QUOTA_WINDOW_MINS,
-  DEFAULT_WINDOW_MINUTES,
-);
-
+const WINDOW_MINUTES = 60;
 const WINDOW_MS = WINDOW_MINUTES * 60 * 1000;
-
-const LIMITS: Record<LiveSessionTier, number | null> = {
-  free: parseLimit(process.env.LIVE_SESSION_QUOTA_FREE, DEFAULT_LIMITS.free),
-  pro: parseLimit(process.env.LIVE_SESSION_QUOTA_PRO, DEFAULT_LIMITS.pro),
-  max: parseLimit(process.env.LIVE_SESSION_QUOTA_MAX, DEFAULT_LIMITS.max),
-};
 
 // Keyed by user id. Entries hold the count and the window start time.
 // When the window expires, the count resets to 0.

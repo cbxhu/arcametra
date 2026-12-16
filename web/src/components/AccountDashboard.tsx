@@ -143,7 +143,7 @@ export function AccountDashboard({
           </div>
         )}
         <div className="status-row">
-          <span>Monthly Quota ({me.quota.month})</span>
+          <span>Quota ({me.quota.periodType === 'day' ? 'Daily' : 'Monthly'} - {me.quota.period})</span>
           <strong>{quotaText}</strong>
         </div>
         <div className="status-row">

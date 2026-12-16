@@ -26,8 +26,8 @@ import {
   buildQuotaSummary,
   consumeAnalysisQuota,
   ensureProfile,
-  getCurrentMonthUtc,
-  getMonthlyUsage,
+  getCurrentPeriodKey,
+  getPeriodUsage,
   resolveEffectivePlan,
   type ConsumeQuotaResult,
   type ProfileRow,
@@ -56,7 +56,8 @@ export interface AnalyzeRouteDeps {
   runEngine?: (symbol: string, timeframe: string, candles: EngineCandle[]) => EngineOutput;
   consumeQuota?: (
     userId: string,
-    month: string,
+    period: string,
+    periodType: 'day' | 'month',
     limit: number | null,
   ) => Promise<ConsumeQuotaResult>;
   saveAnalysis?: (input: {
@@ -144,7 +145,6 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
     }
 
     try {
-      const month = getCurrentMonthUtc();
       const usingCustomDeps = Boolean(deps.getProfile && deps.consumeQuota && deps.saveAnalysis);
       const supabase = usingCustomDeps ? null : getSupabaseAdmin();
 
@@ -160,16 +160,17 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const planInfo = resolveEffectivePlan(profile);
 
       // Pre-check quota (read only). Quota is consumed only after the analysis
-      // succeeds, so a failed run never deducts the monthly limit.
+      // succeeds, so a failed run never deducts the limit.
       if (!planInfo.isSuperAdmin && !usingCustomDeps) {
-        const used = await getMonthlyUsage(supabase!, user.id, month);
-        if (planInfo.monthlyLimit !== null && used >= planInfo.monthlyLimit) {
+        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+        const used = await getPeriodUsage(supabase!, user.id, period);
+        if (planInfo.quotaConfig.limit !== null && used >= planInfo.quotaConfig.limit) {
+          const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
           res.status(403).json({
             error: 'quota_exceeded',
-            message:
-              'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+            message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
             plan: planInfo.effectivePlan,
-            quota: buildQuotaSummary(month, planInfo.monthlyLimit, used),
+            quota: buildQuotaSummary(period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit, used),
           });
           return;
         }
@@ -179,11 +180,10 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // early feedback before we spend time fetching candles and running the
       // engine.
       const liveSessionInfo = getLiveSessionQuota(user.id, planInfo.effectivePlan);
-      if (!liveSessionInfo.unlimited && liveSessionInfo.remaining! <= 0) {
+      if (!liveSessionInfo.unlimited && liveSessionInfo.remaining !== null && liveSessionInfo.remaining <= 0) {
         res.status(403).json({
           error: 'session_quota_exceeded',
-          message:
-            'Live session analysis limit reached. Try again in an hour, or upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
           plan: planInfo.effectivePlan,
           quota: liveSessionInfo,
         });
@@ -274,18 +274,22 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Consume quota only after the analysis succeeded.
       let quotaResult: ConsumeQuotaResult;
       if (planInfo.isSuperAdmin) {
-        quotaResult = { allowed: true, quota: buildQuotaSummary(month, null, 0) };
+        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+        quotaResult = { allowed: true, quota: buildQuotaSummary(period, planInfo.quotaConfig.period ?? 'month', null, 0) };
       } else if (usingCustomDeps) {
-        quotaResult = await deps.consumeQuota!(user.id, month, planInfo.monthlyLimit);
+        // For tests with custom deps, use the month-based quota
+        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+        quotaResult = await deps.consumeQuota!(user.id, period, planInfo.quotaConfig.period ?? 'month', planInfo.quotaConfig.limit);
       } else {
-        quotaResult = await consumeAnalysisQuota(supabase!, user.id, month, planInfo.monthlyLimit);
+        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+        quotaResult = await consumeAnalysisQuota(supabase!, user.id, period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit);
       }
 
       if (!quotaResult.allowed) {
+        const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
         res.status(403).json({
           error: 'quota_exceeded',
-          message:
-            'Monthly analysis limit reached. Upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
           plan: planInfo.effectivePlan,
           quota: quotaResult.quota,
         });
@@ -297,8 +301,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       if (!liveSessionResult.allowed) {
         res.status(403).json({
           error: 'session_quota_exceeded',
-          message:
-            'Live session analysis limit reached. Try again in an hour, or upgrade to Pro ($10/mo) or Max ($50/mo) for more analyses.',
+          message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
           plan: planInfo.effectivePlan,
           quota: liveSessionResult.quota,
         });

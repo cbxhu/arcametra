@@ -6,10 +6,15 @@ import type { AuthenticatedUser } from '../middleware/auth.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
 
-export const PLAN_MONTHLY_LIMITS: Record<PlanTier, number | null> = {
-  free: 5,
-  pro: 15,
-  max: null,
+export interface PlanQuotaConfig {
+  period: 'day' | 'month' | null;
+  limit: number | null;
+}
+
+export const PLAN_QUOTAS: Record<PlanTier, PlanQuotaConfig> = {
+  free: { period: 'day', limit: 3 },
+  pro: { period: 'month', limit: 350 },
+  max: { period: null, limit: null },
 };
 
 export interface ProfileRow {
@@ -19,23 +24,46 @@ export interface ProfileRow {
   plan_expires_at: string | null;
   telegram_user_id: number | null;
   is_super_admin: boolean;
+  is_banned: boolean;
+  banned_at: string | null;
+  banned_reason: string | null;
   created_at: string;
+  updated_at: string;
 }
 
 export interface EffectivePlanInfo {
   storedPlan: PlanTier;
   effectivePlan: PlanTier;
   planExpiresAt: string | null;
-  monthlyLimit: number | null;
+  quotaConfig: PlanQuotaConfig;
   isSuperAdmin: boolean;
 }
 
 export interface QuotaSummary {
-  month: string;
+  period: string;
+  periodType: 'day' | 'month';
   limit: number | null;
   used: number;
   remaining: number | null;
   unlimited: boolean;
+}
+
+export function getCurrentPeriodKey(
+  now: Date = new Date(),
+  periodType: 'day' | 'month' | null = 'month',
+): string {
+  if (periodType === 'day') {
+    const year = now.getUTCFullYear();
+    const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(now.getUTCDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  if (periodType === 'month') {
+    const year = now.getUTCFullYear();
+    const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+    return `${year}-${month}`;
+  }
+  return 'unlimited';
 }
 
 export function getCurrentMonthUtc(now: Date = new Date()): string {
@@ -44,10 +72,13 @@ export function getCurrentMonthUtc(now: Date = new Date()): string {
   return `${year}-${month}`;
 }
 
-/**
- * Resolves the user's effective plan, falling back to Free when paid plans expire.
- * No free trial - users start on Free plan.
- */
+export function getCurrentDayUtc(now: Date = new Date()): string {
+  const year = now.getUTCFullYear();
+  const month = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(now.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function resolveEffectivePlan(
   profile: Pick<ProfileRow, 'plan' | 'plan_expires_at' | 'is_super_admin'>,
   now: Date = new Date(),
@@ -65,19 +96,27 @@ export function resolveEffectivePlan(
     effectivePlan = profile.plan;
   }
 
+  const quotaConfig = PLAN_QUOTAS[effectivePlan];
+
   return {
     storedPlan: profile.plan,
     effectivePlan,
     planExpiresAt: profile.plan_expires_at,
-    monthlyLimit: PLAN_MONTHLY_LIMITS[effectivePlan],
+    quotaConfig,
     isSuperAdmin: profile.is_super_admin ?? false,
   };
 }
 
-export function buildQuotaSummary(month: string, limit: number | null, used: number): QuotaSummary {
+export function buildQuotaSummary(
+  period: string,
+  periodType: 'day' | 'month',
+  limit: number | null,
+  used: number,
+): QuotaSummary {
   if (limit === null) {
     return {
-      month,
+      period,
+      periodType,
       limit: null,
       used,
       remaining: null,
@@ -85,7 +124,8 @@ export function buildQuotaSummary(month: string, limit: number | null, used: num
     };
   }
   return {
-    month,
+    period,
+    periodType,
     limit,
     used,
     remaining: Math.max(0, limit - used),
@@ -94,12 +134,13 @@ export function buildQuotaSummary(month: string, limit: number | null, used: num
 }
 
 const PROFILE_COLUMNS_WITH_SUPER_ADMIN =
-  'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, created_at';
+  'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at';
 
 const PROFILE_COLUMNS_WITHOUT_SUPER_ADMIN =
-  'id, email, plan, plan_expires_at, telegram_user_id, created_at';
+  'id, email, plan, plan_expires_at, telegram_user_id, is_banned, banned_at, banned_reason, created_at, updated_at';
 
 let profilesHasSuperAdminColumn: boolean | null = null;
+let profilesHasBanColumns: boolean | null = null;
 
 async function hasSuperAdminColumn(supabase: SupabaseClient): Promise<boolean> {
   if (profilesHasSuperAdminColumn !== null) {
@@ -118,16 +159,29 @@ async function hasSuperAdminColumn(supabase: SupabaseClient): Promise<boolean> {
   }
 }
 
+async function hasBanColumns(supabase: SupabaseClient): Promise<boolean> {
+  if (profilesHasBanColumns !== null) {
+    return profilesHasBanColumns;
+  }
+  try {
+    const { error } = await supabase
+      .from('profiles')
+      .select('is_banned')
+      .limit(1);
+    profilesHasBanColumns = !error;
+    return profilesHasBanColumns;
+  } catch {
+    profilesHasBanColumns = false;
+    return false;
+  }
+}
+
 export interface EnsureProfileOptions {
   readAttempts?: number;
   retryDelayMs?: number;
   serviceRoleKey?: string;
 }
 
-/**
- * Loads the user's profile (retrying briefly if the auth.users trigger is still committing),
- * falling back to a server-side service_role insert only if still missing.
- */
 export async function ensureProfile(
   supabase: SupabaseClient,
   user: AuthenticatedUser,
@@ -136,11 +190,13 @@ export async function ensureProfile(
   const readAttempts = options.readAttempts ?? 3;
   const retryDelayMs = options.retryDelayMs ?? 250;
 
-  const profileColumns = (await hasSuperAdminColumn(supabase))
-    ? PROFILE_COLUMNS_WITH_SUPER_ADMIN
-    : PROFILE_COLUMNS_WITHOUT_SUPER_ADMIN;
+  const hasSuper = await hasSuperAdminColumn(supabase);
+  const hasBan = await hasBanColumns(supabase);
 
-  // Check server-side profile cache first (60s TTL) to avoid repeated Supabase reads.
+  let profileColumns = 'id, email, plan, plan_expires_at, telegram_user_id, is_super_admin, created_at';
+  if (hasSuper) profileColumns += ', is_super_admin';
+  if (hasBan) profileColumns += ', is_banned, banned_at, banned_reason, updated_at';
+
   const cached = getCachedProfile(user.id);
   if (cached) {
     return {
@@ -150,7 +206,11 @@ export async function ensureProfile(
       plan_expires_at: cached.planExpiresAt,
       telegram_user_id: null,
       is_super_admin: cached.isSuperAdmin,
+      is_banned: cached.isBanned ?? false,
+      banned_at: null,
+      banned_reason: null,
       created_at: cached.updatedAt ?? '',
+      updated_at: cached.updatedAt ?? '',
     } as ProfileRow;
   }
 
@@ -165,18 +225,17 @@ export async function ensureProfile(
       throw new Error(`Failed to fetch profile: ${selectError.message}`);
     }
     if (existing) {
-      // Populate cache for subsequent requests (60s TTL).
       setCachedProfile(user.id, {
         id: existing.id,
         email: existing.email,
         plan: existing.plan,
         planExpiresAt: existing.plan_expires_at,
         isSuperAdmin: existing.is_super_admin ?? false,
-        isBanned: false, // not stored in this profile row; banned checked separately
-        bannedReason: null,
-        monthlyUsage: 0, // not stored here; checked separately
-        monthlyLimit: PLAN_MONTHLY_LIMITS[existing.plan],
-        updatedAt: existing.created_at,
+        isBanned: existing.is_banned ?? false,
+        bannedReason: existing.banned_reason ?? null,
+        monthlyUsage: 0,
+        monthlyLimit: PLAN_QUOTAS[existing.plan]?.limit ?? null,
+        updatedAt: existing.updated_at ?? existing.created_at,
       });
       return existing;
     }
@@ -204,6 +263,9 @@ export async function ensureProfile(
   if (await hasSuperAdminColumn(supabase)) {
     upsertPayload.is_super_admin = false;
   }
+  if (await hasBanColumns(supabase)) {
+    upsertPayload.is_banned = false;
+  }
 
   const { data: inserted, error: insertError } = await supabase
     .from('profiles')
@@ -221,33 +283,32 @@ export async function ensureProfile(
     throw new Error(`Failed to initialize profile: ${msg}`);
   }
 
-  // Cache the newly inserted profile.
   setCachedProfile(user.id, {
     id: inserted.id,
     email: inserted.email,
     plan: inserted.plan,
     planExpiresAt: inserted.plan_expires_at,
     isSuperAdmin: inserted.is_super_admin ?? false,
-    isBanned: false,
-    bannedReason: null,
+    isBanned: inserted.is_banned ?? false,
+    bannedReason: inserted.banned_reason ?? null,
     monthlyUsage: 0,
-    monthlyLimit: PLAN_MONTHLY_LIMITS[inserted.plan],
-    updatedAt: inserted.created_at,
+    monthlyLimit: PLAN_QUOTAS[inserted.plan]?.limit ?? null,
+    updatedAt: inserted.updated_at ?? inserted.created_at,
   });
 
   return inserted;
 }
 
-export async function getMonthlyUsage(
+export async function getPeriodUsage(
   supabase: SupabaseClient,
   userId: string,
-  month: string,
+  period: string,
 ): Promise<number> {
   const { data, error } = await supabase
     .from('analysis_usage')
     .select('count')
     .eq('user_id', userId)
-    .eq('month', month)
+    .eq('month', period)
     .maybeSingle<{ count: number }>();
 
   if (error) {
@@ -261,13 +322,11 @@ export interface ConsumeQuotaResult {
   quota: QuotaSummary;
 }
 
-/**
- * Atomically checks and increments the monthly analysis usage counter using optimistic CAS.
- */
 export async function consumeAnalysisQuota(
   supabase: SupabaseClient,
   userId: string,
-  month: string,
+  period: string,
+  periodType: 'day' | 'month',
   limit: number | null,
 ): Promise<ConsumeQuotaResult> {
   const maxAttempts = 4;
@@ -277,7 +336,7 @@ export async function consumeAnalysisQuota(
       .from('analysis_usage')
       .select('id, count')
       .eq('user_id', userId)
-      .eq('month', month)
+      .eq('month', period)
       .maybeSingle<{ id: string; count: number }>();
 
     if (readError) {
@@ -288,21 +347,21 @@ export async function consumeAnalysisQuota(
     if (limit !== null && currentCount >= limit) {
       return {
         allowed: false,
-        quota: buildQuotaSummary(month, limit, currentCount),
+        quota: buildQuotaSummary(period, periodType, limit, currentCount),
       };
     }
 
     if (!row) {
       const { error: insertError } = await supabase.from('analysis_usage').insert({
         user_id: userId,
-        month,
+        month: period,
         count: 1,
       });
 
       if (!insertError) {
         return {
           allowed: true,
-          quota: buildQuotaSummary(month, limit, 1),
+          quota: buildQuotaSummary(period, periodType, limit, 1),
         };
       }
       if (insertError.code === '23505') {
@@ -326,7 +385,7 @@ export async function consumeAnalysisQuota(
     if (updated) {
       return {
         allowed: true,
-        quota: buildQuotaSummary(month, limit, updated.count),
+        quota: buildQuotaSummary(period, periodType, limit, updated.count),
       };
     }
   }
@@ -334,9 +393,6 @@ export async function consumeAnalysisQuota(
   throw new Error('Concurrent quota update conflict; please retry');
 }
 
-/**
- * Downgrades paid profiles whose plan_expires_at has passed back to Free.
- */
 export async function downgradeExpiredPlans(
   supabase: SupabaseClient,
   now: Date = new Date(),
@@ -352,8 +408,6 @@ export async function downgradeExpiredPlans(
     throw new Error(`Failed to downgrade expired plans: ${error.message}`);
   }
 
-  // Invalidate profile cache for all downgraded users so their plan change
-  // is reflected within one request, not 60s.
   for (const row of data ?? []) {
     clearProfileCache(row.id);
   }
@@ -361,16 +415,10 @@ export async function downgradeExpiredPlans(
   return data?.length ?? 0;
 }
 
-/**
- * Deletes a user's profile row and their Supabase auth account.
- * Uses the service_role client so it can delete from auth.users (browser clients cannot).
- * Returns the deleted user's email for audit logging.
- */
 export async function deleteProfile(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<{ id: string; email: string } | null> {
-  // Read the profile first (for the email / audit record) using only needed columns.
   const { data: profile, error: readError } = await supabase
     .from('profiles')
     .select('id, email')
@@ -384,14 +432,12 @@ export async function deleteProfile(
     return null;
   }
 
-  // Delete the profile row (cascade deletes analyses, usage, invoices via FK on delete cascade).
   const { error: deleteError } = await supabase.from('profiles').delete().eq('id', userId);
 
   if (deleteError) {
     throw new Error(`Failed to delete profile: ${deleteError.message}`);
   }
 
-  // Delete the Supabase auth account (service_role only).
   const { error: authError } = await supabase.auth.admin.deleteUser(userId);
 
   if (authError) {
@@ -401,10 +447,6 @@ export async function deleteProfile(
   return { id: profile.id, email: profile.email };
 }
 
-/**
- * Exports all of a user's data for GDPR-style portability.
- * Selects only the columns needed for each table to keep Supabase egress minimal.
- */
 export async function exportUserData(
   supabase: SupabaseClient,
   userId: string,
@@ -416,16 +458,12 @@ export async function exportUserData(
   exportedAt: string;
 }> {
   const [profileResult, analysesResult, usageResult, invoicesResult] = await Promise.all([
-    // Profile: only the columns we need.
     supabase.from('profiles').select('id, email, plan, created_at, is_super_admin').eq('id', userId).maybeSingle(),
 
-    // Analyses: exclude heavy result_json to keep the export lightweight.
     supabase.from('analyses').select('id, symbol, timeframe, explanation, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
 
-    // Monthly usage.
     supabase.from('analysis_usage').select('month, count').eq('user_id', userId).order('month', { ascending: true }),
 
-    // Invoices.
     supabase.from('invoices').select('id, plan, network, amount_usdt, status, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
   ]);
 

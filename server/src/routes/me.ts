@@ -8,8 +8,8 @@ import {
   deleteProfile,
   ensureProfile,
   exportUserData,
-  getCurrentMonthUtc,
-  getMonthlyUsage,
+  getCurrentPeriodKey,
+  getPeriodUsage,
   resolveEffectivePlan,
   type ProfileRow,
   type QuotaSummary,
@@ -29,7 +29,7 @@ const meCache = new TtlCache<string, {
     stored: ProfileRow['plan'];
     effective: string;
     planExpiresAt: string | null;
-    monthlyLimit: number | null;
+    quotaConfig: { period: 'day' | 'month' | null; limit: number | null };
     isSuperAdmin: boolean;
   };
   quota: QuotaSummary;
@@ -75,11 +75,10 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
     try {
       let profile: ProfileRow;
       let used: number;
-      const month = getCurrentMonthUtc();
 
       if (deps.getProfile && deps.getUsage) {
         profile = await deps.getProfile(user);
-        used = await deps.getUsage(user.id, month);
+        used = await deps.getUsage(user.id, getCurrentPeriodKey(new Date(), 'month'));
       } else {
         const supabase = getSupabaseAdmin();
         if (!supabase) {
@@ -87,11 +86,13 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           return;
         }
         profile = await ensureProfile(supabase, user);
-        used = await getMonthlyUsage(supabase, user.id, month);
+        used = await getPeriodUsage(supabase, user.id, getCurrentPeriodKey(new Date(), 'month'));
       }
 
       const planInfo = resolveEffectivePlan(profile);
-      const quota: QuotaSummary = buildQuotaSummary(month, planInfo.monthlyLimit, used);
+      const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+      const periodType = planInfo.quotaConfig.period ?? 'month';
+      const quota: QuotaSummary = buildQuotaSummary(period, periodType, planInfo.quotaConfig.limit, used);
       const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.effectivePlan);
 
       const payload = {
@@ -105,7 +106,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           stored: planInfo.storedPlan,
           effective: planInfo.effectivePlan,
           planExpiresAt: planInfo.planExpiresAt,
-          monthlyLimit: planInfo.monthlyLimit,
+          quotaConfig: planInfo.quotaConfig,
           isSuperAdmin: planInfo.isSuperAdmin,
         },
         quota,

@@ -5,7 +5,7 @@ import { clearProfileCache } from '../lib/profileCache.js';
 import {
   buildQuotaSummary,
   ensureProfile,
-  getCurrentMonthUtc,
+  getCurrentPeriodKey,
   resolveEffectivePlan,
 } from './plans.js';
 
@@ -17,29 +17,38 @@ const NOW = new Date('2026-12-06T20:00:00.000Z');
 const FUTURE = '2026-12-20T00:00:00.000Z';
 const PAST = '2026-11-01T00:00:00.000Z';
 
-test('getCurrentMonthUtc formats YYYY-MM in UTC', () => {
-  assert.equal(getCurrentMonthUtc(new Date('2026-01-15T23:59:59Z')), '2026-01');
-  assert.equal(getCurrentMonthUtc(new Date('2026-12-06T00:00:00Z')), '2026-12');
+test('getCurrentPeriodKey formats YYYY-MM-DD for day period', () => {
+  assert.equal(getCurrentPeriodKey(new Date('2026-01-15T23:59:59Z'), 'day'), '2026-01-15');
+  assert.equal(getCurrentPeriodKey(new Date('2026-12-06T00:00:00Z'), 'day'), '2026-12-06');
 });
 
-test('free user with no trial gets Free features (5/month)', () => {
+test('getCurrentPeriodKey formats YYYY-MM for month period', () => {
+  assert.equal(getCurrentPeriodKey(new Date('2026-01-15T23:59:59Z'), 'month'), '2026-01');
+  assert.equal(getCurrentPeriodKey(new Date('2026-12-06T00:00:00Z'), 'month'), '2026-12');
+});
+
+test('getCurrentPeriodKey returns unlimited for null period', () => {
+  assert.equal(getCurrentPeriodKey(new Date('2026-12-06T00:00:00Z'), null), 'unlimited');
+});
+
+test('free user with no trial gets Free features (3/day)', () => {
   const info = resolveEffectivePlan(
     { plan: 'free', plan_expires_at: null, is_super_admin: false },
     NOW,
   );
   assert.equal(info.storedPlan, 'free');
   assert.equal(info.effectivePlan, 'free');
-  assert.equal(info.monthlyLimit, 5);
+  assert.deepEqual(info.quotaConfig, { period: 'day', limit: 3 });
   assert.equal(info.isSuperAdmin, false);
 });
 
-test('active Pro plan grants 15/month', () => {
+test('active Pro plan grants 350/month', () => {
   const info = resolveEffectivePlan(
     { plan: 'pro', plan_expires_at: FUTURE, is_super_admin: false },
     NOW,
   );
   assert.equal(info.effectivePlan, 'pro');
-  assert.equal(info.monthlyLimit, 15);
+  assert.deepEqual(info.quotaConfig, { period: 'month', limit: 350 });
 });
 
 test('expired paid plan falls back to Free', () => {
@@ -49,7 +58,7 @@ test('expired paid plan falls back to Free', () => {
   );
   assert.equal(info.storedPlan, 'pro');
   assert.equal(info.effectivePlan, 'free');
-  assert.equal(info.monthlyLimit, 5);
+  assert.deepEqual(info.quotaConfig, { period: 'day', limit: 3 });
 });
 
 test('active Max plan grants unlimited analyses', () => {
@@ -58,11 +67,12 @@ test('active Max plan grants unlimited analyses', () => {
     NOW,
   );
   assert.equal(info.effectivePlan, 'max');
-  assert.equal(info.monthlyLimit, null);
+  assert.deepEqual(info.quotaConfig, { period: null, limit: null });
 
-  const summary = buildQuotaSummary('2026-12', info.monthlyLimit, 42);
+  const summary = buildQuotaSummary('unlimited', 'month', null, 42);
   assert.deepEqual(summary, {
-    month: '2026-12',
+    period: 'unlimited',
+    periodType: 'month',
     limit: null,
     used: 42,
     remaining: null,
@@ -78,20 +88,52 @@ test('super_admin flag is passed through', () => {
   assert.equal(info.isSuperAdmin, true);
 });
 
-test('buildQuotaSummary clamps remaining at 0', () => {
-  assert.deepEqual(buildQuotaSummary('2026-12', 5, 3), {
-    month: '2026-12',
-    limit: 5,
-    used: 3,
+test('buildQuotaSummary clamps remaining at 0 for daily', () => {
+  assert.deepEqual(buildQuotaSummary('2026-12-06', 'day', 3, 1), {
+    period: '2026-12-06',
+    periodType: 'day',
+    limit: 3,
+    used: 1,
     remaining: 2,
     unlimited: false,
   });
-  assert.deepEqual(buildQuotaSummary('2026-12', 5, 7), {
-    month: '2026-12',
-    limit: 5,
-    used: 7,
+  assert.deepEqual(buildQuotaSummary('2026-12-06', 'day', 3, 5), {
+    period: '2026-12-06',
+    periodType: 'day',
+    limit: 3,
+    used: 5,
     remaining: 0,
     unlimited: false,
+  });
+});
+
+test('buildQuotaSummary clamps remaining at 0 for monthly', () => {
+  assert.deepEqual(buildQuotaSummary('2026-12', 'month', 350, 100), {
+    period: '2026-12',
+    periodType: 'month',
+    limit: 350,
+    used: 100,
+    remaining: 250,
+    unlimited: false,
+  });
+  assert.deepEqual(buildQuotaSummary('2026-12', 'month', 350, 400), {
+    period: '2026-12',
+    periodType: 'month',
+    limit: 350,
+    used: 400,
+    remaining: 0,
+    unlimited: false,
+  });
+});
+
+test('buildQuotaSummary returns unlimited for null limit', () => {
+  assert.deepEqual(buildQuotaSummary('unlimited', 'month', null, 42), {
+    period: 'unlimited',
+    periodType: 'month',
+    limit: null,
+    used: 42,
+    remaining: null,
+    unlimited: true,
   });
 });
 
@@ -105,7 +147,11 @@ test('ensureProfile retries reading briefly when trigger-created profile is not 
     plan_expires_at: null,
     telegram_user_id: null,
     is_super_admin: false,
+    is_banned: false,
+    banned_at: null,
+    banned_reason: null,
     created_at: NOW.toISOString(),
+    updated_at: NOW.toISOString(),
   };
 
   const mockSupabase = {

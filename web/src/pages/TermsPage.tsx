@@ -39,8 +39,8 @@ export function TermsPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">Plans &amp; Quotas</h2>
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
               <li><strong className="text-dark-on-surface">Free:</strong> 3 market analyses per day, 10 AI chat messages per day.</li>
-              <li><strong className="text-dark-on-surface">Pro ($10/mo):</strong> 350 market analyses per month, 20 AI chat messages per day, Telegram support bot.</li>
-              <li><strong className="text-dark-on-surface">Max ($50/mo):</strong> Unlimited market analyses, 40 AI chat messages per day, premium Telegram channel.</li>
+              <li><strong className="text-dark-on-surface">Pro:</strong> 350 market analyses per month, 20 AI chat messages per day, Telegram support bot. Upgrade options coming soon.</li>
+              <li><strong className="text-dark-on-surface">Max:</strong> Unlimited market analyses, 40 AI chat messages per day, premium Telegram channel. Upgrade options coming soon.</li>
               <li>Daily counters reset at midnight UTC; monthly counters reset on the 1st of each month UTC.</li>
             </ul>
           </div>
@@ -50,7 +50,7 @@ export function TermsPage() {
           <div className="p-6 flex flex-col gap-gutter-sm">
             <h2 className="font-headline text-title-md text-dark-on-surface">Payments &amp; No Refunds</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
-              Razorpay payment processing will be integrated for Pro/Max upgrades (30-day duration, returns to Free on expiry).
+              Payment processing for Pro/Max upgrades will be integrated (30-day duration, returns to Free on expiry).
               All payments are final with no refunds under any circumstances.
             </p>
           </div>
@@ -61,7 +61,7 @@ export function TermsPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">Acceptable Use &amp; Risk</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
               One person per account (18+). Do not scrape, resell, share accounts, or abuse quotas.
-              Market data from biquote.io may be delayed or wrong; you make every trading decision at your own risk.
+              Market data from third-party providers may be delayed or wrong; you make every trading decision at your own risk.
             </p>
           </div>
         </Card>
@@ -82,10 +82,10 @@ export function TermsPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">How Analysis Works</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
               Analysis is rule-based code applied to candlestick data — not a person forecasting markets.
-              Data comes from biquote.io (free, no API key). It can be delayed, missing, or wrong.
+              Data comes from market data providers. It can be delayed, missing, or wrong.
               The engine detects market structure (swings, BOS/CHoCH, order blocks, fair value gaps, liquidity sweeps)
               and produces an entry model with risk/reward filtering.
-              Free-tier hosting (Render, Vercel) may sleep or be briefly unavailable; market data providers may be rate-limited or unreachable.
+              Hosting infrastructure may sleep or be briefly unavailable; market data providers may be rate-limited or unreachable.
               We make no guarantees about accuracy, availability, or any trading outcome.
             </p>
           </div>

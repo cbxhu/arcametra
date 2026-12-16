@@ -57,7 +57,11 @@ function makeProfile(overrides: Partial<ProfileRow> = {}): ProfileRow {
     plan_expires_at: null,
     telegram_user_id: null,
     is_super_admin: false,
+    is_banned: false,
+    banned_at: null,
+    banned_reason: null,
     created_at: '2026-12-01T00:00:00.000Z',
+    updated_at: '2026-12-01T00:00:00.000Z',
     ...overrides,
   };
 }
@@ -126,22 +130,22 @@ test('GET /api/me returns profile, plan, and remaining quota', async () => {
       stored: 'pro',
       effective: 'pro',
       planExpiresAt: profile.plan_expires_at,
-      monthlyLimit: 15,
+      quotaConfig: { period: 'month', limit: 350 },
       isSuperAdmin: false,
     });
     const quota = body.quota as Record<string, unknown>;
-    assert.equal(quota.limit, 15);
+    assert.equal(quota.limit, 350);
     assert.equal(quota.used, 4);
-    assert.equal(quota.remaining, 11);
+    assert.equal(quota.remaining, 346);
     assert.equal(quota.unlimited, false);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
 
-test('POST /api/analyze enforces monthly quota and refuses at the limit', async () => {
+test('POST /api/analyze enforces daily quota for free tier and refuses at the limit', async () => {
   const freeProfile = makeProfile();
-  let used = 4;
+  let used = 2;
 
   const server = await startTestServer({
     verifyToken: async (token) =>
@@ -151,12 +155,12 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
       getCandles: async () => [
         { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
       ],
-      consumeQuota: async (_userId, month, limit) => {
+      consumeQuota: async (_userId, period, periodType, limit) => {
         if (limit !== null && used >= limit) {
-          return { allowed: false, quota: buildQuotaSummary(month, limit, used) };
+          return { allowed: false, quota: buildQuotaSummary(period, periodType, limit, used) };
         }
         used += 1;
-        return { allowed: true, quota: buildQuotaSummary(month, limit, used) };
+        return { allowed: true, quota: buildQuotaSummary(period, periodType, limit, used) };
       },
       saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => ({
         id: 'analysis-1',
@@ -170,7 +174,7 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
   });
 
   try {
-    // 5th analysis succeeds
+    // 3rd analysis succeeds (free tier: 3/day)
     const okRes = await requestJson(server, '/api/analyze', {
       method: 'POST',
       headers: {
@@ -182,7 +186,7 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
     assert.equal(okRes.status, 201);
     assert.equal((okRes.body.quota as Record<string, unknown>).remaining, 0);
 
-    // 6th analysis is refused with 403 upgrade message
+    // 4th analysis is refused with 403 quota_exceeded message
     const blockedRes = await requestJson(server, '/api/analyze', {
       method: 'POST',
       headers: {
@@ -193,7 +197,7 @@ test('POST /api/analyze enforces monthly quota and refuses at the limit', async 
     });
     assert.equal(blockedRes.status, 403);
     assert.equal(blockedRes.body.error, 'quota_exceeded');
-    assert.match(String(blockedRes.body.message), /Upgrade/i);
+    assert.match(String(blockedRes.body.message), /Daily/i);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
@@ -1625,9 +1629,9 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
       getCandles: async () => [
         { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
       ],
-      consumeQuota: async (_userId, _month, limit) => {
+      consumeQuota: async (_userId, _period, _periodType, limit) => {
         // Always allow monthly quota so we can test live session quota independently.
-        return { allowed: true, quota: buildQuotaSummary('2026-12', limit ?? 5, 0) };
+        return { allowed: true, quota: buildQuotaSummary('2026-12', 'month', limit ?? 5, 0) };
       },
       saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => {
         analysisCount += 1;
@@ -1687,9 +1691,9 @@ test('POST /api/analyze allows max tier unlimited live session quota', async () 
       getCandles: async () => [
         { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
       ],
-      consumeQuota: async () => ({
+      consumeQuota: async (_userId, _period, _periodType, _limit) => ({
         allowed: true,
-        quota: buildQuotaSummary('2026-12', null, 0),
+        quota: buildQuotaSummary('unlimited', 'month', null, 0),
       }),
       saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => {
         analysisCount += 1;
