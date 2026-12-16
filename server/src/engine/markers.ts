@@ -187,7 +187,10 @@ function extractStructureMarkers(
   for (const struct of output.structure) {
     const isChoch = struct.type === 'CHoCH';
     const kind: MarkerKind = isChoch ? 'choch' : 'bos';
-    const direction: MarkerDirection = isChoch ? 'long' : 'short'; // CHoCH reverses, BOS continues
+    const eventCandle = candles.find((candle) => candle.ts.toISOString() === struct.ts);
+    const direction: MarkerDirection = eventCandle
+      ? (eventCandle.close >= eventCandle.open ? 'long' : 'short')
+      : (output.trend === 'bearish' ? 'short' : 'long');
 
     markers.push({
       id: generateMarkerId(symbol, timeframe, kind, struct.price, struct.ts),
