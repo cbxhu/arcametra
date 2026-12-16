@@ -1,8 +1,8 @@
 /**
  * Multi-Timeframe ICT/SMC Engine
  *
- * Aggregates 15m source candles to 1h, 4h, 1d and runs the analysis
- * on each timeframe. Provides top-down context: HTF bias, dealing range,
+ * Analyzes native 1m candles when supplied, aggregates 15m source candles
+ * to 1h, 4h, 1d and provides top-down context: HTF bias, dealing range,
  * unmitigated zones, and structured markers.
  *
  * Free-tier compliant:
@@ -59,6 +59,7 @@ export function aggregateCandlesToTimeframe(
   if (sourceCandles.length === 0) return [];
 
   const intervalMs: Record<SupportedTimeframe, number> = {
+    '1m': 60 * 1000,
     '15m': 15 * 60 * 1000,
     '1h': 60 * 60 * 1000,
     '4h': 4 * 60 * 60 * 1000,
