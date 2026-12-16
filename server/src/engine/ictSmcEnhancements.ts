@@ -100,6 +100,7 @@ export function analyzeIctSmcWithHtfBias(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
+  filterByHtfTrend = true,
 ): EngineOutput {
   const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize, newsEvents, now);
 
@@ -118,9 +119,9 @@ export function analyzeIctSmcWithHtfBias(
   const htfTrend = htfOutput.trend;
 
   let filteredSetups = ltfOutput.setups;
-  if (htfTrend === 'bullish') {
+  if (filterByHtfTrend && htfTrend === 'bullish') {
     filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'long');
-  } else if (htfTrend === 'bearish') {
+  } else if (filterByHtfTrend && htfTrend === 'bearish') {
     filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'short');
   }
   // 'range' → no filter
