@@ -38,9 +38,9 @@ export function TermsPage() {
           <div className="p-6 flex flex-col gap-gutter-sm">
             <h2 className="font-headline text-title-md text-dark-on-surface">Plans &amp; Quotas</h2>
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
-              <li><strong className="text-dark-on-surface">Free:</strong> 3 market analyses per day, 10 AI chat messages per day.</li>
-              <li><strong className="text-dark-on-surface">Pro:</strong> 350 market analyses per month, 20 AI chat messages per day, Telegram support bot. Upgrade options coming soon.</li>
-              <li><strong className="text-dark-on-surface">Max:</strong> Unlimited market analyses, 40 AI chat messages per day, premium Telegram channel. Upgrade options coming soon.</li>
+              <li><strong className="text-dark-on-surface">Free:</strong> 3 market analyses per day, 10 AI chat messages per day, free support bot + channel.</li>
+              <li><strong className="text-dark-on-surface">Pro:</strong> 350 market analyses per month, 20 AI chat messages per day, Pro support bot + channel. Upgrade options coming soon.</li>
+              <li><strong className="text-dark-on-surface">Max:</strong> Unlimited market analyses, 40 AI chat messages per day, Pro support bot + channel. Upgrade options coming soon.</li>
               <li>Daily counters reset at midnight UTC; monthly counters reset on the 1st of each month UTC.</li>
             </ul>
           </div>

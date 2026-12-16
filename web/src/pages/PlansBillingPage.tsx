@@ -10,7 +10,7 @@ export function PlansBillingPage() {
   if (!me) throw new Error('PlansBillingPage requires authenticated user');
 
   const planLabel =
-    me.plan.effective === 'max' ? 'Max ($50/mo)' : me.plan.effective === 'pro' ? 'Pro ($10/mo)' : 'Free';
+    me.plan.effective === 'max' ? 'Max' : me.plan.effective === 'pro' ? 'Pro' : 'Free';
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg">
@@ -113,6 +113,7 @@ export function PlansBillingPage() {
                     'News & economic calendar',
                     '3 analyses per day',
                     '10 AI chat messages per day',
+                    'Free support bot + channel',
                   ].map((feature) => (
                     <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
                       <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
@@ -142,7 +143,7 @@ export function PlansBillingPage() {
                     'Everything in Free',
                     '350 analyses per month',
                     '20 AI chat messages per day',
-                    'Telegram support bot',
+                    'Pro support bot + channel',
                   ].map((feature) => (
                     <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
                       <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
@@ -170,7 +171,7 @@ export function PlansBillingPage() {
                     'Everything in Pro',
                     'Unlimited analyses',
                     '40 AI chat messages per day',
-                    'Premium Telegram channel',
+                    'Pro support bot + channel',
                   ].map((feature) => (
                     <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
                       <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>

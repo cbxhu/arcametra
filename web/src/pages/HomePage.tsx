@@ -44,7 +44,7 @@ const FAQ = [
   },
   {
     q: 'What does the Free plan include?',
-    a: 'The Free plan includes 3 market analyses per day and 10 AI chat messages per day across all 7 markets. No payment required. Accounts start on Free automatically.'
+    a: 'The Free plan includes 3 market analyses per day and 10 AI chat messages per day across all 7 markets, plus access to the free support bot and channel. No payment required. Accounts start on Free automatically.'
   },
 ] as const;
 
@@ -284,6 +284,7 @@ export function HomePage() {
                       'News & economic calendar',
                       '3 analyses per day',
                       '10 AI chat messages per day',
+                      'Free support bot + channel',
                     ].map((feature) => (
                       <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
                         <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
@@ -313,7 +314,7 @@ export function HomePage() {
                       'Everything in Free',
                       '350 analyses per month',
                       '20 AI chat messages per day',
-                      'Telegram support bot',
+                      'Pro support bot + channel',
                     ].map((feature) => (
                       <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
                         <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
@@ -341,7 +342,7 @@ export function HomePage() {
                       'Everything in Pro',
                       'Unlimited analyses',
                       '40 AI chat messages per day',
-                      'Premium Telegram channel',
+                      'Pro support bot + channel',
                     ].map((feature) => (
                       <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
                         <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>

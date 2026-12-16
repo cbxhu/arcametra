@@ -73,6 +73,7 @@ export const env = {
 
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim() ?? '',
   telegramContactChatId: process.env.TELEGRAM_CONTACT_CHAT_ID?.trim() ?? '',
+  telegramBotSecret: normalizeSecret(process.env.TELEGRAM_BOT_SECRET, 'TELEGRAM_BOT_SECRET'),
 
   superAdminEmail: process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? '',
   newsApiKey: process.env.NEWS_API_KEY?.trim() ?? '',

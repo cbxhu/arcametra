@@ -1506,3 +1506,44 @@ export async function fetchAnalyzeChart(
   }
   return data;
 }
+
+export interface TelegramLinkCodeResponse {
+  code: string;
+  expiresAt: string;
+}
+
+export async function fetchTelegramLinkCode(
+  accessToken: string,
+): Promise<string> {
+  const res = await fetch(`${webEnv.apiUrl}/api/me/telegram/link-code`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+  });
+  const data = (await res.json()) as TelegramLinkCodeResponse & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data.code;
+}
+
+export async function linkTelegramAccount(
+  accessToken: string,
+  code: string,
+): Promise<{ ok: boolean; telegramUserId: number }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/telegram/link`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ code }),
+  });
+  const data = (await res.json()) as { ok: boolean; telegramUserId: number } & ApiErrorPayload;
+  if (!res.ok) {
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}

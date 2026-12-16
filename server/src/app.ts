@@ -30,6 +30,7 @@ import { createLivePriceRouter } from './routes/livePrice.js';
 import { createBacktestRouter, type BacktestRouteDeps } from './routes/backtest.js';
 import { createSignalOutcomesRouter, type SignalOutcomesRouteDeps } from './routes/signalOutcomes.js';
 import { createMarketOverviewRouter } from './routes/marketOverview.js';
+import telegramRouter from './routes/telegram.js';
 import { computeAllMarketOverviews } from './services/marketOverview.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
@@ -186,6 +187,9 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 
   app.use('/api', authMiddleware, createLivePriceRouter());
+
+  app.use('/api/me/telegram', authMiddleware, telegramRouter);
+  app.use('/api/telegram', telegramRouter);
 
   app.use('/api', authMiddleware, createSignalOutcomesRouter(options.signalOutcomesDeps ?? { supabase: getSupabaseAdmin() ?? undefined }));
 

@@ -4,7 +4,9 @@
 ## What it does
 - Live charts with entry, stop, targets and R:R from a rule-based engine (FVG, order blocks, liquidity, BOS/CHoCH)
 - Market news and economic calendar
-- Free plan: 3 analyses/day, 10 AI chat/day
+- Free plan: 3 analyses/day, 10 AI chat/day, free support bot + channel
+- Pro plan: 350 analyses/month, 20 AI chat/day, Pro support bot + channel
+- Max plan: Unlimited analyses, 40 AI chat/day, Pro support bot + channel
 
 ## Pages
 - [Home](https://arcametra.vercel.app/)
