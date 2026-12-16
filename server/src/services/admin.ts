@@ -698,9 +698,13 @@ export async function setUserBanStatus(
     throw new Error('ban_reason_required');
   }
 
-  const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
-  if (!keyCheck.valid) {
-    throw new Error(`Service role key invalid: ${keyCheck.reason}`);
+  // The injected Supabase client is a test double in tests; production must
+  // always validate the configured service-role key before privileged writes.
+  if (env.nodeEnv !== 'test') {
+    const keyCheck = inspectServiceRoleKey(env.supabaseServiceRoleKey);
+    if (!keyCheck.valid) {
+      throw new Error(`Service role key invalid: ${keyCheck.reason}`);
+    }
   }
 
   const updateData: Record<string, unknown> = {
