@@ -3,19 +3,16 @@ import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'reac
 import { ArrowLeft, ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
-import { Button, Card, Badge, Collapsible, CollapsibleTrigger, CollapsibleContent } from '../components/ui';
+import { Button, Badge } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
-import { ExplanationCard } from '../components/ExplanationCard.js';
 import { runAnalysis, type MarketOverviewResponse } from '../lib/api.js';
 
 function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  } catch {
-    return iso;
-  }
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 export function DeepAnalysisPage() {
@@ -37,12 +34,6 @@ export function DeepAnalysisPage() {
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(overviewFromState ?? null);
   const [loading, setLoading] = useState(!overviewFromState);
   const [error, setError] = useState<string | null>(null);
-  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
-    marketStructure: true,
-    liquidityAnalysis: true,
-    orderFlow: true,
-    riskManagement: true,
-  });
   const [deepAnalysisResult, setDeepAnalysisResult] = useState<MarketOverviewResponse | null>(null);
   const [deepLoading, setDeepLoading] = useState(false);
 
@@ -73,10 +64,6 @@ export function DeepAnalysisPage() {
   };
 
   const selectedMarket = MARKETS.find((m) => m.id === validMarketKey);
-
-  const toggleSection = (section: string) => {
-    setExpandedSections((prev) => ({ ...prev, [section]: !prev[section] }));
-  };
 
   if (loading && !overviewFromState) {
     return (
@@ -228,93 +215,6 @@ export function DeepAnalysisPage() {
             />
           </section>
         )}
-
-        {/* Explanation Card */}
-        {displayOverview && displayOverview.direction && (
-          <section className="flex flex-col gap-gutter-md">
-            <ExplanationCard
-              explanation={displayOverview.explanation}
-              direction={displayOverview.direction}
-              market={displayOverview.market}
-            />
-          </section>
-        )}
-
-        {/* Deep Analysis Sections */}
-        <section className="flex flex-col gap-gutter-md">
-          <h3 className="font-headline text-title-md text-dark-on-surface">Methodology Deep Dive</h3>
-
-          <Collapsible className="neon-card-glow-sm" open={expandedSections.marketStructure} onOpenChange={() => toggleSection('marketStructure')}>
-            <CollapsibleTrigger className="flex items-center justify-between w-full px-6 py-4 font-headline text-title-sm text-dark-on-surface hover:bg-dark-surface-container transition-colors">
-              <span className="flex items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">timeline</span>
-                Market Structure & Multi-Timeframe Bias
-              </span>
-              <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant">
-                {expandedSections.marketStructure ? 'expand_less' : 'expand_more'}
-              </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="px-6 pb-6 font-body text-body-md text-dark-on-surface-variant leading-relaxed">
-              <p className="mb-4"><strong className="text-dark-on-surface">Multi-timeframe aggregation:</strong> The engine ingests 1m candles from market data providers and aggregates them into 15m, 1h, 4h, and 1d timeframes. Each timeframe is analyzed independently.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">HTF bias:</strong> The 1d and 4h timeframes establish the higher-timeframe (HTF) directional bias (bullish, bearish, or range). This bias filters lower-timeframe setups — only setups aligned with HTF bias are considered valid.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Swing detection:</strong> Fractal-based swing high/low detection identifies market structure pivot points. Swings are validated by subsequent price action.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">BOS/CHoCH detection:</strong> Break of Structure (BOS) confirms trend continuation. Change of Character (CHoCH) signals potential trend reversal. Both require a candle close beyond the swing point.</p>
-            </CollapsibleContent>
-          </Collapsible>
-
-          <Collapsible className="neon-card-glow-sm" open={expandedSections.liquidityAnalysis} onOpenChange={() => toggleSection('liquidityAnalysis')}>
-            <CollapsibleTrigger className="flex items-center justify-between w-full px-6 py-4 font-headline text-title-sm text-dark-on-surface hover:bg-dark-surface-container transition-colors">
-              <span className="flex items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">water_drop</span>
-                Liquidity Mapping & Sweeps
-              </span>
-              <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant">
-                {expandedSections.liquidityAnalysis ? 'expand_less' : 'expand_more'}
-              </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="px-6 pb-6 font-body text-body-md text-dark-on-surface-variant leading-relaxed">
-              <p className="mb-4"><strong className="text-dark-on-surface">Equal highs/lows & swing liquidity:</strong> The engine identifies equal highs (resistance liquidity) and equal lows (support liquidity) plus swing-point liquidity. These are pooled into a top-down hierarchy: 1D → 4H → 1H → 15m.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Sweep detection:</strong> A liquidity sweep occurs when price trades beyond a liquidity level and closes back inside. This is a prerequisite for valid entries — the engine only considers setups after a sweep has occurred.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Pool status tracking:</strong> Each liquidity pool is tagged as untouched, swept, or taken. The setup flow follows: 1) HTF bias, 2) liquidity sweep, 3) structure break (BOS/CHoCH), 4) entry in premium/discount zone.</p>
-            </CollapsibleContent>
-          </Collapsible>
-
-          <Collapsible className="neon-card-glow-sm" open={expandedSections.orderFlow} onOpenChange={() => toggleSection('orderFlow')}>
-            <CollapsibleTrigger className="flex items-center justify-between w-full px-6 py-4 font-headline text-title-sm text-dark-on-surface hover:bg-dark-surface-container transition-colors">
-              <span className="flex items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-title-md text-dark-tertiary" aria-hidden="true">layers</span>
-                Order Flow: OB, FVG & Entry Zones
-              </span>
-              <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant">
-                {expandedSections.orderFlow ? 'expand_less' : 'expand_more'}
-              </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="px-6 pb-6 font-body text-body-md text-dark-on-surface-variant leading-relaxed">
-              <p className="mb-4"><strong className="text-dark-on-surface">Order Blocks (OB):</strong> The last up-candle before a down-move (bearish OB) or last down-candle before an up-move (bullish OB). These represent institutional order clusters.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Fair Value Gaps (FVG):</strong> Three-candle patterns where a gap exists between candle 1's high/low and candle 3's low/high. FVGs represent imbalance and often act as entry zones.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Premium/Discount:</strong> The engine measures price relative to the dealing range (HTF high/low equilibrium). Long entries are sought in discount (below equilibrium); short entries in premium (above equilibrium).</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Entry validation:</strong> A valid entry requires: HTF bias alignment, liquidity sweep, structure break (BOS/CHoCH), and price entering an OB/FVG zone in the correct premium/discount area.</p>
-            </CollapsibleContent>
-          </Collapsible>
-
-          <Collapsible className="neon-card-glow-sm" open={expandedSections.riskManagement} onOpenChange={() => toggleSection('riskManagement')}>
-            <CollapsibleTrigger className="flex items-center justify-between w-full px-6 py-4 font-headline text-title-sm text-dark-on-surface hover:bg-dark-surface-container transition-colors">
-              <span className="flex items-center gap-gutter-sm">
-                <span className="material-symbols-outlined text-title-md text-dark-error" aria-hidden="true">shield</span>
-                Risk Management & Targets
-              </span>
-              <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant">
-                {expandedSections.riskManagement ? 'expand_less' : 'expand_more'}
-              </span>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="px-6 pb-6 font-body text-body-md text-dark-on-surface-variant leading-relaxed">
-              <p className="mb-4"><strong className="text-dark-on-surface">Stop placement:</strong> Stop loss is placed beyond the invalidation structure — typically the swing point that would invalidate the setup (e.g., below the bullish CHoCH candle for longs).</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Target selection:</strong> Targets are set at opposing liquidity pools (equal highs for longs, equal lows for shorts). The primary target (TP1) is the nearest opposing liquidity; secondary targets (TP2, TP3) extend to higher-timeframe liquidity.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">Risk:Reward filtering:</strong> Only setups with R:R ≥ 1.5 are presented. The engine calculates RR as (target - entry) / (entry - stop) for longs, inverted for shorts.</p>
-              <p className="mb-4"><strong className="text-dark-on-surface">News pause:</strong> High-impact USD news (NFP, CPI, FOMC) pauses new entries for a window around the event. Existing setups remain but new ones are blocked until the news state clears.</p>
-            </CollapsibleContent>
-          </Collapsible>
-        </section>
 
         {/* Footer Disclaimer */}
         <div className="pt-gutter-md border-t border-dark-outline-variant">
