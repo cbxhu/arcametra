@@ -244,19 +244,25 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
 
       const lastCandleTime15m = sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString();
       let sourceCandles1m: EngineCandle[] | undefined;
-      if (rawTimeframe === '1m') {
-        if (deps.getCandles) {
-          sourceCandles1m = await deps.getCandles(rawSymbol, '1m', 500);
-        } else {
-          const oneMinute = await fetchBiquoteOhlc(rawSymbol, '1m', 500);
-          sourceCandles1m = oneMinute.candles.map((candle) => ({ ...candle }));
-        }
-        if (!sourceCandles1m?.length) {
-          res.status(404).json({ error: 'no_data', message: 'No closed 1m candles are available for this symbol' });
+      let sourceCandles1h: EngineCandle[] | undefined;
+      let sourceCandles4h: EngineCandle[] | undefined;
+      let sourceCandles1d: EngineCandle[] | undefined;
+      if (rawTimeframe === '1m' || rawTimeframe === '1h' || rawTimeframe === '4h' || rawTimeframe === '1d') {
+        const nativeCandles = deps.getCandles
+          ? await deps.getCandles(rawSymbol, rawTimeframe, 500)
+          : (await fetchBiquoteOhlc(rawSymbol, rawTimeframe, 500)).candles;
+        if (!nativeCandles?.length) {
+          res.status(404).json({ error: 'no_data', message: `No closed ${rawTimeframe} candles are available for this symbol` });
           return;
         }
+        const normalized = nativeCandles.map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }));
+        if (rawTimeframe === '1m') sourceCandles1m = normalized;
+        if (rawTimeframe === '1h') sourceCandles1h = normalized;
+        if (rawTimeframe === '4h') sourceCandles4h = normalized;
+        if (rawTimeframe === '1d') sourceCandles1d = normalized;
       }
-      const lastCandleTime1m = sourceCandles1m?.[sourceCandles1m.length - 1].ts.toISOString();
+      const selectedNativeCandles = sourceCandles1m ?? sourceCandles1h ?? sourceCandles4h ?? sourceCandles1d;
+      const lastCandleTimeSelected = selectedNativeCandles?.[selectedNativeCandles.length - 1].ts.toISOString();
 
       // Fetch calendar events from in-memory snapshot (no new fetch, no Supabase on warm reads).
       let calendarEvents: CalendarEvent[] = [];
@@ -268,25 +274,28 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         console.warn('[analyze] calendar snapshot unavailable:', err instanceof Error ? err.message : err);
       }
 
-      // Use multi-TF cache keyed by symbol|lastCandleTime15m
-      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, lastCandleTime1m, rawTimeframe);
+      // Cache separately by the selected timeframe's own latest closed candle.
+      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, lastCandleTimeSelected, rawTimeframe);
       let multiTfResult: MultiTfResult;
       if (cachedMultiTf) {
         multiTfResult = cachedMultiTf;
       } else {
         multiTfResult = runMultiTfAnalysis(rawSymbol, sourceCandles15m, {
           newsEvents: calendarEvents,
-          now: sourceCandles1m?.[sourceCandles1m.length - 1].ts ?? lastCandleTime15m,
+          now: selectedNativeCandles?.[selectedNativeCandles.length - 1].ts ?? lastCandleTime15m,
           sourceCandles1m,
+          sourceCandles1h,
+          sourceCandles4h,
+          sourceCandles1d,
           primaryTimeframe: rawTimeframe,
         });
-        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTime1m, rawTimeframe);
+        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTimeSelected, rawTimeframe);
       }
 
       // Get the specific timeframe output for the requested analysis
-      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe) ?? multiTfResult.timeframes.get('15m');
+      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe);
       if (!requestedOutput) {
-        res.status(500).json({ error: 'analysis_failed', message: 'No analysis output for timeframe' });
+        res.status(500).json({ error: 'analysis_failed', message: `No analysis output for requested timeframe: ${rawTimeframe}` });
         return;
       }
 

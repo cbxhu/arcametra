@@ -13,7 +13,7 @@ interface TradeIdeaCardProps {
   bias: 'bullish' | 'bearish' | 'range';
   explanation: string;
   updatedAt: string;
-  dataStatus: 'ok' | 'stale' | 'unavailable';
+  dataStatus: 'ok' | 'stale' | 'market_closed' | 'unavailable';
   unavailableReason?: string;
   news?: {
     state: string;
@@ -109,6 +109,12 @@ export function TradeIdeaCard({
     <div className="flex flex-col gap-gutter-md p-6">
       <div className="flex items-center justify-between flex-wrap gap-gutter-sm">
         <span className="font-headline text-title-md text-dark-on-surface">{market}</span>
+        {dataStatus === 'market_closed' && (
+          <Badge variant="usage-accent" className="border-dark-tertiary/40 text-dark-tertiary bg-dark-tertiary/10">
+            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">schedule</span>
+            Market Closed · Last completed candles
+          </Badge>
+        )}
         {direction && (
           <Badge variant={direction === 'buy' ? 'success' : 'usage'}>
             {direction === 'buy' ? 'Buy' : 'Sell'}

@@ -38,7 +38,7 @@ export interface MarketOverview {
   bias: 'bullish' | 'bearish' | 'range';
   explanation: string;
   updatedAt: string;
-  dataStatus: 'ok' | 'stale' | 'unavailable';
+  dataStatus: 'ok' | 'stale' | 'market_closed' | 'unavailable';
   /** Minutes since last candle close (for staleness detection). */
   candleAgeMinutes: number | null;
   /** If dataStatus is 'unavailable', the reason. */
@@ -347,24 +347,9 @@ function determineConfidence(output: EngineOutput, setup: EngineSetup): 'low' | 
 export async function computeMarketOverview(config: MarketConfig): Promise<MarketOverview | null> {
   const now = new Date();
 
-  // Check if market is closed (for Twelve Data symbols)
-  if (isMarketClosed(config)) {
-    return {
-      market: config.key,
-      direction: null,
-      entry: null,
-      stop: null,
-      targets: [],
-      rr: null,
-      confidence: null,
-      bias: 'range',
-      explanation: `Market is closed (${config.tradingHours ?? 'outside trading hours'}).`,
-      updatedAt: now.toISOString(),
-      dataStatus: 'unavailable',
-      candleAgeMinutes: null,
-      unavailableReason: 'market_closed',
-    };
-  }
+  // A closed session is not a provider failure. Analyse the latest
+  // completed candles and report the session state independently.
+  const marketClosed = isMarketClosed(config);
 
   // Fetch candles
   const candles = await fetchMarketCandles(config, 500);
@@ -453,7 +438,7 @@ export async function computeMarketOverview(config: MarketConfig): Promise<Marke
   }
 
   // Check if data is stale (>45 minutes since last candle close)
-  const dataStatus: 'ok' | 'stale' | 'unavailable' = candleAgeMinutes > 45 ? 'stale' : 'ok';
+  const dataStatus: 'ok' | 'stale' | 'market_closed' | 'unavailable' = marketClosed ? 'market_closed' : candleAgeMinutes > 45 ? 'stale' : 'ok';
 
   return {
     market: config.key,
@@ -504,7 +489,7 @@ export async function getMarketOverview(marketKey: string): Promise<MarketOvervi
     const candleAge = (now.getTime() - cachedCandleTime) / 60_000;
 
     // Return cached if less than 45 minutes old (matches dataStatus logic)
-    if (candleAge <= 45) {
+    if ((candleAge <= 45 && cached.overview.dataStatus !== 'market_closed') || (isMarketClosed(config) && cached.overview.dataStatus === 'market_closed')) {
       return cached.overview;
     }
   }

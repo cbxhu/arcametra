@@ -106,6 +106,7 @@ export function MarketChart({
   const [dataVersion, setDataVersion] = useState(0);
 
   useEffect(() => { setCurrentSymbol(normalizeSymbol(initialSymbol)); }, [initialSymbol]);
+  useEffect(() => { setCurrentTimeframe(initialTimeframe as Timeframe); }, [initialTimeframe]);
 
   // Fetch initial candles
   const fetchInitialCandles = useCallback(async (silent = false) => {
