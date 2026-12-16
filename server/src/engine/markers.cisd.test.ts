@@ -29,7 +29,7 @@ describe('extractCisdMarkers', () => {
     assert.equal(markers[0].kind, 'cisd');
     assert.equal(markers[0].direction, 'long');
     assert.equal(markers[0].priceRange.mid, 9.6);
-    assert.equal(markers[0].confirmedAt, input[7].ts.toISOString());
+    assert.equal(markers[0].confirmedAt, input[8].ts.toISOString());
   });
 
   it('detects bearish CISD after buy-side liquidity is swept', () => {
