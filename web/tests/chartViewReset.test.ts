@@ -14,6 +14,34 @@ import { readFileSync } from 'node:fs';
  * — see the hand-check list in PROGRESS.md.
  */
 
+/**
+ * Normalize a symbol that may have an exchange prefix (e.g., "OANDA:XAUUSD" -> "XAUUSD")
+ */
+function normalizeSymbol(s: string): string {
+  const parts = s.split(':');
+  return parts[parts.length - 1].toUpperCase();
+}
+
+describe('normalizeSymbol helper', () => {
+  test('returns plain symbol when no prefix', () => {
+    assert.strictEqual(normalizeSymbol('XAUUSD'), 'XAUUSD');
+    assert.strictEqual(normalizeSymbol('usdjpy'), 'USDJPY');
+  });
+
+  test('strips exchange prefix and uppercases', () => {
+    assert.strictEqual(normalizeSymbol('OANDA:XAUUSD'), 'XAUUSD');
+    assert.strictEqual(normalizeSymbol('TVC:USOIL'), 'USOIL');
+    assert.strictEqual(normalizeSymbol('BINANCE:BTCUSDT'), 'BTCUSDT');
+    assert.strictEqual(normalizeSymbol('FX:EURUSD'), 'EURUSD');
+    assert.strictEqual(normalizeSymbol('FX:GBPUSD'), 'GBPUSD');
+    assert.strictEqual(normalizeSymbol('FX:USDJPY'), 'USDJPY');
+  });
+
+  test('handles multiple colons (takes last segment)', () => {
+    assert.strictEqual(normalizeSymbol('EXCHANGE:PREFIX:SYMBOL'), 'SYMBOL');
+  });
+});
+
 describe('stale response protection (AbortController)', () => {
   test('abort signal rejects when controller is aborted', () => {
     const ctrl = new AbortController();
@@ -173,5 +201,28 @@ describe('source-level checks: market overview page structure', () => {
     assert.ok(pageSrc.includes('Not financial advice'), 'expected disclaimer');
     assert.ok(pageSrc.includes('market data from third-party providers'), 'expected data provider attribution');
     assert.ok(pageSrc.includes('This is a scenario outlook'), 'expected outlook disclaimer');
+  });
+
+  test('AnalysisPage passes plain market ID (not tradingViewSymbol) to MarketChart', () => {
+    assert.ok(pageSrc.includes('symbol={selectedMarket?.id}'), 'expected plain id symbol prop');
+    assert.ok(!pageSrc.includes('symbol={selectedMarket?.tradingViewSymbol}'), 'should not use tradingViewSymbol');
+  });
+
+  test('DeepAnalysisPage passes plain market ID to MarketChart', () => {
+    const deepPageSrc = readFileSync(
+      new URL('../src/pages/DeepAnalysisPage.tsx', import.meta.url).pathname,
+      'utf8',
+    );
+    assert.ok(deepPageSrc.includes('symbol={selectedMarket?.id}'), 'expected plain id symbol prop');
+    assert.ok(!deepPageSrc.includes('symbol={selectedMarket?.tradingViewSymbol}'), 'should not use tradingViewSymbol');
+  });
+
+  test('MarketChart uses normalizeSymbol helper on initialSymbol', () => {
+    const marketChartSrc = readFileSync(
+      new URL('../src/components/MarketChart.tsx', import.meta.url).pathname,
+      'utf8',
+    );
+    assert.ok(marketChartSrc.includes('normalizeSymbol'), 'expected normalizeSymbol function');
+    assert.ok(marketChartSrc.includes('normalizeSymbol(initialSymbol)'), 'expected normalizeSymbol applied to initialSymbol');
   });
 });

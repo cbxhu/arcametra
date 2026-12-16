@@ -9,7 +9,7 @@ import {
   fetchDeleteMe,
   fetchExportMe,
   fetchTelegramLinkCode,
-  linkTelegramAccount,
+  unlinkTelegramAccount,
 } from '../lib/api';
 import { getBotUrlForPlan, getChannelUrl, hasChannelUrl, hasFreeBotUrl, hasProBotUrl } from '../config/telegram';
 
@@ -52,6 +52,9 @@ export function ProfilePage() {
   const [linkCodeError, setLinkCodeError] = useState<string | null>(null);
   const [linking, setLinking] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [unlinkOpen, setUnlinkOpen] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
 
   const handleCopyChannelLink = useCallback(async (url: string) => {
     try {
@@ -90,21 +93,12 @@ export function ProfilePage() {
     }
   }, [accessToken]);
 
-  const handleLinkTelegram = useCallback(async () => {
-    if (!linkCode) return;
-    setLinking(true);
-    setLinkError(null);
-    try {
-      await linkTelegramAccount(accessToken, linkCode);
-      setLinkCode(null);
-      // Refresh the page to show linked status
-      window.location.reload();
-    } catch (err) {
-      setLinkError(err instanceof Error ? err.message : 'Failed to link Telegram account');
-    } finally {
-      setLinking(false);
-    }
-  }, [accessToken, linkCode]);
+  const handleLinkTelegram = useCallback(() => {
+    // The linking is done by the bot: user sends /start <code> to the bot
+    // We just clear the code and reload to check for linked status
+    setLinkCode(null);
+    window.location.reload();
+  }, []);
 
   const handleDownloadData = useCallback(async () => {
     try {
@@ -142,6 +136,21 @@ export function ProfilePage() {
     setDeleteOpen(false);
     setDeleteError(null);
   }, []);
+
+  const handleUnlinkTelegram = useCallback(async () => {
+    setUnlinking(true);
+    setUnlinkError(null);
+    try {
+      await unlinkTelegramAccount(accessToken);
+      setUnlinkOpen(false);
+      // Refresh the page to show unlinked status
+      window.location.reload();
+    } catch (err) {
+      setUnlinkError(err instanceof Error ? err.message : 'Failed to unlink Telegram account');
+    } finally {
+      setUnlinking(false);
+    }
+  }, [accessToken]);
 
   const channelUrl = getChannelUrl();
   const botUrl = getBotUrlForPlan(plan.effective as 'free' | 'pro' | 'max');
@@ -240,9 +249,84 @@ export function ProfilePage() {
                     <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Telegram user ID</span>
                     <strong className="font-body text-body-md text-dark-on-surface">{profile.telegramUserId}</strong>
                   </div>
-                  <div className="w-8 h-8 rounded-full bg-dark-secondary/15 flex items-center justify-center text-dark-secondary">
-                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                  <div className="flex items-center gap-gutter-sm">
+                    <div className="w-8 h-8 rounded-full bg-dark-secondary/15 flex items-center justify-center text-dark-secondary">
+                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <Dialog>
+                      <DialogTrigger asChild>
+                        <Button variant="secondary" size="sm" onClick={() => setUnlinkOpen(true)}>
+                          Unlink
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent className="max-w-md">
+                        <DialogHeader>
+                          <DialogTitle>Unlink Telegram account?</DialogTitle>
+                          <DialogDescription>
+                            This will unlink your Telegram account from Arcametra. You will no longer
+                            receive plan-specific support through the bot. You can link again at any time.
+                          </DialogDescription>
+                        </DialogHeader>
+                        <DialogFooter>
+                          <Button variant="secondary" onClick={() => setUnlinkOpen(false)}>
+                            Cancel
+                          </Button>
+                          <Button variant="icon-error" onClick={handleUnlinkTelegram} disabled={unlinking} isLoading={unlinking}>
+                            Unlink
+                          </Button>
+                        </DialogFooter>
+                      </DialogContent>
+                    </Dialog>
                   </div>
+                </div>
+              )}
+              {!profile.telegramUserId && (
+                <div className="space-y-gutter-sm pt-gutter-md border-t border-dark-outline-variant">
+                  <p className="font-body text-body-sm text-dark-on-surface-variant">
+                    Link your Telegram account to receive plan-specific support.
+                  </p>
+                  <div className="flex gap-gutter-sm flex-wrap">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleGenerateLinkCode}
+                      disabled={linkCodeLoading}
+                      isLoading={linkCodeLoading}
+                    >
+                      <RefreshCw className="w-4 h-4" aria-hidden="true" />
+                      Generate link code
+                    </Button>
+                  </div>
+                  {linkCode && (
+                    <div className="space-y-gutter-sm p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                      <div className="flex items-center gap-gutter-sm flex-wrap">
+                        <span className="font-label text-label-sm text-dark-on-surface-variant">Your link code (valid 10 min, single use):</span>
+                        <code className="font-mono text-body-md text-dark-primary bg-dark-surface px-3 py-1.5 rounded border border-dark-outline-variant">{linkCode}</code>
+                        <Button variant="icon" size="sm" onClick={() => handleCopyLinkCode(linkCode)} title="Copy link code">
+                          <Copy className="w-4 h-4" aria-hidden="true" />
+                        </Button>
+                      </div>
+                      <p className="font-body text-body-sm text-dark-on-surface-variant">
+                        Send <code className="bg-dark-surface px-1.5 py-0.5 rounded text-dark-primary font-mono text-sm">/start {linkCode}</code> to the bot.
+                      </p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleLinkTelegram}
+                        disabled={linking}
+                        isLoading={linking}
+                      >
+                        <Send className="w-4 h-4" aria-hidden="true" />
+                        Confirm link
+                      </Button>
+                      {linkError && (
+                        <p className="font-body text-body-sm text-dark-error">{linkError}</p>
+                      )}
+                    </div>
+                  )}
+                  {linkCodeError && (
+                    <p className="font-body text-body-sm text-dark-error">{linkCodeError}</p>
+                  )}
                 </div>
               )}
             </div>

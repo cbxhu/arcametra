@@ -164,7 +164,7 @@ export function DeepAnalysisPage() {
         <section className="flex flex-col gap-gutter-md">
           <div className="w-full">
             <MarketChart
-              symbol={selectedMarket?.tradingViewSymbol}
+              symbol={selectedMarket?.id}
               timeframe="15m"
               height={550}
               tradeSetup={displayOverview && displayOverview.direction && displayOverview.entry !== null && displayOverview.stop !== null ? {

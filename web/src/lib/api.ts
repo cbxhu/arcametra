@@ -1529,19 +1529,16 @@ export async function fetchTelegramLinkCode(
   return data.code;
 }
 
-export async function linkTelegramAccount(
+export async function unlinkTelegramAccount(
   accessToken: string,
-  code: string,
-): Promise<{ ok: boolean; telegramUserId: number }> {
-  const res = await fetch(`${webEnv.apiUrl}/api/telegram/link`, {
-    method: 'POST',
+): Promise<{ ok: boolean }> {
+  const res = await fetch(`${webEnv.apiUrl}/api/me/telegram`, {
+    method: 'DELETE',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ code }),
   });
-  const data = (await res.json()) as { ok: boolean; telegramUserId: number } & ApiErrorPayload;
+  const data = (await res.json()) as { ok: boolean } & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }

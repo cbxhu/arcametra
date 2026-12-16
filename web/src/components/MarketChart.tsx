@@ -57,6 +57,14 @@ const TIMEFRAME_LABELS: Record<Timeframe, string> = {
 
 const CANDLE_LIMIT = 500;
 
+/**
+ * Normalize a symbol that may have an exchange prefix (e.g., "OANDA:XAUUSD" -> "XAUUSD")
+ */
+function normalizeSymbol(s: string): string {
+  const parts = s.split(':');
+  return parts[parts.length - 1].toUpperCase();
+}
+
 export function MarketChart({
   symbol: initialSymbol = DEFAULT_MARKET,
   timeframe: initialTimeframe = '15m',
@@ -77,7 +85,7 @@ export function MarketChart({
   const chartInstanceRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
 
-  const [currentSymbol, setCurrentSymbol] = useState<string>(initialSymbol);
+  const [currentSymbol, setCurrentSymbol] = useState<string>(() => normalizeSymbol(initialSymbol));
   const [currentTimeframe, setCurrentTimeframe] = useState<Timeframe>(initialTimeframe as Timeframe);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +105,7 @@ export function MarketChart({
   const linesRef = useRef<any[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
 
-  useEffect(() => { setCurrentSymbol(initialSymbol); }, [initialSymbol]);
+  useEffect(() => { setCurrentSymbol(normalizeSymbol(initialSymbol)); }, [initialSymbol]);
 
   // Fetch initial candles
   const fetchInitialCandles = useCallback(async (silent = false) => {
@@ -647,7 +655,7 @@ export function MarketChart({
               </span>
             ) : (
               <span className="flex items-center gap-gutter-xs text-dark-error">
-                <span className="material-symbols-outlined text-title-xs" aria-hidden="true">circle</span>
+                <span className="inline-block w-2 h-2 rounded-full bg-dark-error" aria-hidden="true" />
                 Disconnected
               </span>
             )}

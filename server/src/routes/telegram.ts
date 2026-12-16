@@ -1,260 +1,410 @@
 import { Router, type Response } from 'express';
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { clearMeCache } from './me.js';
 import { env } from '../config/env.js';
-import { resolveEffectivePlan, type PlanTier } from '../services/plans.js';
+import { resolveEffectivePlan, type PlanTier, buildQuotaSummary, getCurrentPeriodKey, type PlanQuotaConfig } from '../services/plans.js';
 
-const router = Router();
+const LINK_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const LINK_CODE_LENGTH = 8;
+const LINK_CODE_TTL_MS = 10 * 60 * 1000;
 
 /**
- * POST /api/me/telegram/link-code
- * Generate a single-use link code for the authenticated user to link their Telegram account.
- * Returns the plain code (not the hash) so the user can send it to the bot.
- * Code expires in 10 minutes.
+ * Generate a random link code using crypto.randomInt over the unambiguous alphabet.
  */
-router.post('/me/telegram/link-code', async (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user;
-  if (!user) {
-    res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
-    return;
+function generateLinkCode(): string {
+  let code = '';
+  for (let i = 0; i < LINK_CODE_LENGTH; i += 1) {
+    code += LINK_CODE_ALPHABET[randomInt(0, LINK_CODE_ALPHABET.length)];
   }
+  return code;
+}
 
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    res.status(503).json({ error: 'supabase_not_configured' });
-    return;
-  }
+/**
+ * Hash a code with SHA-256 hex.
+ */
+function hashCode(code: string): string {
+  return createHash('sha256').update(code).digest('hex');
+}
 
-  try {
-    // Generate a random 8-character code (uppercase alphanumeric)
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Excludes confusing chars
-    let code = '';
-    for (let i = 0; i < 8; i += 1) {
-      code += chars[Math.floor(Math.random() * chars.length)];
+/**
+ * Bot-only router: /telegram/link (POST) and /telegram/entitlement (GET)
+ * Protected only by x-bot-secret check (timing-safe).
+ */
+export function createTelegramBotRouter() {
+  const router = Router();
+
+  /**
+   * POST /api/telegram/link
+   * Called by the Telegram bot to link a code to a telegram_user_id.
+   * Requires x-bot-secret header matching TELEGRAM_BOT_SECRET.
+   * Body: { code: string, telegramUserId: number }
+   * Redeems atomically by deleting the row where code_hash = <hash> and expires_at > now() returning user_id.
+   * If no row comes back, returns a single generic 404 for unknown/expired/used.
+   * Then checks that telegramUserId isn't linked to another user (409).
+   * Updates profiles.telegram_user_id, clears the /me cache.
+   */
+  router.post('/telegram/link', async (req: Response['req'], res: Response) => {
+    const botSecret = req.headers['x-bot-secret'];
+    if (!botSecret || typeof botSecret !== 'string') {
+      res.status(401).json({ error: 'unauthorized', message: 'Missing bot secret' });
+      return;
     }
 
-    // Hash the code for storage (SHA-256 hex)
-    const codeHash = createHash('sha256').update(code).digest('hex');
+    const expectedSecret = env.telegramBotSecret;
+    if (!expectedSecret) {
+      res.status(500).json({ error: 'bot_secret_not_configured', message: 'Bot secret not configured on server' });
+      return;
+    }
 
-    // Expiry: 10 minutes from now
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const providedBuffer = Buffer.from(botSecret);
+    const expectedBuffer = Buffer.from(expectedSecret);
+    if (providedBuffer.length !== expectedBuffer.length || !timingSafeEqual(providedBuffer, expectedBuffer)) {
+      res.status(401).json({ error: 'unauthorized', message: 'Invalid bot secret' });
+      return;
+    }
 
-    // Upsert the code (one active code per user)
-    const { error: upsertError } = await supabase
-      .from('telegram_link_codes')
-      .upsert({
+    const { code, telegramUserId } = req.body ?? {};
+    if (!code || typeof code !== 'string' || code.length !== LINK_CODE_LENGTH) {
+      res.status(400).json({ error: 'bad_request', message: 'Invalid code format' });
+      return;
+    }
+    if (!telegramUserId || typeof telegramUserId !== 'number' || !Number.isInteger(telegramUserId)) {
+      res.status(400).json({ error: 'bad_request', message: 'Invalid telegramUserId' });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      const codeHash = hashCode(code);
+
+      // Atomically redeem the code: delete row where code_hash = hash AND expires_at > now() returning user_id
+      const { data: redeemed, error: redeemError } = await supabase
+        .from('telegram_link_codes')
+        .delete()
+        .eq('code_hash', codeHash)
+        .gt('expires_at', new Date().toISOString())
+        .select('user_id');
+
+      if (redeemError) {
+        throw new Error(`Failed to redeem link code: ${redeemError.message}`);
+      }
+
+      // No row returned means code is unknown, expired, or already used
+      if (!redeemed || redeemed.length === 0) {
+        res.status(404).json({ error: 'not_found', message: 'Invalid or expired link code' });
+        return;
+      }
+
+      const userId = redeemed[0].user_id;
+
+      // Check if telegramUserId is already linked to another user
+      const { data: existingLink, error: existingError } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('telegram_user_id', telegramUserId)
+        .neq('id', userId)
+        .maybeSingle<{ id: string }>();
+
+      if (existingError) {
+        throw new Error(`Failed to check existing link: ${existingError.message}`);
+      }
+
+      if (existingLink) {
+        res.status(409).json({ error: 'conflict', message: 'Telegram user ID already linked to another account' });
+        return;
+      }
+
+      // Update the user's profile with telegram_user_id
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update({ telegram_user_id: telegramUserId })
+        .eq('id', userId);
+
+      if (updateError) {
+        throw new Error(`Failed to update profile: ${updateError.message}`);
+      }
+
+      // Clear the /me cache for this user
+      clearMeCache(userId);
+
+      res.json({ ok: true, telegramUserId });
+    } catch (err) {
+      res.status(500).json({
+        error: 'link_failed',
+        message: err instanceof Error ? err.message : 'Unable to link Telegram account',
+      });
+    }
+  });
+
+  /**
+   * GET /api/telegram/entitlement?telegramUserId=...
+   * Called by the Telegram bot to check a user's plan entitlement.
+   * Requires x-bot-secret header matching TELEGRAM_BOT_SECRET.
+   * Returns { plan, active, banned, email, createdAt, planExpiresAt, quota: { periodType, used, limit, remaining, unlimited } }
+   * Uses resolveEffectivePlan so expired subscriptions fall back to free.
+   * If not linked, returns 404 { error: 'not_found' }.
+   */
+  router.get('/telegram/entitlement', async (req: Response['req'], res: Response) => {
+    const botSecret = req.headers['x-bot-secret'];
+    if (!botSecret || typeof botSecret !== 'string') {
+      res.status(401).json({ error: 'unauthorized', message: 'Missing bot secret' });
+      return;
+    }
+
+    const expectedSecret = env.telegramBotSecret;
+    if (!expectedSecret) {
+      res.status(500).json({ error: 'bot_secret_not_configured', message: 'Bot secret not configured on server' });
+      return;
+    }
+
+    const providedBuffer = Buffer.from(botSecret);
+    const expectedBuffer = Buffer.from(expectedSecret);
+    if (providedBuffer.length !== expectedBuffer.length || !timingSafeEqual(providedBuffer, expectedBuffer)) {
+      res.status(401).json({ error: 'unauthorized', message: 'Invalid bot secret' });
+      return;
+    }
+
+    const telegramUserIdParam = req.query.telegramUserId;
+    if (!telegramUserIdParam || typeof telegramUserIdParam !== 'string') {
+      res.status(400).json({ error: 'bad_request', message: 'Missing telegramUserId' });
+      return;
+    }
+
+    const telegramUserId = Number.parseInt(telegramUserIdParam, 10);
+    if (!Number.isInteger(telegramUserId)) {
+      res.status(400).json({ error: 'bad_request', message: 'Invalid telegramUserId' });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      // Find the user by telegram_user_id
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('id, email, plan, plan_expires_at, is_super_admin, is_banned, created_at')
+        .eq('telegram_user_id', telegramUserId)
+        .maybeSingle<{
+          id: string;
+          email: string;
+          plan: string;
+          plan_expires_at: string | null;
+          is_super_admin: boolean;
+          is_banned: boolean;
+          created_at: string;
+        }>();
+
+      if (profileError) {
+        throw new Error(`Failed to fetch profile: ${profileError.message}`);
+      }
+
+      if (!profile) {
+        res.status(404).json({ error: 'not_found' });
+        return;
+      }
+
+      const planInfo = resolveEffectivePlan({
+        plan: profile.plan as PlanTier,
+        plan_expires_at: profile.plan_expires_at,
+        is_super_admin: profile.is_super_admin,
+      });
+
+      const quotaConfig = planInfo.quotaConfig;
+      let quotaResponse: {
+        periodType: 'day' | 'month';
+        used: number;
+        limit: number | null;
+        remaining: number | null;
+        unlimited: boolean;
+      };
+
+      if (planInfo.effectivePlan === 'max' || planInfo.isSuperAdmin) {
+        quotaResponse = {
+          periodType: 'month',
+          used: 0,
+          limit: null,
+          remaining: null,
+          unlimited: true,
+        };
+      } else if (quotaConfig.period) {
+        const now = new Date();
+        const periodKey = getCurrentPeriodKey(now, quotaConfig.period);
+        const { data: usageRow } = await supabase
+          .from('analysis_usage')
+          .select('count')
+          .eq('user_id', profile.id)
+          .eq('month', periodKey)
+          .maybeSingle<{ count: number }>();
+
+        const used = usageRow?.count ?? 0;
+        quotaResponse = buildQuotaSummary(periodKey, quotaConfig.period, quotaConfig.limit, used);
+      } else {
+        quotaResponse = {
+          periodType: 'month',
+          used: 0,
+          limit: null,
+          remaining: null,
+          unlimited: true,
+        };
+      }
+
+      res.json({
+        plan: planInfo.effectivePlan,
+        active: !profile.is_banned,
+        banned: profile.is_banned ?? false,
+        email: profile.email,
+        createdAt: profile.created_at,
+        planExpiresAt: profile.plan_expires_at,
+        quota: quotaResponse,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: 'entitlement_failed',
+        message: err instanceof Error ? err.message : 'Unable to fetch entitlement',
+      });
+    }
+  });
+
+  return router;
+}
+
+/**
+ * User router: /me/telegram/link-code (POST) and /me/telegram (DELETE)
+ * Requires authentication (req.user).
+ */
+export function createTelegramUserRouter() {
+  const router = Router();
+
+  /**
+   * POST /api/me/telegram/link-code
+   * Generate a single-use link code for the authenticated user to link their Telegram account.
+   * Returns the plain code (not the hash) so the user can send it to the bot.
+   * Code expires in 10 minutes.
+   * Before inserting, deletes any existing code for that user and expired rows.
+   * Stores only the SHA-256 hash. Never logs the code or the hash.
+   */
+  router.post('/me/telegram/link-code', async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      // Delete any existing code for this user (unique constraint on user_id allows only one)
+      await supabase.from('telegram_link_codes').delete().eq('user_id', user.id);
+
+      // Delete expired rows
+      await supabase.from('telegram_link_codes').delete().lt('expires_at', new Date().toISOString());
+
+      // Generate a random link code
+      const code = generateLinkCode();
+      const codeHash = hashCode(code);
+      const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS).toISOString();
+
+      // Insert the new code
+      const { error: insertError } = await supabase.from('telegram_link_codes').insert({
         user_id: user.id,
         code_hash: codeHash,
         expires_at: expiresAt,
-      }, { onConflict: 'user_id' });
+      });
 
-    if (upsertError) {
-      throw new Error(`Failed to store link code: ${upsertError.message}`);
+      if (insertError) {
+        throw new Error(`Failed to store link code: ${insertError.message}`);
+      }
+
+      res.json({ code, expiresAt });
+    } catch (err) {
+      res.status(500).json({
+        error: 'link_code_failed',
+        message: err instanceof Error ? err.message : 'Unable to generate link code',
+      });
+    }
+  });
+
+  /**
+   * DELETE /api/me/telegram
+   * Unlink the user's Telegram account.
+   * Sets profiles.telegram_user_id to null, clears the /me cache.
+   */
+  router.delete('/me/telegram', async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
+      return;
     }
 
-    res.json({ code, expiresAt });
-  } catch (err) {
-    res.status(500).json({
-      error: 'link_code_failed',
-      message: err instanceof Error ? err.message : 'Unable to generate link code',
-    });
-  }
-});
+    const supabase = getSupabaseAdmin();
+    if (!supabase) {
+      res.status(503).json({ error: 'supabase_not_configured' });
+      return;
+    }
+
+    try {
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update({ telegram_user_id: null })
+        .eq('id', user.id);
+
+      if (updateError) {
+        throw new Error(`Failed to unlink Telegram: ${updateError.message}`);
+      }
+
+      clearMeCache(user.id);
+
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: 'unlink_failed',
+        message: err instanceof Error ? err.message : 'Unable to unlink Telegram account',
+      });
+    }
+  });
+
+  return router;
+}
 
 /**
- * POST /api/telegram/link
- * Called by the Telegram bot to link a code to a telegram_user_id.
- * Requires x-bot-secret header matching TELEGRAM_BOT_SECRET.
- * Body: { code: string, telegramUserId: number }
- * Verifies hash and expiry, sets profiles.telegram_user_id, deletes the code.
+ * Cleanup expired link codes. Called from cron.
  */
-router.post('/telegram/link', async (req: Response['req'], res: Response) => {
-  const botSecret = req.headers['x-bot-secret'];
-  if (!botSecret || typeof botSecret !== 'string') {
-    res.status(401).json({ error: 'unauthorized', message: 'Missing bot secret' });
-    return;
-  }
-
-  // Constant-time comparison
-  const expectedSecret = env.telegramBotSecret;
-  if (!expectedSecret) {
-    res.status(500).json({ error: 'bot_secret_not_configured', message: 'Bot secret not configured on server' });
-    return;
-  }
-
-  const providedBuffer = Buffer.from(botSecret);
-  const expectedBuffer = Buffer.from(expectedSecret);
-  if (providedBuffer.length !== expectedBuffer.length || !timingSafeEqual(providedBuffer, expectedBuffer)) {
-    res.status(401).json({ error: 'unauthorized', message: 'Invalid bot secret' });
-    return;
-  }
-
-  const { code, telegramUserId } = req.body ?? {};
-  if (!code || typeof code !== 'string' || code.length !== 8) {
-    res.status(400).json({ error: 'bad_request', message: 'Invalid code format' });
-    return;
-  }
-  if (!telegramUserId || typeof telegramUserId !== 'number' || !Number.isInteger(telegramUserId)) {
-    res.status(400).json({ error: 'bad_request', message: 'Invalid telegramUserId' });
-    return;
-  }
-
+export async function cleanupExpiredTelegramLinkCodes(): Promise<number> {
   const supabase = getSupabaseAdmin();
   if (!supabase) {
-    res.status(503).json({ error: 'supabase_not_configured' });
-    return;
+    return 0;
   }
 
   try {
-    const codeHash = createHash('sha256').update(code).digest('hex');
-
-    // Find the link code
-    const { data: linkCode, error: findError } = await supabase
+    const { data, error } = await supabase
       .from('telegram_link_codes')
-      .select('user_id, code_hash, expires_at')
-      .eq('code_hash', codeHash)
-      .maybeSingle<{ user_id: string; code_hash: string; expires_at: string }>();
+      .delete()
+      .lt('expires_at', new Date().toISOString())
+      .select('id');
 
-    if (findError) {
-      throw new Error(`Failed to find link code: ${findError.message}`);
+    if (error) {
+      throw new Error(`Failed to cleanup expired telegram link codes: ${error.message}`);
     }
 
-    if (!linkCode) {
-      res.status(404).json({ error: 'not_found', message: 'Invalid or expired link code' });
-      return;
-    }
-
-    // Check expiry
-    if (new Date(linkCode.expires_at).getTime() < Date.now()) {
-      // Delete expired code
-      await supabase.from('telegram_link_codes').delete().eq('code_hash', codeHash);
-      res.status(410).json({ error: 'expired', message: 'Link code has expired' });
-      return;
-    }
-
-    // Check if telegramUserId is already linked to another user
-    const { data: existingLink, error: existingError } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('telegram_user_id', telegramUserId)
-      .neq('id', linkCode.user_id)
-      .maybeSingle<{ id: string }>();
-
-    if (existingError) {
-      throw new Error(`Failed to check existing link: ${existingError.message}`);
-    }
-
-    if (existingLink) {
-      res.status(409).json({ error: 'conflict', message: 'Telegram user ID already linked to another account' });
-      return;
-    }
-
-    // Update the user's profile with telegram_user_id
-    const { error: updateError } = await supabase
-      .from('profiles')
-      .update({ telegram_user_id: telegramUserId })
-      .eq('id', linkCode.user_id);
-
-    if (updateError) {
-      throw new Error(`Failed to update profile: ${updateError.message}`);
-    }
-
-    // Delete the used link code
-    await supabase.from('telegram_link_codes').delete().eq('code_hash', codeHash);
-
-    // Clear the /me cache for this user
-    clearMeCache(linkCode.user_id);
-
-    res.json({ ok: true, telegramUserId });
-  } catch (err) {
-    res.status(500).json({
-      error: 'link_failed',
-      message: err instanceof Error ? err.message : 'Unable to link Telegram account',
-    });
+    return data?.length ?? 0;
+  } catch {
+    return 0;
   }
-});
+}
 
-/**
- * GET /api/telegram/entitlement?telegramUserId=...
- * Called by the Telegram bot to check a user's plan entitlement.
- * Requires x-bot-secret header matching TELEGRAM_BOT_SECRET.
- * Returns { plan: 'free'|'pro'|'max', active: boolean, banned: boolean }
- * Uses resolveEffectivePlan so expired subscriptions fall back to free.
- */
-router.get('/telegram/entitlement', async (req: Response['req'], res: Response) => {
-  const botSecret = req.headers['x-bot-secret'];
-  if (!botSecret || typeof botSecret !== 'string') {
-    res.status(401).json({ error: 'unauthorized', message: 'Missing bot secret' });
-    return;
-  }
-
-  const expectedSecret = env.telegramBotSecret;
-  if (!expectedSecret) {
-    res.status(500).json({ error: 'bot_secret_not_configured', message: 'Bot secret not configured on server' });
-    return;
-  }
-
-  const providedBuffer = Buffer.from(botSecret);
-  const expectedBuffer = Buffer.from(expectedSecret);
-  if (providedBuffer.length !== expectedBuffer.length || !timingSafeEqual(providedBuffer, expectedBuffer)) {
-    res.status(401).json({ error: 'unauthorized', message: 'Invalid bot secret' });
-    return;
-  }
-
-  const telegramUserIdParam = req.query.telegramUserId;
-  if (!telegramUserIdParam || typeof telegramUserIdParam !== 'string') {
-    res.status(400).json({ error: 'bad_request', message: 'Missing telegramUserId' });
-    return;
-  }
-
-  const telegramUserId = Number.parseInt(telegramUserIdParam, 10);
-  if (!Number.isInteger(telegramUserId)) {
-    res.status(400).json({ error: 'bad_request', message: 'Invalid telegramUserId' });
-    return;
-  }
-
-  const supabase = getSupabaseAdmin();
-  if (!supabase) {
-    res.status(503).json({ error: 'supabase_not_configured' });
-    return;
-  }
-
-  try {
-    // Find the user by telegram_user_id
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, plan, plan_expires_at, is_super_admin, is_banned')
-      .eq('telegram_user_id', telegramUserId)
-      .maybeSingle<{ id: string; plan: string; plan_expires_at: string | null; is_super_admin: boolean; is_banned: boolean }>();
-
-    if (profileError) {
-      throw new Error(`Failed to fetch profile: ${profileError.message}`);
-    }
-
-    if (!profile) {
-      res.status(404).json({ error: 'not_found', message: 'Telegram user not linked' });
-      return;
-    }
-
-    const planInfo = resolveEffectivePlan({
-      plan: profile.plan as PlanTier,
-      plan_expires_at: profile.plan_expires_at,
-      is_super_admin: profile.is_super_admin,
-    });
-
-    res.json({
-      plan: planInfo.effectivePlan,
-      active: planInfo.effectivePlan !== 'free' || planInfo.isSuperAdmin,
-      banned: profile.is_banned ?? false,
-    });
-  } catch (err) {
-    res.status(500).json({
-      error: 'entitlement_failed',
-      message: err instanceof Error ? err.message : 'Unable to fetch entitlement',
-    });
-  }
-});
-
-export default router;
+export type { PlanTier, PlanQuotaConfig };

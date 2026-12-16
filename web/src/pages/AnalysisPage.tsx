@@ -205,7 +205,7 @@ export function AnalysisPage() {
 
           <div className="w-full">
             <MarketChart
-              symbol={selectedMarket?.tradingViewSymbol}
+              symbol={selectedMarket?.id}
               timeframe="15m"
               height={500}
               tradeSetup={overview && overview.direction && overview.entry !== null && overview.stop !== null ? {

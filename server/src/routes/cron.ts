@@ -5,6 +5,7 @@ import { tickFetchAndStore } from '../services/marketData.js';
 import { runPaymentWatcher, type PaymentWatcherSummary } from '../services/payments.js';
 import { refreshCalendar } from '../services/calendar.js';
 import { computeAllMarketOverviews } from '../services/marketOverview.js';
+import { cleanupExpiredTelegramLinkCodes } from '../routes/telegram.js';
 
 export interface CronRouteDeps {
   runPayments?: () => Promise<PaymentWatcherSummary>;
@@ -130,6 +131,18 @@ export function createCronRouter(deps: CronRouteDeps = {}) {
   });
 
   router.get('/tick', (_req, res) => void handleTick(_req, res, deps));
+
+  router.get('/cleanup-telegram-codes', async (_req: Request, res: Response) => {
+    try {
+      const deleted = await cleanupExpiredTelegramLinkCodes();
+      res.json({ ok: true, deleted, timestamp: new Date().toISOString() });
+    } catch (err) {
+      res.status(500).json({
+        error: 'cleanup_failed',
+        message: err instanceof Error ? err.message : 'Failed to cleanup expired telegram link codes',
+      });
+    }
+  });
 
   return router;
 }
