@@ -64,7 +64,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           return;
         }
         profile = await ensureProfile(supabase, user);
-        getUsage = (period: string) => getPeriodUsage(supabase, user.id, period);
+        getUsage = (period: string) => getPeriodUsage(supabase!, user.id, period);
       }
 
       const planInfo = resolveEffectivePlan(profile);
