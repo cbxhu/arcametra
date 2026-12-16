@@ -1,0 +1,39 @@
+name: SEO branch CI
+
+on:
+  push:
+    branches:
+      - seo/technical-seo-prerender
+    paths:
+      - "web/**"
+      - ".github/workflows/seo-branch-ci.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - ".github/workflows/seo-branch-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Test generated SEO pages
+        run: node scripts/seo-smoke-test.mjs

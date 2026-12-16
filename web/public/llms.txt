@@ -1,19 +1,34 @@
 # Arcametra
-> Rule-based ICT/SMC chart analysis for XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY. Informational only, not financial advice.
 
-## What it does
-- Live charts with entry, stop, targets and R:R from a rule-based engine (FVG, order blocks, liquidity, BOS/CHoCH)
+> Arcametra is a web platform for rule-based ICT/SMC market-structure analysis. It is an informational tool, not financial advice.
+
+## Supported markets
+- XAUUSD (Gold)
+- USOIL (Crude Oil)
+- BTCUSD (Bitcoin)
+- ETHUSD (Ethereum)
+- EURUSD
+- GBPUSD
+- USDJPY
+
+## Analysis concepts
+Arcametra's deterministic analysis engine evaluates candlestick data for market structure, fair value gaps (FVG), order blocks (OB), liquidity sweeps, break of structure (BOS), change of character (CHoCH), and potential entry models with invalidation levels and targets. Data may be delayed, incomplete, or inaccurate. No outcome is guaranteed.
+
+## Platform features
+- Market charts and rule-based analysis
+- Analysis explanations and AI chat assistance
 - Market news and economic calendar
-- Free plan: 3 analyses/day, 10 AI chat/day, free support bot + channel
-- Pro plan: 350 analyses/month, 20 AI chat/day, Pro support bot + channel
-- Max plan: Unlimited analyses, 40 AI chat/day, Pro support bot + channel
+- Free, Pro and Max account plans; current quotas and billing terms are shown in the product
 
-## Pages
+## Public pages
 - [Home](https://arcametra.vercel.app/)
 - [About](https://arcametra.vercel.app/about)
-- [Terms](https://arcametra.vercel.app/terms)
-- [Privacy](https://arcametra.vercel.app/privacy)
 - [Contact](https://arcametra.vercel.app/contact)
-- [Refund Policy](https://arcametra.vercel.app/refund-policy)
 - [ICT/SMC Basics](https://arcametra.vercel.app/learn/ict-smc-basics)
-- [How Arcametra Analyses](https://arcametra.vercel.app/learn/how-arcametra-analyses)
+- [How Arcametra Analyses Markets](https://arcametra.vercel.app/learn/how-arcametra-analyses)
+- [Privacy Policy](https://arcametra.vercel.app/privacy)
+- [Terms of Service](https://arcametra.vercel.app/terms)
+- [Refund Policy](https://arcametra.vercel.app/refund-policy)
+
+## Important
+Arcametra does not provide financial advice, investment recommendations, or guaranteed trading signals. Users are responsible for their decisions.

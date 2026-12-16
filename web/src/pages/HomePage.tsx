@@ -127,7 +127,7 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Live Market Preview */}
+        {/* Illustrative Market Examples */}
         <section id="markets" className="px-gutter-md md:px-page-margin py-section">
           <div className="max-w-7xl mx-auto">
             <div className="flex items-center justify-between gap-gutter-md mb-gutter-lg">
@@ -137,11 +137,12 @@ export function HomePage() {
                     <span className="material-symbols-outlined text-title-md" aria-hidden="true">trending_up</span>
                   </span>
                 </span>
-                <h2 className="font-headline text-headline-lg text-dark-on-surface">Live market preview</h2>
+                <h2 className="font-headline text-headline-lg text-dark-on-surface">Illustrative market examples</h2>
               </div>
-              <span className="font-mono text-label-sm text-dark-primary">LIVE</span>
+              <span className="font-mono text-label-sm text-dark-primary">EXAMPLES</span>
             </div>
 
+            <p className="mb-gutter-md font-body text-body-sm text-dark-on-surface-variant">Illustrative entry, stop and target levels for interface demonstration only. These are not live prices, current setups or trading recommendations.</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-gutter-md">
               {MARKETS.map((market) => (
                 <Card key={market.symbol} variant="elevated" className="neon-card-glow-sm overflow-hidden">
@@ -158,7 +159,7 @@ export function HomePage() {
                           <p className="font-mono text-label-sm text-dark-primary">{market.symbol}</p>
                         </div>
                       </div>
-                      <Badge variant="status-active">Live</Badge>
+                      <Badge variant="status-active">Example</Badge>
                     </div>
 
                     <div className="space-y-gutter-xs mb-gutter-md">
