@@ -699,8 +699,10 @@ function rankMarkers(
     .filter((m) => m.status !== 'mitigated' && m.status !== 'invalidated')
     .sort((a, b) => {
       // CISD is an explicit delivery-shift event and should remain visible.
-      if (a.kind === 'cisd' && b.kind !== 'cisd') return -1;
-      if (b.kind === 'cisd' && a.kind !== 'cisd') return 1;
+      const aDeliveryShift = a.kind === 'cisd' || a.kind === 'mss';
+      const bDeliveryShift = b.kind === 'cisd' || b.kind === 'mss';
+      if (aDeliveryShift && !bDeliveryShift) return -1;
+      if (bDeliveryShift && !aDeliveryShift) return 1;
 
       // 1. HTF aligned first
       const aAligned = computeHtfAlignment(a, a.htfTrend ?? 'range');
