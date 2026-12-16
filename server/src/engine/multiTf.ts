@@ -184,7 +184,7 @@ export function runMultiTfAnalysis(
 
   // Extract markers for each timeframe with top-down context
   const markers = extractAllMarkers(symbol, outputs, candlesMap, liquidity);
-  const fractal = buildFractalAnalysis(outputs, options?.primaryTimeframe ?? '15m');
+  const fractal = buildFractalAnalysis(outputs, options?.primaryTimeframe ?? '15m', markers);
 
   // Build meta
   const lastCandleTime = new Map<string, string>();
