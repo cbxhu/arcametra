@@ -11,7 +11,8 @@ import {
 } from '../components/ui';
 import { AdminTab } from '../components/ui/AdminTab';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
-import { fetchMe, fetchAnalyzeChart, type MarketOverviewResponse, type MeResponse, type AnalyzeChartResponse } from '../lib/api.js';
+import { fetchMe, runAnalysis, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse } from '../lib/api.js';
+import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
 import { MarketChips } from '../components/MarketChips.js';
@@ -52,6 +53,8 @@ export function AnalysisPage() {
 
   const [selectedMarketKey, setSelectedMarketKey] = useState<string>(validInitialMarket);
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
+  const [analysisResponse, setAnalysisResponse] = useState<AnalyzeSuccessResponse | null>(null);
+  const [selectedTimeframe, setSelectedTimeframe] = useState('15m');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [meData, setMeData] = useState<MeResponse | null>(me);
@@ -76,12 +79,13 @@ export function AnalysisPage() {
     void loadMe();
   }, [loadMe]);
 
-  const loadOverview = useCallback(async (marketKey: string) => {
+  const loadOverview = useCallback(async (marketKey: string, timeframe: string) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchAnalyzeChart(accessToken, marketKey);
-      setOverview(data.overview);
+      const data = await runAnalysis(accessToken, marketKey, timeframe);
+      setAnalysisResponse(data);
+      setOverview(toDeepAnalysisOverview(data, marketKey));
       // Update quota display from response
       setMeData((prev) => prev ? { ...prev, quota: data.quota, liveSessionQuota: data.liveSessionQuota } : null);
     } catch (err) {
@@ -91,6 +95,7 @@ export function AnalysisPage() {
         setError('Failed to analyze chart');
       }
       setOverview(null);
+      setAnalysisResponse(null);
     } finally {
       setLoading(false);
     }
@@ -99,12 +104,20 @@ export function AnalysisPage() {
   const handleMarketChange = (marketKey: string) => {
     // Clear overview when switching markets
     setOverview(null);
+    setAnalysisResponse(null);
     setError(null);
     setSelectedMarketKey(marketKey);
   };
 
+  const handleTimeframeChange = (timeframe: string) => {
+    setSelectedTimeframe(timeframe);
+    setOverview(null);
+    setAnalysisResponse(null);
+    setError(null);
+  };
+
   const handleAnalyze = async () => {
-    await loadOverview(selectedMarketKey);
+    await loadOverview(selectedMarketKey, selectedTimeframe);
   };
 
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
@@ -206,7 +219,8 @@ export function AnalysisPage() {
           <div className="w-full">
             <MarketChart
               symbol={selectedMarket?.id}
-              timeframe="15m"
+              timeframe={selectedTimeframe}
+              onTimeframeChange={handleTimeframeChange}
               height={500}
               tradeSetup={overview && overview.direction && overview.entry !== null && overview.stop !== null ? {
                 direction: overview.direction,
@@ -296,7 +310,7 @@ export function AnalysisPage() {
               news={overview.news}
               onDeepAnalysis={() => {
                 // Navigate to deep analysis with the overview in state
-                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey } });
+                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey, timeframe: selectedTimeframe, analysisResponse } });
               }}
             />
           </section>
