@@ -107,6 +107,20 @@ describe('runMultiTfAnalysis', () => {
     assert.ok(result.timeframes.has('1d'), 'has 1d');
   });
 
+  it('uses native candles for the individually selected higher timeframe', () => {
+    const base = createCandles15m(300);
+    const native1h = createCandles15m(300).map((c, index) => ({
+      ...c,
+      ts: new Date(Date.UTC(2025, 0, 1) + index * 60 * 60 * 1000),
+    }));
+    const result = runMultiTfAnalysis('XAUUSD', base, {
+      sourceCandles1h: native1h,
+      primaryTimeframe: '1h',
+    });
+    assert.equal(result.timeframes.get('1h')?.timeframe, '1h');
+    assert.equal(result.meta.lastCandleTime.get('1h'), native1h[native1h.length - 1].ts.toISOString());
+  });
+
   it('runs native 1m analysis with 15m parent context when 1m candles are supplied', () => {
     const base = createCandles15m(300);
     const start = base[0].ts.getTime();

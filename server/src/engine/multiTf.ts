@@ -119,6 +119,9 @@ export function runMultiTfAnalysis(
     newsEvents?: NewsEventLike[]; // calendar events for news layer (in-memory snapshot only)
     now?: Date | string; // reference time for news state (defaults to last candle time)
     sourceCandles1m?: EngineCandle[];
+    sourceCandles1h?: EngineCandle[];
+    sourceCandles4h?: EngineCandle[];
+    sourceCandles1d?: EngineCandle[];
     primaryTimeframe?: string;
   },
 ): MultiTfResult {
@@ -140,9 +143,11 @@ export function runMultiTfAnalysis(
   const recent15m = sourceCandles15m.slice(-cappedLookback);
 
   // Aggregate to higher timeframes
-  const candles1h = aggregateCandlesToTimeframe(sourceCandles15m, '1h').slice(-cappedLookback);
-  const candles4h = aggregateCandlesToTimeframe(sourceCandles15m, '4h').slice(-cappedLookback);
-  const candles1d = aggregateCandlesToTimeframe(sourceCandles15m, '1d').slice(-cappedLookback);
+  // Prefer native provider candles for the selected timeframe. Aggregation is
+  // only a fallback for non-selected context timeframes.
+  const candles1h = (options?.sourceCandles1h ?? aggregateCandlesToTimeframe(sourceCandles15m, '1h')).slice(-cappedLookback);
+  const candles4h = (options?.sourceCandles4h ?? aggregateCandlesToTimeframe(sourceCandles15m, '4h')).slice(-cappedLookback);
+  const candles1d = (options?.sourceCandles1d ?? aggregateCandlesToTimeframe(sourceCandles15m, '1d')).slice(-cappedLookback);
 
   // Reference time: last 15m candle time, or provided `now`
   const nowTime = now ?? (recent15m.length > 0 ? recent15m[recent15m.length - 1].ts : new Date());
