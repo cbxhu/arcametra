@@ -24,6 +24,7 @@ import {
   type LiquidityPool,
   type HTFContext,
 } from './liquidity.js';
+import { buildFractalAnalysis, type FractalAnalysis } from './fractalContext.js';
 
 export type { EngineMarker };
 export type { TopDownResult, LiquidityPool, HTFContext } from './liquidity.js';
@@ -43,6 +44,8 @@ export interface MultiTfResult {
   };
   // Top-down liquidity model
   liquidity: TopDownResult;
+  /** Cross-timeframe relationships for every detected ICT concept. */
+  fractal: FractalAnalysis;
 }
 
 /**
@@ -174,6 +177,7 @@ export function runMultiTfAnalysis(
 
   // Extract markers for each timeframe with top-down context
   const markers = extractAllMarkers(symbol, outputs, candlesMap, liquidity);
+  const fractal = buildFractalAnalysis(outputs, '15m');
 
   // Build meta
   const lastCandleTime = new Map<string, string>();
@@ -193,6 +197,7 @@ export function runMultiTfAnalysis(
       lookbackUsed: cappedLookback,
     },
     liquidity,
+    fractal,
   };
 }
 
