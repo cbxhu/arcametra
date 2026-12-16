@@ -1730,6 +1730,59 @@ test('POST /api/analyze allows max tier unlimited live session quota', async () 
   }
 });
 
+test('POST /api/analyze gives admins unlimited daily and live-session quotas', async () => {
+  const adminProfile = makeProfile(); // Ordinary admin: not marked is_super_admin.
+  let analysisCount = 0;
+  let quotaConsumed = false;
+
+  const server = await makeQuotaServer({
+    analyzeDeps: {
+      getProfile: async () => adminProfile,
+      isAdmin: async (userId) => userId === adminProfile.id,
+      getCandles: async () => [
+        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+      ],
+      consumeQuota: async () => {
+        quotaConsumed = true;
+        return { allowed: false, quota: buildQuotaSummary('2026-12-17', 'day', 3, 3) };
+      },
+      saveAnalysis: async ({ symbol, timeframe, resultJson, explanation }) => {
+        analysisCount += 1;
+        return {
+          id: `admin-analysis-${analysisCount}`,
+          symbol,
+          timeframe,
+          result_json: resultJson,
+          explanation,
+          created_at: new Date().toISOString(),
+        };
+      },
+    },
+  });
+
+  try {
+    for (let i = 1; i <= 5; i += 1) {
+      const res = await requestJson(server, '/api/analyze', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer valid-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+      });
+      assert.equal(res.status, 201, `admin analysis ${i} should succeed`);
+      assert.equal((res.body.quota as Record<string, unknown>).unlimited, true);
+      assert.equal((res.body.quota as Record<string, unknown>).used, 0);
+      assert.equal((res.body.liveSessionQuota as Record<string, unknown>).unlimited, true);
+      assert.equal((res.body.liveSessionQuota as Record<string, unknown>).used, 0);
+    }
+    assert.equal(analysisCount, 5);
+    assert.equal(quotaConsumed, false, 'admin analysis must not consume user quota');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('GET /api/signal-outcomes requires auth', async () => {
   const server = await startTestServer();
   try {
