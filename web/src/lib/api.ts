@@ -123,6 +123,8 @@ export interface EngineSetup {
   stop: number;
   targets: number[];
   rr: number;
+  confidence?: number;
+  postNews?: boolean;
 }
 
 export interface EngineOutput {
