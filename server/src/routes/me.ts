@@ -1,6 +1,5 @@
 import { Router, type Response } from 'express';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { TtlCache, cacheKey } from '../lib/cache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   buildQuotaSummary,
@@ -18,23 +17,8 @@ import { getLiveSessionQuota, type LiveSessionQuotaInfo } from '../lib/liveSessi
 
 export interface MeRouteDeps {
   getProfile?: (user: { id: string; email: string }) => Promise<ProfileRow>;
-  getUsage?: (userId: string, month: string) => Promise<number>;
+  getUsage?: (userId: string, period: string) => Promise<number>;
 }
-
-// Per-user /api/me cache: 60 seconds TTL. Reduces repeated Supabase reads
-// when the dashboard re-mounts or the user refreshes the page.
-const meCache = new TtlCache<string, {
-  profile: { id: string; email: string; telegramUserId: number | null; createdAt: string };
-  plan: {
-    stored: ProfileRow['plan'];
-    effective: string;
-    planExpiresAt: string | null;
-    quotaConfig: { period: 'day' | 'month' | null; limit: number | null };
-    isSuperAdmin: boolean;
-  };
-  quota: QuotaSummary;
-  liveSessionQuota: LiveSessionQuotaInfo;
-}>(60 * 1000);
 
 // Approximate response-byte egress tracking per endpoint (kept in memory only;
 // reset on process restart). Used by GET /api/me/egress so operators can
@@ -64,21 +48,13 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
       return;
     }
 
-    const key = cacheKey('me', user.id);
-    const cached = meCache.get(key);
-    if (cached) {
-      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
-      res.json(cached);
-      return;
-    }
-
     try {
       let profile: ProfileRow;
-      let getUsage: (() => Promise<number>) | undefined;
+      let getUsage: ((period: string) => Promise<number>) | undefined;
 
       if (deps.getProfile && deps.getUsage) {
         profile = await deps.getProfile(user);
-        getUsage = () => deps.getUsage!(user.id, getCurrentPeriodKey(new Date(), 'month'));
+        getUsage = (period: string) => deps.getUsage!(user.id, period);
       } else {
         const supabase = getSupabaseAdmin();
         if (!supabase) {
@@ -86,16 +62,23 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           return;
         }
         profile = await ensureProfile(supabase, user);
-        getUsage = () => getPeriodUsage(supabase, user.id, getCurrentPeriodKey(new Date(), 'month'));
+        getUsage = (period: string) => getPeriodUsage(supabase, user.id, period);
       }
 
       const planInfo = resolveEffectivePlan(profile);
-      // Super admins have no quota. Avoid reading historical usage so their
-      // dashboard always reports zero consumed rather than a misleading count.
-      const used = planInfo.isSuperAdmin ? 0 : await getUsage!();
-      const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-      const periodType = planInfo.quotaConfig.period ?? 'month';
-      const quota: QuotaSummary = buildQuotaSummary(period, periodType, planInfo.quotaConfig.limit, used);
+      // Read usage for the effective plan's actual quota period. Free plans
+      // use a UTC day key; Pro uses a UTC month key. Super admins bypass all
+      // analysis quotas regardless of their stored plan.
+      const quotaConfig = planInfo.isSuperAdmin
+        ? { period: null, limit: null }
+        : planInfo.quotaConfig;
+      const period = getCurrentPeriodKey(new Date(), quotaConfig.period);
+      const periodType = quotaConfig.period ?? 'month';
+      const used =
+        planInfo.isSuperAdmin || quotaConfig.period === null
+          ? 0
+          : await getUsage!(period);
+      const quota: QuotaSummary = buildQuotaSummary(period, periodType, quotaConfig.limit, used);
       const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
 
       const payload = {
@@ -109,16 +92,15 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           stored: planInfo.storedPlan,
           effective: planInfo.effectivePlan,
           planExpiresAt: planInfo.planExpiresAt,
-          quotaConfig: planInfo.quotaConfig,
+          quotaConfig,
           isSuperAdmin: planInfo.isSuperAdmin,
         },
         quota,
         liveSessionQuota,
       };
 
-      meCache.set(key, payload);
-
-      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
+      // Quota is mutable after every successful analysis; never cache this response.
+      res.set('Cache-Control', 'private, no-store');
       res.json(payload);
     } catch (err) {
       res.status(500).json({
@@ -197,9 +179,6 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
         return;
       }
 
-      // Clear the /api/me cache for this user so subsequent requests don't serve stale data.
-      clearMeCache(user.id);
-
       res.json({
         ok: true,
         message: 'Account and all associated data deleted permanently.',
@@ -216,13 +195,11 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
   return router;
 }
 
+
 /**
- * Clears the /api/me cache for a specific user (call after plan/quota changes).
+ * Backwards-compatible invalidation hook. /api/me responses are no-store and
+ * are no longer cached, so there is nothing to invalidate.
  */
-export function clearMeCache(userId?: string): void {
-  if (userId) {
-    meCache.delete(cacheKey('me', userId));
-  } else {
-    meCache.clear();
-  }
+export function clearMeCache(_userId?: string): void {
+  // Intentionally empty.
 }
