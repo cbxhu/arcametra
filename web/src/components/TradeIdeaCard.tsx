@@ -22,6 +22,8 @@ interface TradeIdeaCardProps {
     minutesUntil?: number | null;
   } | null;
   onDeepAnalysis?: () => void;
+  showDeepAnalysisAction?: boolean;
+  deepAnalysisLoading?: boolean;
 }
 
 /**
@@ -45,7 +47,10 @@ export function TradeIdeaCard({
   unavailableReason,
   news,
   onDeepAnalysis,
+  showDeepAnalysisAction = true,
+  deepAnalysisLoading = false,
 }: TradeIdeaCardProps) {
+  const safeTargets = Array.isArray(targets) ? targets.filter((target) => typeof target === 'number' && Number.isFinite(target)) : [];
   const isNewsBlocked = news?.blocked ?? false;
   const newsEvent = news?.eventTitle ? ` (${news.eventTitle})` : '';
   const updatedDate = new Date(updatedAt);
@@ -129,7 +134,7 @@ export function TradeIdeaCard({
           </div>
           <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
             <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Target 1</p>
-            <p className="font-display text-headline-md text-dark-primary mt-gutter-xs tabular-nums">{fmt(targets[0] ?? null)}</p>
+            <p className="font-display text-headline-md text-dark-primary mt-gutter-xs tabular-nums">{fmt(safeTargets[0] ?? null)}</p>
           </div>
           <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
             <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">R:R</p>
@@ -144,11 +149,11 @@ export function TradeIdeaCard({
         </div>
       )}
 
-      {targets.length > 1 && direction && (
+      {safeTargets.length > 1 && direction && (
         <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
           <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider mb-gutter-sm">Additional Targets</p>
           <div className="flex flex-wrap gap-gutter-sm">
-            {targets.slice(1).map((t, i) => (
+            {safeTargets.slice(1).map((t, i) => (
               <Chip key={i} variant="market">
                 TP{i + 2}: {fmt(t)}
               </Chip>
@@ -159,9 +164,9 @@ export function TradeIdeaCard({
 
       <div className="flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
         <span className="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">Updated {updatedTime}</span>
-        <Dialog>
+        {showDeepAnalysisAction && <Dialog>
           <DialogTrigger asChild>
-            <Button variant="secondary-accent" size="sm" disabled={!direction}>
+            <Button variant="secondary-accent" size="sm" disabled={!direction || deepAnalysisLoading}>
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
               Deep analysis (uses 1 more analysis)
             </Button>
@@ -193,7 +198,7 @@ export function TradeIdeaCard({
               </Button>
             </DialogFooter>
           </DialogContent>
-        </Dialog>
+        </Dialog>}
       </div>
     </div>
   );
