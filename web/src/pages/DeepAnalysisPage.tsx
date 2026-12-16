@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
@@ -35,6 +35,7 @@ export function DeepAnalysisPage() {
   const [error, setError] = useState<string | null>(null);
   const [deepAnalysisResult, setDeepAnalysisResult] = useState<MarketOverviewResponse | null>(null);
   const [deepLoading, setDeepLoading] = useState(false);
+  const deepRequestInFlight = useRef(false);
 
   // Deep analysis requires the originating overview. A direct visit or refresh
   // has no router state, so return to the analysis page instead of hanging.
@@ -44,7 +45,8 @@ export function DeepAnalysisPage() {
 
   // Load deep analysis if we have overview but not deep result
   const runDeepAnalysis = async () => {
-    if (!accessToken || !validMarketKey || deepLoading || deepAnalysisResult) return;
+    if (!accessToken || !validMarketKey || deepLoading || deepAnalysisResult || deepRequestInFlight.current) return;
+    deepRequestInFlight.current = true;
     setDeepLoading(true);
     setError(null);
     try {
@@ -59,6 +61,7 @@ export function DeepAnalysisPage() {
         setError('Failed to run deep analysis');
       }
     } finally {
+      deepRequestInFlight.current = false;
       setDeepLoading(false);
     }
   };
