@@ -35,7 +35,7 @@ export function TradeIdeaCard({
   direction,
   entry,
   stop,
-  targets,
+  targets = [],
   rr,
   confidence,
   bias,
