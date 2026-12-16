@@ -93,7 +93,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
       const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
       const periodType = planInfo.quotaConfig.period ?? 'month';
       const quota: QuotaSummary = buildQuotaSummary(period, periodType, planInfo.quotaConfig.limit, used);
-      const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.effectivePlan);
+      const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
 
       const payload = {
         profile: {
