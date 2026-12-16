@@ -1,0 +1,187 @@
+import type { EngineOutput } from './ictSmc.js';
+
+export type FractalScope = 'internal' | 'external' | 'overlapping' | 'unknown';
+export type FractalAlignment = 'aligned' | 'countertrend' | 'neutral';
+export type FractalConceptKind = 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level';
+
+export interface FractalRange {
+  high: number;
+  low: number;
+  equilibrium: number;
+}
+
+export interface FractalConcept {
+  id: string;
+  kind: FractalConceptKind;
+  timeframe: string;
+  priceHigh: number;
+  priceLow: number;
+  timestamp: string | null;
+  direction: 'long' | 'short' | null;
+  status: 'active' | 'mitigated' | 'swept' | 'taken' | 'unknown';
+  label: string;
+  parentTimeframe: string | null;
+  scope: FractalScope;
+  alignment: FractalAlignment;
+  parentTrend: EngineOutput['trend'] | null;
+}
+
+export interface FractalTimeframeContext {
+  timeframe: string;
+  trend: EngineOutput['trend'];
+  dealingRange: FractalRange | null;
+  parentTimeframe: string | null;
+  concepts: FractalConcept[];
+}
+
+export interface FractalAnalysis {
+  primaryTimeframe: string;
+  contexts: Record<string, FractalTimeframeContext>;
+  concepts: FractalConcept[];
+}
+
+const TIMEFRAME_MINUTES: Record<string, number> = {
+  '1m': 1,
+  '5m': 5,
+  '15m': 15,
+  '1h': 60,
+  '4h': 240,
+  '1d': 1440,
+};
+
+function timeframeRank(timeframe: string): number {
+  return TIMEFRAME_MINUTES[timeframe] ?? 0;
+}
+
+function getParentTimeframe(timeframe: string, available: string[]): string | null {
+  const currentRank = timeframeRank(timeframe);
+  return available
+    .filter((candidate) => timeframeRank(candidate) > currentRank)
+    .sort((a, b) => timeframeRank(a) - timeframeRank(b))[0] ?? null;
+}
+
+function getDealingRange(output: EngineOutput): FractalRange | null {
+  const highs = output.levels
+    .filter((level) => level.type === 'swing_high' || level.type === 'resistance')
+    .map((level) => level.price)
+    .filter(Number.isFinite);
+  const lows = output.levels
+    .filter((level) => level.type === 'swing_low' || level.type === 'support')
+    .map((level) => level.price)
+    .filter(Number.isFinite);
+
+  if (highs.length === 0 || lows.length === 0) return null;
+  const high = Math.max(...highs);
+  const low = Math.min(...lows);
+  if (!(high > low)) return null;
+  return { high, low, equilibrium: (high + low) / 2 };
+}
+
+function classifyScope(
+  priceHigh: number,
+  priceLow: number,
+  range: FractalRange | null,
+): FractalScope {
+  if (!range) return 'unknown';
+  if (priceLow >= range.low && priceHigh <= range.high) return 'internal';
+  if (priceLow > range.high || priceHigh < range.low) return 'external';
+  return 'overlapping';
+}
+
+function classifyAlignment(
+  direction: 'long' | 'short' | null,
+  trend: EngineOutput['trend'] | null,
+): FractalAlignment {
+  if (!direction || !trend || trend === 'range') return 'neutral';
+  return (direction === 'long' && trend === 'bullish') ||
+    (direction === 'short' && trend === 'bearish')
+    ? 'aligned'
+    : 'countertrend';
+}
+
+/**
+ * Relates already-detected ICT concepts to the nearest available higher
+ * timeframe. It does not invent signals or force lower-timeframe direction
+ * to match higher-timeframe trend; it records the relationship for the
+ * decision/explanation layers.
+ */
+export function buildFractalAnalysis(
+  outputs: Map<string, EngineOutput>,
+  primaryTimeframe: string,
+): FractalAnalysis {
+  const available = [...outputs.keys()].sort((a, b) => timeframeRank(a) - timeframeRank(b));
+  const contexts: Record<string, FractalTimeframeContext> = {};
+  const allConcepts: FractalConcept[] = [];
+
+  for (const timeframe of available) {
+    const output = outputs.get(timeframe);
+    if (!output) continue;
+
+    const parentTimeframe = getParentTimeframe(timeframe, available);
+    const parentOutput = parentTimeframe ? outputs.get(parentTimeframe) ?? null : null;
+    const parentRange = parentOutput ? getDealingRange(parentOutput) : null;
+    const concepts: FractalConcept[] = [];
+
+    const add = (
+      id: string,
+      kind: FractalConceptKind,
+      priceHigh: number,
+      priceLow: number,
+      timestamp: string | null,
+      direction: 'long' | 'short' | null,
+      status: FractalConcept['status'],
+      label: string,
+    ) => {
+      const concept: FractalConcept = {
+        id,
+        kind,
+        timeframe,
+        priceHigh,
+        priceLow,
+        timestamp,
+        direction,
+        status,
+        label,
+        parentTimeframe,
+        scope: classifyScope(priceHigh, priceLow, parentRange),
+        alignment: classifyAlignment(direction, parentOutput?.trend ?? null),
+        parentTrend: parentOutput?.trend ?? null,
+      };
+      concepts.push(concept);
+      allConcepts.push(concept);
+    };
+
+    output.structure.forEach((event, index) => add(
+      `${timeframe}:structure:${event.ts}:${index}`,
+      'structure', event.price, event.price, event.ts, null, 'active', event.type,
+    ));
+
+    output.zones.forEach((zone, index) => add(
+      `${timeframe}:${zone.type}:${zone.startTs}:${index}`,
+      zone.type === 'ob' ? 'order_block' : 'fair_value_gap',
+      zone.top, zone.bottom, zone.startTs, zone.direction,
+      zone.mitigated ? 'mitigated' : 'active', zone.type.toUpperCase(),
+    ));
+
+    output.liquidity.forEach((pool, index) => add(
+      `${timeframe}:liquidity:${pool.price}:${index}`,
+      'liquidity', pool.price, pool.price, null, null,
+      pool.swept ? 'swept' : 'active', pool.swept ? 'Swept liquidity' : 'Liquidity',
+    ));
+
+    output.levels.forEach((level, index) => add(
+      `${timeframe}:level:${level.type}:${level.price}:${index}`,
+      'level', level.price, level.price, null, null, 'unknown', level.type,
+    ));
+
+    contexts[timeframe] = {
+      timeframe,
+      trend: output.trend,
+      dealingRange: getDealingRange(output),
+      parentTimeframe,
+      concepts,
+    };
+  }
+
+  return { primaryTimeframe, contexts, concepts: allConcepts };
+}
