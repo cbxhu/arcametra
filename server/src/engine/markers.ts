@@ -27,6 +27,7 @@ export type MarkerKind =
   | 'swing_low'
   | 'bos'
   | 'choch'
+  | 'cisd'
   | 'fvg'
   | 'ob'
   | 'breaker'
@@ -420,6 +421,88 @@ export function extractInternalTriggerMarkers(
 }
 
 /**
+ * Detect CISD after a confirmed swing-liquidity sweep.
+ *
+ * Convention: use the open of the first candle in the final consecutive
+ * same-direction delivery run into the sweep; confirm only on a later candle
+ * close through that open. A fresh extreme beyond the sweep extreme cancels
+ * the candidate. This is a candle-close event, distinct from MSS/CHoCH.
+ */
+export function extractCisdMarkers(
+  symbol: string,
+  timeframe: string,
+  candles: EngineCandle[],
+  htfTrend: 'bullish' | 'bearish' | 'range' = 'range',
+): EngineMarker[] {
+  const markers: EngineMarker[] = [];
+  const swingSize = 3;
+  if (candles.length < swingSize * 2 + 4) return markers;
+  const seen = new Set<string>();
+
+  for (let pivot = swingSize; pivot < candles.length - swingSize; pivot += 1) {
+    const point = candles[pivot];
+    const isSwingLow =
+      candles.slice(pivot - swingSize, pivot).every((c) => point.low < c.low) &&
+      candles.slice(pivot + 1, pivot + swingSize + 1).every((c) => point.low <= c.low);
+    const isSwingHigh =
+      candles.slice(pivot - swingSize, pivot).every((c) => point.high > c.high) &&
+      candles.slice(pivot + 1, pivot + swingSize + 1).every((c) => point.high >= c.high);
+    if (!isSwingLow && !isSwingHigh) continue;
+
+    for (let sweepIndex = pivot + swingSize + 1; sweepIndex < candles.length - 1; sweepIndex += 1) {
+      const sweep = candles[sweepIndex];
+      const bullishSweep = isSwingLow && sweep.low < point.low && sweep.close > point.low;
+      const bearishSweep = isSwingHigh && sweep.high > point.high && sweep.close < point.high;
+      if (!bullishSweep && !bearishSweep) continue;
+
+      const bearishRun = bullishSweep;
+      let runEnd = sweepIndex;
+      const sweepBodyMatches = bearishRun ? sweep.close < sweep.open : sweep.close > sweep.open;
+      if (!sweepBodyMatches) runEnd -= 1;
+      if (runEnd <= pivot) continue;
+
+      const bodyMatches = (c: EngineCandle) => bearishRun ? c.close < c.open : c.close > c.open;
+      if (!bodyMatches(candles[runEnd])) continue;
+      let runStart = runEnd;
+      while (runStart > pivot + 1 && bodyMatches(candles[runStart - 1])) runStart -= 1;
+
+      const referenceOpen = candles[runStart].open;
+      const sweepExtreme = bearishRun ? sweep.low : sweep.high;
+      let confirmationIndex = -1;
+      for (let i = sweepIndex + 1; i < candles.length; i += 1) {
+        const candle = candles[i];
+        if (bearishRun ? candle.low < sweepExtreme : candle.high > sweepExtreme) break;
+        if (bearishRun ? candle.close > referenceOpen : candle.close < referenceOpen) {
+          confirmationIndex = i;
+          break;
+        }
+      }
+      if (confirmationIndex < 0) continue;
+
+      const direction = bullishSweep ? 'long' : 'short';
+      const id = generateMarkerId(symbol, timeframe, 'cisd', referenceOpen, candles[confirmationIndex].ts.toISOString());
+      if (seen.has(id)) break;
+      seen.add(id);
+      markers.push({
+        id,
+        kind: 'cisd',
+        timeframe,
+        direction,
+        priceRange: { top: referenceOpen, bottom: referenceOpen, mid: referenceOpen },
+        timeRange: { start: candles[runStart].ts.toISOString(), end: null },
+        status: 'fresh',
+        confirmedAt: candles[confirmationIndex].ts.toISOString(),
+        reason: `${direction === 'long' ? 'Bullish' : 'Bearish'} CISD: candle closed through the delivery-run open after a liquidity sweep`,
+        htfTrend,
+      });
+      break;
+    }
+  }
+
+  return markers;
+}
+
+/**
  * Extract dealing range markers (premium/discount/equilibrium).
  */
 function extractDealingRangeMarkers(
@@ -596,7 +679,7 @@ export function extractMarkers(
   const currentPrice = candles[candles.length - 1]?.close ?? 0;
 
   // Timeframe priority: 15m > 1h > 4h > 1d (lower number = higher priority)
-  const timeframePriority: Record<string, number> = { '15m': 1, '1h': 2, '4h': 3, '1d': 4 };
+  const timeframePriority: Record<string, number> = { '1m': 0, '15m': 1, '1h': 2, '4h': 3, '1d': 4 };
 
   // Extract all marker types
   const dealingRange = output.levels.find((l) => l.type === 'equilibrium')?.price ?? null;
@@ -612,6 +695,7 @@ export function extractMarkers(
     ...(timeframe !== '15m' ? extractStructureMarkers(symbol, timeframe, output, candles) : []),
     ...extractZoneMarkers(symbol, timeframe, output, candles),
     ...extractLiquidityMarkers(symbol, timeframe, output, candles),
+    ...extractCisdMarkers(symbol, timeframe, candles, output.htfTrend ?? 'range'),
     ...extractDealingRangeMarkers(symbol, timeframe, output, candles),
     ...extractBreakerMarkers(symbol, timeframe, output, candles),
   ];
