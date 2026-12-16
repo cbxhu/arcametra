@@ -1,8 +1,9 @@
 import type { EngineOutput } from './ictSmc.js';
+import type { EngineMarker } from './markers.js';
 
 export type FractalScope = 'internal' | 'external' | 'overlapping' | 'unknown';
 export type FractalAlignment = 'aligned' | 'countertrend' | 'neutral';
-export type FractalConceptKind = 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level';
+export type FractalConceptKind = 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level' | 'breaker' | 'premium' | 'discount' | 'equilibrium' | 'session_level' | 'internal_trigger' | 'swing' | 'equal_level' | 'pd_array';
 
 export interface FractalRange {
   high: number;
@@ -108,6 +109,7 @@ function classifyAlignment(
 export function buildFractalAnalysis(
   outputs: Map<string, EngineOutput>,
   primaryTimeframe: string,
+  markers?: Map<string, EngineMarker[]>,
 ): FractalAnalysis {
   const available = [...outputs.keys()].sort((a, b) => timeframeRank(a) - timeframeRank(b));
   const contexts: Record<string, FractalTimeframeContext> = {};
@@ -151,28 +153,57 @@ export function buildFractalAnalysis(
       allConcepts.push(concept);
     };
 
-    output.structure.forEach((event, index) => add(
-      `${timeframe}:structure:${event.ts}:${index}`,
-      'structure', event.price, event.price, event.ts, null, 'active', event.type,
-    ));
+    const timeframeMarkers = markers?.get(timeframe);
+    if (timeframeMarkers) {
+      for (const marker of timeframeMarkers) {
+        const markerKind: FractalConceptKind =
+          marker.kind === 'ob' ? 'order_block' :
+          marker.kind === 'fvg' ? 'fair_value_gap' :
+          marker.kind === 'bos' || marker.kind === 'choch' ? 'structure' :
+          marker.kind === 'sweep' || marker.kind.startsWith('liquidity_pool') ? 'liquidity' :
+          marker.kind === 'breaker' ? 'breaker' :
+          marker.kind === 'premium' ? 'premium' :
+          marker.kind === 'discount' ? 'discount' :
+          marker.kind === 'equilibrium' ? 'equilibrium' :
+          marker.kind === 'session_level' ? 'session_level' :
+          marker.kind === 'internal_trigger' ? 'internal_trigger' :
+          marker.kind === 'swing_high' || marker.kind === 'swing_low' ? 'swing' :
+          marker.kind === 'eqh' || marker.kind === 'eql' ? 'equal_level' : 'pd_array';
+        const status: FractalConcept['status'] =
+          marker.poolStatus === 'swept' ? 'swept' :
+          marker.poolStatus === 'taken' ? 'taken' :
+          marker.status === 'mitigated' ? 'mitigated' :
+          marker.status === 'invalidated' ? 'unknown' : 'active';
+        add(
+          marker.id, markerKind, marker.priceRange.top, marker.priceRange.bottom,
+          marker.timeRange.start, marker.direction === 'neutral' ? null : marker.direction,
+          status, marker.reason,
+        );
+      }
+    } else {
+      output.structure.forEach((event, index) => add(
+        `${timeframe}:structure:${event.ts}:${index}`,
+        'structure', event.price, event.price, event.ts, null, 'active', event.type,
+      ));
 
-    output.zones.forEach((zone, index) => add(
-      `${timeframe}:${zone.type}:${zone.startTs}:${index}`,
-      zone.type === 'ob' ? 'order_block' : 'fair_value_gap',
-      zone.top, zone.bottom, zone.startTs, zone.direction,
-      zone.mitigated ? 'mitigated' : 'active', zone.type.toUpperCase(),
-    ));
+      output.zones.forEach((zone, index) => add(
+        `${timeframe}:${zone.type}:${zone.startTs}:${index}`,
+        zone.type === 'ob' ? 'order_block' : 'fair_value_gap',
+        zone.top, zone.bottom, zone.startTs, zone.direction,
+        zone.mitigated ? 'mitigated' : 'active', zone.type.toUpperCase(),
+      ));
 
-    output.liquidity.forEach((pool, index) => add(
-      `${timeframe}:liquidity:${pool.price}:${index}`,
-      'liquidity', pool.price, pool.price, null, null,
-      pool.swept ? 'swept' : 'active', pool.swept ? 'Swept liquidity' : 'Liquidity',
-    ));
+      output.liquidity.forEach((pool, index) => add(
+        `${timeframe}:liquidity:${pool.price}:${index}`,
+        'liquidity', pool.price, pool.price, null, null,
+        pool.swept ? 'swept' : 'active', pool.swept ? 'Swept liquidity' : 'Liquidity',
+      ));
 
-    output.levels.forEach((level, index) => add(
-      `${timeframe}:level:${level.type}:${level.price}:${index}`,
-      'level', level.price, level.price, null, null, 'unknown', level.type,
-    ));
+      output.levels.forEach((level, index) => add(
+        `${timeframe}:level:${level.type}:${level.price}:${index}`,
+        'level', level.price, level.price, null, null, 'unknown', level.type,
+      ));
+    }
 
     contexts[timeframe] = {
       timeframe,
