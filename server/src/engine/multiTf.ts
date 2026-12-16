@@ -151,7 +151,7 @@ export function runMultiTfAnalysis(
   const outputs = new Map<string, EngineOutput>();
   const recent1m = options?.sourceCandles1m?.slice(-cappedLookback) ?? [];
   if (recent1m.length > 0) {
-    outputs.set('1m', analyzeIctSmcWithHtfBias(symbol, '1m', recent1m, recent15m, swingSize, newsEvents, nowTime));
+    outputs.set('1m', analyzeIctSmcWithHtfBias(symbol, '1m', recent1m, recent15m, swingSize, newsEvents, nowTime, false));
   }
 
   // 1d - highest, no HTF bias
