@@ -3,13 +3,12 @@ import { Mail, ShieldCheck, Lock, ArrowRight, Send, RefreshCw, UserPlus } from '
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { Button, Input } from '../components/ui';
 
-type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'verify-reset-code' | 'reset-password' | 'verify-otp';
+type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'verify-reset-code' | 'verify-otp';
 
 export function AuthCard() {
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -178,41 +177,6 @@ export function AuthCard() {
   };
 
   /*──────────────────────────────────────────────
-   * Reset password (from recovery link)
-   *─────────────────────────────────────────────*/
-  const handleResetPassword = async (e: FormEvent) => {
-    e.preventDefault();
-    clearMessages();
-    const newPwd = password.trim();
-    const confirmPwd = confirmPassword.trim();
-    if (!newPwd || newPwd.length < 6) {
-      setError('Please enter a new password (at least 6 characters).');
-      return;
-    }
-    if (newPwd !== confirmPwd) {
-      setError('Passwords do not match.');
-      return;
-    }
-
-    setBusy(true);
-    const { error: updateError } = await client.auth.updateUser({ password: newPwd });
-    setBusy(false);
-
-    if (updateError) {
-      setError(updateError.message);
-      return;
-    }
-
-    // Sign out after password reset so the user signs in fresh with the new password.
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
-
-    setMessage('Password reset successful. You can now sign in with your new password.');
-    switchMode('signin');
-  };
-
-  /*──────────────────────────────────────────────
    * OTP (email code) — alternative login method
    *─────────────────────────────────────────────*/
   const sendOtpCode = async (targetEmail: string) => {
@@ -269,12 +233,14 @@ export function AuthCard() {
       return;
     }
 
-    // If this was a reset-code verification, move to the reset-password form.
-    // Otherwise (sign-in OTP), session is propagated via onAuthStateChange;
-    // LoginPage auto-redirects to /analysis once session && me are ready.
+    // If this was a reset-code verification, the OTP verification already
+    // created an authenticated session. onAuthStateChange in AuthProvider
+    // propagates it and LoginPage auto-redirects to /workspace. No password
+    // change screen is shown — the user is straightly logged in.
     if (mode === 'verify-reset-code') {
-      setMode('reset-password');
-      setMessage('Code verified. Enter your new password below.');
+      setMessage('Code verified. You are now signed in.');
+      setOtpCode('');
+      setOtpSent(false);
     }
   };
 
@@ -291,14 +257,13 @@ export function AuthCard() {
       if (tokenHash) {
         void client.auth.verifyOtp({ token_hash: tokenHash, type: type as any }).then(() => {
           window.history.replaceState({}, document.title, window.location.pathname);
-          setMode('reset-password');
           setMessage(
-            'Recovery link verified. Please enter and confirm your new password below.',
+            'Recovery link verified. You are now signed in.',
           );
         });
       } else {
-        setMode('reset-password');
         window.history.replaceState({}, document.title, window.location.pathname);
+        setMode('forgot-password');
       }
     }
   }, [supabase]);
@@ -344,8 +309,6 @@ export function AuthCard() {
           ? 'Sign in to Arcametra'
           : mode === 'forgot-password'
           ? 'Reset your password'
-          : mode === 'reset-password'
-          ? 'Set a new password'
           : 'Verify your code'}
       </h1>
 
@@ -355,11 +318,9 @@ export function AuthCard() {
           : isSignIn
           ? 'Sign in with your email and password, or use Google.'
           : mode === 'forgot-password'
-          ? "Enter your email and we'll send a 6-digit verification code to reset your password."
+          ? "Enter your email and we'll send a 6-digit verification code. Enter the code on the next screen to sign in without a password."
           : mode === 'verify-reset-code'
-          ? 'Enter the 6-digit code sent to your email to verify and reset your password.'
-          : mode === 'reset-password'
-          ? 'Enter your new password below to complete the reset.'
+          ? 'Enter the 6-digit code sent to your email to sign in.'
           : 'Enter the 6-digit code sent to your email to sign in.'}
       </p>
 
@@ -591,37 +552,6 @@ export function AuthCard() {
               Sign in instead
             </Button>
           </p>
-        </form>
-      )}
-
-      {/* ── Reset password form ── */}
-      {mode === 'reset-password' && (
-        <form onSubmit={handleResetPassword} className="space-y-gutter-md">
-          <Input
-            type="password"
-            label="New password"
-            placeholder="••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            disabled={busy}
-            required
-            autoComplete="new-password"
-            minLength={6}
-          />
-          <Input
-            type="password"
-            label="Confirm new password"
-            placeholder="••••••"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            disabled={busy}
-            required
-            autoComplete="new-password"
-            minLength={6}
-          />
-          <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
-            {busy ? 'Resetting...' : <><Lock className="w-4 h-4" aria-hidden="true" /> Reset password</>}
-          </Button>
         </form>
       )}
 
