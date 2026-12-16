@@ -185,9 +185,10 @@ describe('source-level checks: market overview page structure', () => {
     assert.ok(marketChartSrc.includes('drawMarkers'), 'expected markers drawing');
   });
 
-  test('AnalysisPage loads market overview via analyze-chart', () => {
-    assert.ok(pageSrc.includes('fetchAnalyzeChart'), 'expected analyze chart fetch');
-    assert.ok(pageSrc.includes('loadOverview'), 'expected load overview function');
+  test('AnalysisPage analyzes the selected chart timeframe', () => {
+    assert.ok(pageSrc.includes('runAnalysis(accessToken, marketKey, timeframe)'), 'expected engine analysis with selected timeframe');
+    assert.ok(pageSrc.includes('onTimeframeChange={handleTimeframeChange}'), 'expected chart timeframe callback');
+    assert.ok(pageSrc.includes('timeframe={selectedTimeframe}'), 'expected selected timeframe on chart');
   });
 
   test('AnalysisPage shows data status badges (live/stale/unavailable)', () => {
