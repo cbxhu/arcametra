@@ -436,7 +436,7 @@ export function extractCisdMarkers(
 ): EngineMarker[] {
   const markers: EngineMarker[] = [];
   const swingSize = 3;
-  if (candles.length < swingSize * 2 + 4) return markers;
+  if (candles.length < swingSize * 2 + 2) return markers;
   const seen = new Set<string>();
 
   for (let pivot = swingSize; pivot < candles.length - swingSize; pivot += 1) {
