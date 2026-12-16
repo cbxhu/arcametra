@@ -32,7 +32,7 @@ import {
   type ConsumeQuotaResult,
   type ProfileRow,
 } from '../services/plans.js';
-import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
+import { deterministicExplanation, generateDeepLlmExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { fetchBiquoteOhlc } from '../services/marketData.js';
 import { llmFriendlyError } from '../lib/llm.js';
 import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
@@ -293,6 +293,37 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
 
+      const deepAnalysisContext = {
+        timeframes: Object.fromEntries(
+          Array.from(multiTfResult.timeframes.entries()).map(([tf, output]) => [tf, {
+            trend: output.trend,
+            levels: output.levels.slice(0, 20),
+            zones: output.zones.slice(0, 20),
+            liquidity: output.liquidity.slice(0, 20),
+            structure: output.structure.slice(-20),
+            setups: output.setups.slice(0, 8),
+            news: output.news,
+          }]),
+        ),
+        markers: Object.fromEntries(
+          Array.from(multiTfResult.markers.entries()).map(([tf, markers]) => [tf, markers.slice(-40)]),
+        ),
+        fractal: multiTfResult.fractal,
+        liquidity: {
+          pools: multiTfResult.liquidity.liquidityPools.slice(0, 40),
+          contexts: Object.fromEntries(
+            Array.from(multiTfResult.liquidity.contexts.entries()).map(([tf, context]) => [tf, {
+              timeframe: context.timeframe,
+              bias: context.bias,
+              dealingRange: context.dealingRange,
+              limitedData: context.limitedData,
+            }]),
+          ),
+          setupFlow: multiTfResult.liquidity.setupFlow,
+        },
+      };
+      const isDeepAnalysis = req.body?.analysisMode === 'deep';
+
       const resultJson = {
         ...requestedOutput,
         markers: requestedMarkers,
@@ -303,9 +334,10 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         },
       } as unknown as Record<string, unknown>;
 
-      const explanation =
-        (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
-        deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
+      const explanation = isDeepAnalysis
+        ? await generateDeepLlmExplanation(requestedOutput, rawSymbol, rawTimeframe, deepAnalysisContext)
+        : (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
+          deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
 
       // Consume quota only after the analysis succeeded.
       let quotaResult: ConsumeQuotaResult;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   generateContent,
+  getLlmProviderOrder,
   generateStrictJson,
   isVisionAvailable,
   checkUserCooldown,
@@ -233,4 +234,23 @@ test('isVisionAvailable returns true when Groq vision configured', () => {
   assert.strictEqual(isVisionAvailable(), true);
   delete process.env.GROQ_API_KEY;
   delete process.env.GROQ_VISION_MODEL;
+});
+
+test('provider fallback order prefers the configured primary and uses the other configured key', () => {
+  assert.deepStrictEqual(
+    getLlmProviderOrder({ preferred: 'groq', groqAvailable: true, nvidiaAvailable: true }),
+    ['groq', 'nvidia'],
+  );
+  assert.deepStrictEqual(
+    getLlmProviderOrder({ preferred: 'nvidia', groqAvailable: true, nvidiaAvailable: true }),
+    ['nvidia', 'groq'],
+  );
+  assert.deepStrictEqual(
+    getLlmProviderOrder({ preferred: 'groq', groqAvailable: false, nvidiaAvailable: true }),
+    ['nvidia'],
+  );
+  assert.deepStrictEqual(
+    getLlmProviderOrder({ groqAvailable: false, nvidiaAvailable: false }),
+    [],
+  );
 });

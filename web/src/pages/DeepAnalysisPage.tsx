@@ -51,7 +51,7 @@ export function DeepAnalysisPage() {
     setDeepLoading(true);
     setError(null);
     try {
-      const result = await runAnalysis(accessToken, validMarketKey, activeTimeframe);
+      const result = await runAnalysis(accessToken, validMarketKey, activeTimeframe, 'deep');
       setDeepAnalysisResult(toDeepAnalysisOverview(result, validMarketKey));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to run deep analysis. Please try again.');
@@ -166,6 +166,21 @@ export function DeepAnalysisPage() {
           </section>
         )}
 
+
+
+        {deepAnalysisResult && (
+          <section aria-labelledby="deep-analysis-explanation" className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-5 md:p-6">
+            <h2 id="deep-analysis-explanation" className="font-headline text-title-lg text-dark-on-surface">
+              Why the engine selected this setup
+            </h2>
+            <p className="mt-1 font-body text-body-sm text-dark-on-surface-variant">
+              Full AI explanation grounded in detected evidence across timeframes.
+            </p>
+            <div className="mt-5 whitespace-pre-wrap break-words font-body text-body-md leading-relaxed text-dark-on-surface">
+              {deepAnalysisResult.explanation}
+            </div>
+          </section>
+        )}
 
         {error && (
           <div role="alert" className="flex items-center gap-gutter-sm rounded-lg border border-dark-error/30 bg-dark-error/10 p-4 text-dark-error">

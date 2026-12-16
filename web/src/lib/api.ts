@@ -428,6 +428,7 @@ export async function runAnalysis(
   accessToken: string,
   symbol: string,
   timeframe: string,
+  analysisMode: 'standard' | 'deep' = 'standard',
 ): Promise<AnalyzeSuccessResponse> {
   const res = await fetch(`${webEnv.apiUrl}/api/analyze`, {
     method: 'POST',
@@ -435,7 +436,7 @@ export async function runAnalysis(
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ symbol, timeframe }),
+    body: JSON.stringify({ symbol, timeframe, ...(analysisMode === 'deep' ? { analysisMode: 'deep' } : {}) }),
   });
   const data = (await res.json()) as AnalyzeSuccessResponse & ApiErrorPayload;
   if (!res.ok) {
