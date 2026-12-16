@@ -1,17 +1,71 @@
 import { AIChat } from '../components/AIChat';
+import { Link } from 'react-router-dom';
+import { useAuthContext } from '../App';
+import { Button } from '../components/ui';
 
 export function AIChatPage() {
+  const { me, handleSignOut, session } = useAuthContext();
+  if (!me) throw new Error('AIChatPage requires authenticated user');
+
   return (
-    <main className="max-w-3xl mx-auto px-4 py-8">
-      <header className="mb-6">
-        <h1 className="text-2xl font-bold text-white">AI Assistant</h1>
-        <p className="text-slate-400 mt-1">
-          Ask about markets, ICT/SMC concepts, or how to use Arcametra.
-        </p>
+    <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </Link>
+
+          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+            <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
+            <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
+            <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
+            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
+            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+          </nav>
+
+          <div className="flex items-center gap-gutter-md">
+            <span className="font-mono text-label-sm text-dark-on-surface-variant hidden sm:block">
+              {me?.profile?.email ?? 'trader@arcametra.app'}
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+              Sign out
+            </Button>
+          </div>
+        </div>
       </header>
-      <div className="h-[600px]">
-        <AIChat />
-      </div>
-    </main>
+
+      <main className="flex-1 max-w-3xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+          <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            Workspace
+          </Link>
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">smart_toy</span>
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-headline-lg text-dark-on-surface">AI Assistant</h1>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">Ask about markets, ICT/SMC concepts, or how to use Arcametra</p>
+            </div>
+          </div>
+        </div>
+
+        {/* AI Chat */}
+        <div className="flex-1 min-h-[500px]">
+          <AIChat />
+        </div>
+      </main>
+    </div>
   );
 }

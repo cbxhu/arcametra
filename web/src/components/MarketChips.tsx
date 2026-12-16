@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
+import { Chip } from '../components/ui';
 
 interface MarketChipsProps {
   onMarketChange: (market: string) => void;
@@ -17,7 +18,7 @@ export function MarketChips({ onMarketChange, currentMarket }: MarketChipsProps)
   // Sync URL on mount
   useEffect(() => {
     const urlMarket = searchParams.get('market')?.toUpperCase();
-    if (urlMarket && MARKETS.some(m => m.id === urlMarket)) {
+    if (urlMarket && MARKETS.some((m) => m.id === urlMarket)) {
       onMarketChange(urlMarket);
     }
   }, []);
@@ -28,17 +29,18 @@ export function MarketChips({ onMarketChange, currentMarket }: MarketChipsProps)
   };
 
   return (
-    <div className="market-chips" role="tablist" aria-label="Select market">
+    <div className="flex gap-gutter-sm overflow-x-auto no-scrollbar pb-gutter-xs" role="tablist" aria-label="Select market">
       {MARKETS.map((market) => (
-        <button
+        <Chip
           key={market.id}
+          variant={currentMarket === market.id ? 'market-active' : 'market'}
+          active={currentMarket === market.id}
+          onClick={() => handleMarketClick(market)}
           role="tab"
           aria-selected={currentMarket === market.id}
-          className={`market-chip ${currentMarket === market.id ? 'active' : ''}`}
-          onClick={() => handleMarketClick(market)}
         >
           {market.label}
-        </button>
+        </Chip>
       ))}
     </div>
   );

@@ -1,0 +1,579 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arcametra — Admin Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B',
+            'dark-surface-container-lowest': '#040508',
+            'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624',
+            'dark-surface-container-high': '#171D30',
+            'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8',
+            'dark-outline-variant': '#232B42',
+            'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A',
+            'dark-secondary': '#00FF9D',
+            'dark-on-secondary': '#021A10',
+            'dark-tertiary': '#FFB800',
+            'dark-accent': '#C084FC',
+            'dark-error': '#FF6B81',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px', 'gutter-xl': '32px' },
+          fontFamily: {
+            'display': ['"Archivo"', 'sans-serif'],
+            'headline': ['"Archivo"', 'sans-serif'],
+            'body': ['"Lato"', 'sans-serif'],
+            'label': ['"Archivo"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+            'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+            'mono-md': ['14px', { lineHeight: '20px', fontWeight: '500' }],
+          },
+          transitionDuration: { 'state-change': '150ms' },
+          transitionTimingFunction: { 'state-change': 'ease-out' },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .neon-mesh-bg {
+      background-color: #06070B;
+      background-image:
+        radial-gradient(ellipse 60% 40% at 20% 8%, rgba(0, 240, 255, 0.13), transparent 70%),
+        radial-gradient(ellipse 55% 40% at 85% 18%, rgba(168, 85, 247, 0.15), transparent 70%),
+        radial-gradient(ellipse 50% 35% at 50% 80%, rgba(0, 255, 157, 0.06), transparent 75%);
+    }
+    .neon-gradient-btn {
+      background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%);
+      box-shadow: 0 0 22px rgba(0, 240, 255, 0.25), 0 0 38px rgba(168, 85, 247, 0.18);
+    }
+    .neon-border-wrap { background: linear-gradient(135deg, rgba(0, 240, 255, 0.65), rgba(168, 85, 247, 0.65), rgba(0, 255, 157, 0.5)); padding: 1px; }
+    .neon-card-glow { box-shadow: 0 0 40px rgba(0, 240, 255, 0.10), 0 0 60px rgba(168, 85, 247, 0.10); }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Authenticated App Top Navigation -->
+    <header class="sticky top-0 z-30 bg-dark-surface/95 border-b border-dark-outline-variant">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-lg h-16 flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-lg">
+          <a href="#top" class="flex items-center gap-gutter-sm">
+            <span class="neon-border-wrap rounded-DEFAULT">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span class="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </a>
+
+          <nav aria-label="App navigation" class="hidden lg:flex items-center gap-gutter-sm font-label text-label-sm">
+            <a href="#analysis" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">candlestick_chart</span><span>Analysis</span></a>
+            <a href="#news" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">newspaper</span><span>News</span></a>
+            <a href="#chat" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">chat_bubble</span><span>AI Chat</span></a>
+            <a href="#profile" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">person</span><span>Profile</span></a>
+            <a href="#plans" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">attach_money</span><span>Plans &amp; Billing</span></a>
+            <a href="#admin" aria-current="page" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full bg-dark-surface-container-high border border-dark-primary/60 text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">shield</span><span>Admin</span></a>
+            <a href="#about" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">info</span><span>About</span></a>
+            <a href="#contact" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded-full text-dark-on-surface-variant hover:text-dark-primary"><span class="material-symbols-outlined text-body-md" aria-hidden="true">mail</span><span>Contact</span></a>
+          </nav>
+        </div>
+
+        <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm hover:border-dark-error/60 hover:text-dark-error transition-colors duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+          <span>Sign out</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Admin Content -->
+    <main id="top" class="flex-1 max-w-6xl w-full mx-auto px-gutter-md md:px-gutter-lg py-8 flex flex-col gap-gutter-lg">
+
+      <!-- Page Header -->
+      <div class="flex flex-col items-center text-center gap-gutter-xs">
+        <span class="inline-flex items-center justify-center w-11 h-11 rounded-md bg-gradient-to-br from-dark-primary to-dark-accent text-dark-on-primary shadow-lg">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">shield</span>
+        </span>
+        <h1 class="font-headline text-headline-lg text-dark-primary">Admin Dashboard</h1>
+        <p class="font-body text-body-md text-dark-on-surface-variant">Manage users, plans, bans, and audit log.</p>
+      </div>
+
+      <!-- Admin Shell Card -->
+      <section class="neon-border-wrap rounded-lg neon-card-glow">
+        <div class="rounded-lg bg-dark-surface-container-low p-6 flex flex-col gap-gutter-lg">
+
+          <!-- Shell Top Row -->
+          <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">shield</span>
+              <h2 class="font-headline text-title-md text-dark-on-surface">Admin Dashboard</h2>
+            </div>
+            <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm hover:border-dark-error/60 hover:text-dark-error transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+              <span>Sign Out</span>
+            </button>
+          </div>
+
+          <!-- 7-Tab Navigation Bar -->
+          <div role="tablist" aria-label="Admin sections" class="flex flex-wrap items-center gap-gutter-sm pb-4 border-b border-dark-outline-variant">
+            <button type="button" role="tab" aria-selected="true" data-tab="overview" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">grid_view</span>
+              <span>Overview</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="users" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">group</span>
+              <span>Users</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="audit" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">description</span>
+              <span>Audit Log</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="health" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">monitoring</span>
+              <span>Data Health</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="admins" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">verified_user</span>
+              <span>Admins</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="config" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">settings</span>
+              <span>Config</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" data-tab="payments" class="admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">credit_card</span>
+              <span>Payments</span>
+            </button>
+          </div>
+
+          <!-- TAB 1: OVERVIEW -->
+          <div id="panel-overview" role="tabpanel" class="admin-panel flex flex-col gap-gutter-lg">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Total Users</span>
+                  <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">4</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Free / Pro / Max</span>
+                  <span class="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">3 Free · 0 Pro · 1 Max</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-primary/30 text-dark-primary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">group</span>
+                </span>
+              </article>
+
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Signups (24h)</span>
+                  <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">0</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant tabular-nums">Last 7 days: 0</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-primary/30 text-dark-primary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">person_add</span>
+                </span>
+              </article>
+
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Active Trials</span>
+                  <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">0</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">None ending soon</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-primary/30 text-dark-primary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">calendar_today</span>
+                </span>
+              </article>
+
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Analyses This Month</span>
+                  <span class="font-headline text-headline-md text-dark-secondary tabular-nums">2</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Monthly usage across all plans</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-secondary/30 text-dark-secondary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">monitoring</span>
+                </span>
+              </article>
+
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Pending Payment Reviews</span>
+                  <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">0</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Requires manual review</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-tertiary/30 text-dark-tertiary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">warning</span>
+                </span>
+              </article>
+
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Last /tick Run</span>
+                  <span class="font-headline text-headline-md text-dark-on-surface">—</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">No data</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-primary/30 text-dark-primary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">schedule</span>
+                </span>
+              </article>
+
+              <article class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex items-start justify-between gap-gutter-sm">
+                <div class="flex flex-col gap-gutter-xs">
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">Last Payments Cron</span>
+                  <span class="font-headline text-headline-md text-dark-on-surface">—</span>
+                  <span class="font-body text-body-sm text-dark-on-surface-variant">No data</span>
+                </div>
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-primary/30 text-dark-primary">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">credit_card</span>
+                </span>
+              </article>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+              <h3 class="font-headline text-label-lg text-dark-on-surface">Quick Actions</h3>
+              <div class="flex flex-wrap items-center gap-gutter-sm">
+                <button type="button" data-jump-tab="users" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm hover:opacity-90">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">group</span>
+                  <span>View Free Users</span>
+                </button>
+                <button type="button" data-jump-tab="users" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">block</span>
+                  <span>View Banned Users</span>
+                </button>
+                <button type="button" data-jump-tab="audit" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">description</span>
+                  <span>View Audit Log</span>
+                </button>
+                <button type="button" data-jump-tab="health" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">monitoring</span>
+                  <span>Data Health</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: USERS -->
+          <div id="panel-users" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <div class="relative flex-1 min-w-[240px]">
+                <span class="material-symbols-outlined text-body-md text-dark-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
+                <input type="search" placeholder="Search by email..." class="w-full pl-9 pr-3 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-sm focus:border-dark-primary focus:ring-0">
+              </div>
+              <select aria-label="Filter by plan" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface font-body text-body-sm focus:border-dark-primary focus:ring-0">
+                <option>All Plans</option>
+                <option>Free</option>
+                <option>Pro</option>
+                <option>Max</option>
+              </select>
+              <select aria-label="Filter by ban status" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface font-body text-body-sm focus:border-dark-primary focus:ring-0">
+                <option>Ban Status</option>
+                <option>Active</option>
+                <option>Banned</option>
+              </select>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm hover:border-dark-primary/60">
+                <span class="material-symbols-outlined text-body-md" aria-hidden="true">refresh</span>
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            <div class="overflow-x-auto rounded-md border border-dark-outline-variant bg-dark-surface-container">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+                    <th class="py-3 px-4">Email</th>
+                    <th class="py-3 px-3">Plan</th>
+                    <th class="py-3 px-3">Trial</th>
+                    <th class="py-3 px-3">Usage</th>
+                    <th class="py-3 px-3">Status</th>
+                    <th class="py-3 px-3">Joined</th>
+                    <th class="py-3 px-3">Last Seen</th>
+                    <th class="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-dark-outline-variant font-body text-body-sm">
+                  <tr class="hover:bg-dark-surface-container-high/50">
+                    <td class="py-3 px-4 text-dark-on-surface font-mono text-label-sm">generated_temp_email@yopmail.com</td>
+                    <td class="py-3 px-3">
+                      <select aria-label="Plan for generated_temp_email" class="px-2.5 py-1 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                        <option selected>Free</option><option>Pro</option><option>Max</option>
+                      </select>
+                    </td>
+                    <td class="py-3 px-3 text-dark-on-surface-variant">—</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface tabular-nums">0 / 5</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full bg-dark-secondary/15 text-dark-secondary font-label text-label-sm">Active</span></td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant tabular-nums">11/12/2026</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant">Today</td>
+                    <td class="py-3 px-4 text-right">
+                      <div class="inline-flex items-center gap-gutter-xs">
+                        <button type="button" aria-label="Inspect user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">visibility</span></button>
+                        <button type="button" aria-label="Ban user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-error inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">block</span></button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-dark-surface-container-high/50">
+                    <td class="py-3 px-4 text-dark-on-surface font-mono text-label-sm">thegreatdev19@outlook.com</td>
+                    <td class="py-3 px-3">
+                      <select aria-label="Plan for thegreatdev19" class="px-2.5 py-1 rounded-DEFAULT bg-dark-surface-container-high border border-dark-accent/50 text-dark-accent font-label text-label-sm">
+                        <option>Free</option><option>Pro</option><option selected>Max</option>
+                      </select>
+                    </td>
+                    <td class="py-3 px-3 font-mono text-dark-primary">∞</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant">Unlimited</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full bg-dark-secondary/15 text-dark-secondary font-label text-label-sm">Active</span></td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant tabular-nums">08/12/2026</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant">Today</td>
+                    <td class="py-3 px-4 text-right">
+                      <div class="inline-flex items-center gap-gutter-xs">
+                        <button type="button" aria-label="Inspect user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">visibility</span></button>
+                        <button type="button" aria-label="Ban user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-error inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">block</span></button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-dark-surface-container-high/50">
+                    <td class="py-3 px-4 text-dark-on-surface font-mono text-label-sm">momosarelove19@gmail.com</td>
+                    <td class="py-3 px-3">
+                      <select aria-label="Plan for momosarelove19" class="px-2.5 py-1 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                        <option selected>Free</option><option>Pro</option><option>Max</option>
+                      </select>
+                    </td>
+                    <td class="py-3 px-3 text-dark-on-surface-variant">—</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface tabular-nums">0 / 5</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full bg-dark-secondary/15 text-dark-secondary font-label text-label-sm">Active</span></td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant tabular-nums">08/12/2026</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant">2d ago</td>
+                    <td class="py-3 px-4 text-right">
+                      <div class="inline-flex items-center gap-gutter-xs">
+                        <button type="button" aria-label="Inspect user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">visibility</span></button>
+                        <button type="button" aria-label="Ban user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-error inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">block</span></button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr class="hover:bg-dark-surface-container-high/50">
+                    <td class="py-3 px-4 text-dark-on-surface font-mono text-label-sm">
+                      <span class="inline-flex items-center gap-gutter-xs">
+                        <span>accemulatorgaming@gmail.com</span>
+                        <span class="px-2 py-0.5 rounded-full bg-dark-tertiary/15 text-dark-tertiary font-label text-label-sm">Admin</span>
+                      </span>
+                    </td>
+                    <td class="py-3 px-3">
+                      <select aria-label="Plan for accemulatorgaming" class="px-2.5 py-1 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                        <option selected>Free</option><option>Pro</option><option>Max</option>
+                      </select>
+                    </td>
+                    <td class="py-3 px-3 text-dark-on-surface-variant">—</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface tabular-nums">0 / 5</td>
+                    <td class="py-3 px-3"><span class="px-2.5 py-0.5 rounded-full bg-dark-secondary/15 text-dark-secondary font-label text-label-sm">Active</span></td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant tabular-nums">07/12/2026</td>
+                    <td class="py-3 px-3 font-mono text-label-sm text-dark-on-surface-variant">Today</td>
+                    <td class="py-3 px-4 text-right">
+                      <button type="button" aria-label="Inspect user" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-primary inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">visibility</span></button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="flex items-center justify-between text-dark-on-surface-variant font-body text-body-sm">
+              <span>Showing 4 of 4 members</span>
+              <div class="inline-flex items-center gap-gutter-sm">
+                <button type="button" aria-label="Previous page" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">chevron_left</span></button>
+                <span class="font-mono text-label-sm tabular-nums">Page 1 of 1</span>
+                <button type="button" aria-label="Next page" class="w-8 h-8 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant inline-flex items-center justify-center"><span class="material-symbols-outlined text-body-md">chevron_right</span></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: AUDIT LOG -->
+          <div id="panel-audit" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <input type="search" placeholder="Filter by action..." class="flex-1 min-w-[180px] px-3 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-sm">
+              <input type="search" placeholder="Filter by admin ID..." class="flex-1 min-w-[180px] px-3 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-sm">
+              <select aria-label="Action type" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface font-body text-body-sm">
+                <option>All Actions</option>
+                <option>admin_update_plan</option>
+                <option>admin_ban_user</option>
+              </select>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md">refresh</span><span>Refresh</span>
+              </button>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md">download</span><span>Export CSV</span>
+              </button>
+            </div>
+
+            <div class="overflow-x-auto rounded-md border border-dark-outline-variant bg-dark-surface-container">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+                    <th class="py-3 px-4">Time</th><th class="py-3 px-3">Admin</th><th class="py-3 px-3">Action</th><th class="py-3 px-3">Target</th><th class="py-3 px-3">Details</th><th class="py-3 px-3">IP</th><th class="py-3 px-4">Reason</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-dark-outline-variant font-mono text-label-sm">
+                  <tr><td class="py-2.5 px-4 tabular-nums">10/12/2026, 11:47:10</td><td class="py-2.5 px-3">accemulatorgaming@gmail.com</td><td class="py-2.5 px-3 text-dark-primary">admin_update_plan</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-3 text-dark-on-surface-variant">{}</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-4 text-dark-on-surface-variant">—</td></tr>
+                  <tr><td class="py-2.5 px-4 tabular-nums">10/12/2026, 11:47:01</td><td class="py-2.5 px-3">accemulatorgaming@gmail.com</td><td class="py-2.5 px-3 text-dark-primary">admin_update_plan</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-3 text-dark-on-surface-variant">{}</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-4 text-dark-on-surface-variant">—</td></tr>
+                  <tr><td class="py-2.5 px-4 tabular-nums">10/12/2026, 04:15:42</td><td class="py-2.5 px-3">accemulatorgaming@gmail.com</td><td class="py-2.5 px-3 text-dark-accent">admin_upsert_admin</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-3 text-dark-on-surface-variant">{}</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-4 text-dark-on-surface-variant">—</td></tr>
+                  <tr><td class="py-2.5 px-4 tabular-nums">08/12/2026, 22:00:52</td><td class="py-2.5 px-3">accemulatorgaming@gmail.com</td><td class="py-2.5 px-3 text-dark-secondary">admin_unban_user</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-3 text-dark-on-surface-variant">{}</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-4 text-dark-on-surface-variant">—</td></tr>
+                  <tr><td class="py-2.5 px-4 tabular-nums">08/12/2026, 12:09:07</td><td class="py-2.5 px-3">accemulatorgaming@gmail.com</td><td class="py-2.5 px-3 text-dark-error">admin_ban_user</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-3 text-dark-on-surface-variant">{}</td><td class="py-2.5 px-3 text-dark-on-surface-variant">—</td><td class="py-2.5 px-4 text-dark-on-surface-variant">—</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="flex items-center justify-between text-dark-on-surface-variant font-body text-body-sm">
+              <span>Showing 9 of 9 entries</span>
+              <span class="font-mono text-label-sm tabular-nums">Page 1 of 1</span>
+            </div>
+          </div>
+
+          <!-- TAB 4: DATA HEALTH -->
+          <div id="panel-health" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-dark-on-surface">Data Health</h3>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md">refresh</span><span>Refresh</span>
+              </button>
+            </div>
+            <div class="overflow-x-auto rounded-md border border-dark-outline-variant bg-dark-surface-container">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+                    <th class="py-3 px-4">Symbol</th><th class="py-3 px-3">Last Candle</th><th class="py-3 px-3">Last Tick</th><th class="py-3 px-3">Fetched</th><th class="py-3 px-3">Upserted</th><th class="py-3 px-3">Status</th><th class="py-3 px-3">Age</th><th class="py-3 px-4">Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="8" class="py-10 text-center font-body text-body-sm text-dark-on-surface-variant">No tick data yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 5: ADMINS -->
+          <div id="panel-admins" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-dark-on-surface">Admin Management</h3>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md">refresh</span><span>Refresh</span>
+              </button>
+            </div>
+            <div class="overflow-x-auto rounded-md border border-dark-outline-variant bg-dark-surface-container">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+                    <th class="py-3 px-4">Email</th><th class="py-3 px-3">Role</th><th class="py-3 px-3">Permissions</th><th class="py-3 px-3">Created By</th><th class="py-3 px-3">Created At</th><th class="py-3 px-4">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="6" class="py-8 text-center font-body text-body-sm text-dark-on-surface-variant">Showing 0 of 0 admins</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="p-4 rounded-md bg-dark-surface-container border border-dark-outline-variant flex flex-col gap-gutter-sm">
+              <h4 class="font-headline text-label-lg text-dark-on-surface">Add New Admin</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm">
+                <input type="email" placeholder="User Email" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-sm">
+                <select aria-label="Admin role" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-body text-body-sm">
+                  <option>Admin</option><option>Super Admin</option>
+                </select>
+                <button type="button" class="neon-gradient-btn px-4 py-2 rounded-DEFAULT text-dark-on-primary font-label text-label-sm">+ Add</button>
+              </div>
+              <p class="font-body text-body-sm text-dark-on-surface-variant">Super admin gets all permissions; admin gets read-only permissions by default.</p>
+            </div>
+          </div>
+
+          <!-- TAB 6: CONFIG -->
+          <div id="panel-config" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-dark-on-surface">Server Configuration</h3>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md">refresh</span><span>Refresh</span>
+              </button>
+            </div>
+            <div class="overflow-x-auto rounded-md border border-dark-outline-variant bg-dark-surface-container">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+                    <th class="py-3 px-4">Key</th><th class="py-3 px-4">Value</th>
+                  </tr>
+                </thead>
+                <tbody class="font-mono text-label-sm">
+                  <tr><td class="py-3 px-4 text-dark-on-surface">nodeEnv</td><td class="py-3 px-4 text-dark-secondary">production</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- TAB 7: PAYMENTS -->
+          <div id="panel-payments" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-dark-on-surface">Pending Payment Reviews</h3>
+              <button type="button" class="inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-sm">
+                <span class="material-symbols-outlined text-body-md">refresh</span><span>Refresh</span>
+              </button>
+            </div>
+            <div class="overflow-x-auto rounded-md border border-dark-outline-variant bg-dark-surface-container">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+                    <th class="py-3 px-4">User</th><th class="py-3 px-3">Plan</th><th class="py-3 px-3">Amount</th><th class="py-3 px-3">Network</th><th class="py-3 px-3">Wallet</th><th class="py-3 px-3">Expires</th><th class="py-3 px-4">Created</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="7" class="py-10 text-center font-body text-body-sm text-dark-on-surface-variant">Showing 0 of 0 payments</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <div>
+        <a href="#analysis" class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+          <span>Back to Analysis</span>
+        </a>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.admin-tab');
+      const panels = document.querySelectorAll('.admin-panel');
+      function activate(tabName) {
+        tabs.forEach(t => {
+          const isMatch = t.dataset.tab === tabName;
+          t.setAttribute('aria-selected', String(isMatch));
+          t.className = isMatch
+            ? 'admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm transition-colors duration-state-change'
+            : 'admin-tab inline-flex items-center gap-gutter-xs px-3.5 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface font-label text-label-sm transition-colors duration-state-change';
+        });
+        panels.forEach(p => {
+          p.hidden = p.id !== 'panel-' + tabName;
+        });
+      }
+      tabs.forEach(t => t.addEventListener('click', () => activate(t.dataset.tab)));
+      document.querySelectorAll('[data-jump-tab]').forEach(btn => btn.addEventListener('click', () => activate(btn.dataset.jumpTab)));
+    })();
+  </script>
+
+
+</body></html>

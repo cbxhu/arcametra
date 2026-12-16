@@ -1,0 +1,198 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arcametra — Sign In</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B',
+            'dark-surface-container-lowest': '#040508',
+            'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624',
+            'dark-surface-container-high': '#171D30',
+            'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8',
+            'dark-outline-variant': '#232B42',
+            'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A',
+            'dark-secondary': '#00FF9D',
+            'dark-on-secondary': '#021A10',
+            'dark-tertiary': '#FFB800',
+            'dark-on-tertiary': '#1F1400',
+            'dark-accent': '#C084FC',
+            'dark-pink': '#F472B6',
+            'dark-error': '#FF6B81',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px', 'gutter-xl': '32px' },
+          fontFamily: {
+            'display': ['"Archivo"', 'sans-serif'],
+            'headline': ['"Archivo"', 'sans-serif'],
+            'title': ['"Archivo"', 'sans-serif'],
+            'body': ['"Lato"', 'sans-serif'],
+            'label': ['"Archivo"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+            'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+          },
+          transitionDuration: { 'state-change': '150ms' },
+          transitionTimingFunction: { 'state-change': 'ease-out' },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .neon-mesh-bg {
+      background-color: #06070B;
+      background-image:
+        radial-gradient(ellipse 60% 50% at 25% 20%, rgba(0, 240, 255, 0.14), transparent 70%),
+        radial-gradient(ellipse 55% 45% at 75% 80%, rgba(168, 85, 247, 0.16), transparent 70%);
+    }
+    .neon-gradient-btn {
+      background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%);
+      box-shadow: 0 0 24px rgba(0, 240, 255, 0.28), 0 0 40px rgba(168, 85, 247, 0.18);
+    }
+    .neon-border-wrap {
+      background: linear-gradient(135deg, rgba(0, 240, 255, 0.65), rgba(168, 85, 247, 0.65), rgba(0, 255, 157, 0.5));
+      padding: 1px;
+    }
+    .neon-card-glow {
+      box-shadow: 0 0 45px rgba(0, 240, 255, 0.10), 0 0 70px rgba(168, 85, 247, 0.10);
+    }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .live-dot { animation: livePulse 2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[1024px] flex flex-col justify-between p-gutter-md md:p-gutter-xl" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Minimal Top Bar -->
+    <header class="max-w-5xl w-full mx-auto flex items-center justify-between gap-gutter-md">
+      <a href="#back" class="inline-flex items-center gap-gutter-xs font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary transition-colors duration-state-change ease-state-change">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+        <span data-design-text-token="label-lg">Back to Arcametra</span>
+      </a>
+      <span class="inline-flex items-center gap-gutter-xs px-3 py-1 rounded-full bg-dark-surface-container border border-dark-outline-variant font-mono text-label-sm text-dark-secondary">
+        <span class="live-dot w-2 h-2 rounded-full bg-dark-secondary" aria-hidden="true"></span>
+        <span class="font-mono text-label-sm" data-design-text-token="label-sm">Session Auto-Restore</span>
+      </span>
+    </header>
+
+    <!-- Centered Neon Auth Card -->
+    <main class="flex-1 flex items-center justify-center py-8">
+      <div class="w-full max-w-md neon-border-wrap rounded-lg neon-card-glow">
+        <section class="p-6 md:p-8 rounded-lg bg-dark-surface-container-low flex flex-col gap-gutter-lg">
+          <header class="flex flex-col items-center text-center gap-gutter-sm">
+            <span class="neon-border-wrap rounded-DEFAULT">
+              <span class="inline-flex items-center justify-center w-11 h-11 rounded-DEFAULT bg-dark-surface-container text-dark-primary">
+                <span class="material-symbols-outlined text-headline-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <h1 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Sign in to Arcametra</h1>
+            <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Your session restores automatically. New accounts start on Free with 5 analyses/month.</p>
+          </header>
+
+          <!-- Mode Tabs: Sign in / Create account -->
+          <div class="grid grid-cols-2 p-1 rounded-full bg-dark-surface-container border border-dark-outline-variant" role="tablist" aria-label="Authentication mode">
+            <button type="button" role="tab" aria-selected="true" class="auth-tab py-2 rounded-full bg-dark-primary text-dark-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg">Sign in</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="auth-tab py-2 rounded-full text-dark-on-surface-variant font-label text-label-lg hover:text-dark-on-surface transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg">Create account</span>
+            </button>
+          </div>
+
+          <!-- Continue with Google -->
+          <button type="button" class="w-full inline-flex items-center justify-center gap-gutter-xs px-4 py-2.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-lg hover:border-dark-primary transition-colors duration-state-change ease-state-change">
+            <span class="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">passkey</span>
+            <span data-design-text-token="label-lg">Continue with Google</span>
+          </button>
+
+          <div class="flex items-center gap-gutter-sm">
+            <span class="flex-1 h-px bg-dark-outline-variant"></span>
+            <span class="font-mono text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">OR USE EMAIL</span>
+            <span class="flex-1 h-px bg-dark-outline-variant"></span>
+          </div>
+
+          <!-- Email + Password Form -->
+          <form class="flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="auth-email" class="font-label text-label-lg text-dark-on-surface" data-design-text-token="label-lg">Email address</label>
+              <input id="auth-email" type="email" placeholder="trader@domain.com" class="w-full px-4 py-2.5 rounded-DEFAULT bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-md focus:border-dark-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <label for="auth-password" class="font-label text-label-lg text-dark-on-surface" data-design-text-token="label-lg">Password</label>
+                <a href="#reset" class="font-body text-body-sm text-dark-primary hover:underline" data-design-text-token="body-sm">Reset password</a>
+              </div>
+              <div class="relative flex items-center">
+                <input id="auth-password" type="password" placeholder="Enter your password" class="w-full px-4 py-2.5 pr-11 rounded-DEFAULT bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-md focus:border-dark-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+                <button id="toggle-pw-btn" type="button" aria-label="Show password" class="absolute right-3 text-dark-on-surface-variant hover:text-dark-primary">
+                  <span class="material-symbols-outlined text-title-md" aria-hidden="true">visibility</span>
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" class="neon-gradient-btn w-full inline-flex items-center justify-center gap-gutter-xs px-6 py-3 rounded-full text-dark-on-primary font-label text-label-lg transition-transform duration-state-change ease-state-change hover:-translate-y-0.5">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">login</span>
+              <span data-design-text-token="label-lg">Sign in</span>
+            </button>
+          </form>
+
+          <!-- Email Code Option -->
+          <div class="pt-3 border-t border-dark-outline-variant flex items-center justify-between gap-gutter-sm">
+            <span class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Prefer a one-time code?</span>
+            <button type="button" class="font-label text-label-lg text-dark-primary hover:underline">
+              <span data-design-text-token="label-lg">Send sign-in code</span>
+            </button>
+          </div>
+
+          <p class="text-center font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">
+            By continuing you agree to our <a href="#terms" class="text-dark-primary hover:underline">Terms</a> &amp; <a href="#privacy" class="text-dark-primary hover:underline">Privacy Policy</a>.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="text-center">
+      <span class="font-mono text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">© 2026 Arcametra · Not financial advice</span>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      var pwInput = document.getElementById('auth-password');
+      var toggleBtn = document.getElementById('toggle-pw-btn');
+      if (pwInput && toggleBtn) {
+        toggleBtn.addEventListener('click', function () {
+          var isHidden = pwInput.getAttribute('type') === 'password';
+          pwInput.setAttribute('type', isHidden ? 'text' : 'password');
+          toggleBtn.querySelector('span').textContent = isHidden ? 'visibility_off' : 'visibility';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

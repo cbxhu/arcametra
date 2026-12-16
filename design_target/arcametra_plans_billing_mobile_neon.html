@@ -1,0 +1,163 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Arcametra — Mobile Plans &amp; Billing</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B', 'dark-surface-container-lowest': '#040508', 'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624', 'dark-surface-container-high': '#171D30', 'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8', 'dark-outline-variant': '#232B42', 'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A', 'dark-secondary': '#00FF9D', 'dark-tertiary': '#FFB800',
+            'dark-accent': '#C084FC', 'dark-error': '#FF6B81',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px' },
+          fontFamily: { 'headline': ['"Archivo"', 'sans-serif'], 'body': ['"Lato"', 'sans-serif'], 'label': ['"Archivo"', 'sans-serif'], 'mono': ['"Spline Sans Mono"', 'monospace'] },
+          fontSize: {
+            'headline-lg': ['28px', { lineHeight: '34px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .neon-mesh-bg { background-color: #06070B; background-image: radial-gradient(ellipse 80% 35% at 20% 8%, rgba(0, 240, 255, 0.13), transparent 70%), radial-gradient(ellipse 75% 35% at 85% 20%, rgba(168, 85, 247, 0.15), transparent 70%); }
+    .neon-gradient-btn { background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%); box-shadow: 0 0 20px rgba(0, 240, 255, 0.25), 0 0 34px rgba(168, 85, 247, 0.18); }
+    .neon-border-wrap { background: linear-gradient(135deg, rgba(0, 240, 255, 0.65), rgba(168, 85, 247, 0.65), rgba(0, 255, 157, 0.5)); padding: 1px; }
+    .neon-card-glow { box-shadow: 0 0 32px rgba(0, 240, 255, 0.10), 0 0 48px rgba(168, 85, 247, 0.10); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
+    .live-dot { animation: livePulse 2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[884px] flex flex-col pb-8" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Compact Mobile App Bar -->
+    <header class="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+      <div class="px-gutter-md h-14 flex items-center justify-between gap-gutter-sm">
+        <a href="#top" class="flex items-center gap-gutter-sm">
+          <span class="neon-border-wrap rounded-DEFAULT"><span class="inline-flex items-center justify-center w-8 h-8 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary"><span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span></span></span>
+          <span class="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+        </a>
+        <a href="#analysis" class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+          <span>Back to Analysis</span>
+        </a>
+      </div>
+
+      <!-- Horizontal Scrollable App Nav -->
+      <nav aria-label="App navigation" class="px-gutter-md py-2 border-t border-dark-outline-variant bg-dark-surface-container-low flex items-center gap-gutter-xs overflow-x-auto no-scrollbar whitespace-nowrap font-label text-label-sm">
+        <a href="#analysis" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Analysis</a>
+        <a href="#news" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">News</a>
+        <a href="#chat" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">AI Chat</a>
+        <a href="#profile" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Profile</a>
+        <a href="#plans" aria-current="page" class="shrink-0 px-3 py-1 rounded-full bg-dark-surface-container-high border border-dark-primary/60 text-dark-primary">Plans &amp; Billing</a>
+        <a href="#contact" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Contact</a>
+      </nav>
+    </header>
+
+    <main id="top" class="flex-1 px-gutter-md py-6 flex flex-col gap-gutter-lg">
+
+      <!-- Header -->
+      <div class="flex flex-col items-center text-center gap-gutter-xs">
+        <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-gradient-to-br from-dark-secondary to-dark-primary text-dark-on-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">attach_money</span>
+        </span>
+        <h1 class="font-headline text-headline-lg text-dark-on-surface">Plans &amp; Billing</h1>
+        <p class="font-body text-body-sm text-dark-on-surface-variant">Upgrade your plan to increase your monthly analysis quota.</p>
+      </div>
+
+      <!-- Current Plan Pill -->
+      <div class="flex items-center justify-between p-3.5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+        <span class="font-body text-body-sm text-dark-on-surface-variant">Current plan</span>
+        <span class="inline-flex items-center gap-gutter-xs px-3 py-1 rounded-full bg-dark-primary text-dark-on-primary font-mono text-label-sm">
+          <span class="live-dot w-1.5 h-1.5 rounded-full bg-dark-on-primary" aria-hidden="true"></span>
+          <span>Free</span>
+        </span>
+      </div>
+
+      <!-- Plan Comparison Stack -->
+      <section class="flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-center gap-gutter-xs text-dark-on-surface-variant">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">lock</span>
+          <h2 class="font-headline text-title-md text-dark-on-surface">Plan Comparison</h2>
+        </div>
+
+        <!-- Free -->
+        <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h3 class="font-headline text-title-md text-dark-on-surface">Free</h3>
+            <span class="font-headline text-title-md text-dark-on-surface tabular-nums">$0<span class="font-body text-body-sm text-dark-on-surface-variant">/mo</span></span>
+          </div>
+          <ul class="flex flex-col gap-gutter-xs font-body text-body-sm text-dark-on-surface-variant">
+            <li class="text-dark-on-surface">• 5 analyses per month</li>
+            <li>• Candlestick charts</li>
+            <li>• ICT/SMC analysis (quota-gated)</li>
+            <li>• News feed</li>
+          </ul>
+          <button type="button" disabled class="w-full min-h-[44px] rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-lg opacity-75">Current Plan</button>
+        </article>
+
+        <!-- Pro -->
+        <div class="neon-border-wrap rounded-lg neon-card-glow">
+          <article class="p-5 rounded-lg bg-dark-surface-container-high flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 class="font-headline text-title-md text-dark-primary">Pro — $10/month</h3>
+              <span class="px-2.5 py-0.5 rounded-full bg-dark-primary text-dark-on-primary font-mono text-label-sm">Popular</span>
+            </div>
+            <ul class="flex flex-col gap-gutter-xs font-body text-body-sm text-dark-on-surface-variant">
+              <li class="text-dark-on-surface">• 350 analyses per month</li>
+              <li>• All Free features</li>
+              <li>• Telegram support bot</li>
+            </ul>
+            <button type="button" class="neon-gradient-btn w-full min-h-[44px] rounded-full text-dark-on-primary font-label text-label-lg">Upgrade to Pro</button>
+          </article>
+        </div>
+
+        <!-- Max -->
+        <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-accent/40 flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h3 class="font-headline text-title-md text-dark-accent">Max — $50/month</h3>
+            <span class="font-mono text-label-sm text-dark-accent">Unlimited</span>
+          </div>
+          <ul class="flex flex-col gap-gutter-xs font-body text-body-sm text-dark-on-surface-variant">
+            <li class="text-dark-on-surface">• Unlimited analyses</li>
+            <li>• All Pro features</li>
+            <li>• Premium Telegram channel access</li>
+          </ul>
+          <button type="button" class="w-full min-h-[44px] rounded-full bg-dark-surface-container-high border border-dark-accent/60 text-dark-on-surface font-label text-label-lg">Upgrade to Max</button>
+        </article>
+      </section>
+
+      <p class="font-body text-body-sm text-dark-on-surface-variant text-center">
+        Payment integration (Razorpay) in progress. Disclaimer: Not financial advice.
+      </p>
+
+      <button type="button" class="w-full min-h-[44px] rounded-lg bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+        <span>Sign out</span>
+      </button>
+
+    </main>
+
+  </div>
+
+
+</body></html>

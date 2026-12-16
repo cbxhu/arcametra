@@ -1,0 +1,176 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arcametra — Contact Us</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B',
+            'dark-surface-container-lowest': '#040508',
+            'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624',
+            'dark-surface-container-high': '#171D30',
+            'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8',
+            'dark-outline-variant': '#232B42',
+            'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A',
+            'dark-secondary': '#00FF9D',
+            'dark-on-secondary': '#021A10',
+            'dark-tertiary': '#FFB800',
+            'dark-accent': '#C084FC',
+            'dark-error': '#FF6B81',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px', 'gutter-xl': '32px' },
+          fontFamily: {
+            'display': ['"Archivo"', 'sans-serif'],
+            'headline': ['"Archivo"', 'sans-serif'],
+            'title': ['"Archivo"', 'sans-serif'],
+            'body': ['"Lato"', 'sans-serif'],
+            'label': ['"Archivo"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+            'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+          },
+          transitionDuration: { 'state-change': '150ms' },
+          transitionTimingFunction: { 'state-change': 'ease-out' },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .neon-mesh-bg {
+      background-color: #06070B;
+      background-image:
+        radial-gradient(ellipse 60% 45% at 20% 10%, rgba(0, 240, 255, 0.13), transparent 70%),
+        radial-gradient(ellipse 55% 45% at 80% 80%, rgba(168, 85, 247, 0.15), transparent 70%);
+    }
+    .neon-gradient-btn {
+      background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%);
+      box-shadow: 0 0 22px rgba(0, 240, 255, 0.25), 0 0 36px rgba(168, 85, 247, 0.18);
+    }
+    .neon-border-wrap {
+      background: linear-gradient(135deg, rgba(0, 240, 255, 0.65), rgba(168, 85, 247, 0.65), rgba(0, 255, 157, 0.5));
+      padding: 1px;
+    }
+    .neon-card-glow {
+      box-shadow: 0 0 40px rgba(0, 240, 255, 0.09), 0 0 60px rgba(168, 85, 247, 0.09);
+    }
+    @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
+    .live-dot { animation: livePulse 2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 bg-dark-surface/95 border-b border-dark-outline-variant">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl h-16 flex items-center justify-between gap-gutter-md">
+        <a href="#home" class="flex items-center gap-gutter-sm rounded-DEFAULT">
+          <span class="neon-border-wrap rounded-DEFAULT">
+            <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+            </span>
+          </span>
+          <span class="font-headline text-title-md text-dark-on-surface" data-design-text-token="title-md">Arcametra</span>
+        </a>
+
+        <nav aria-label="Primary navigation" class="hidden md:flex items-center gap-gutter-xl">
+          <a href="#home" class="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Home</a>
+          <a href="#plans" class="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Plans</a>
+          <a href="#privacy" class="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Privacy</a>
+          <a href="#terms" class="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary transition-colors duration-state-change ease-state-change" data-design-text-token="label-lg">Terms</a>
+        </nav>
+
+        <a href="#login" class="neon-gradient-btn inline-flex items-center justify-center px-5 py-2 rounded-full text-dark-on-primary font-label text-label-lg">
+          <span data-design-text-token="label-lg">Open app</span>
+        </a>
+      </div>
+    </header>
+
+    <!-- Main Contact Card -->
+    <main class="flex-1 flex items-center justify-center px-gutter-md py-12">
+      <div class="w-full max-w-xl neon-border-wrap rounded-lg neon-card-glow">
+        <section class="p-6 md:p-8 rounded-lg bg-dark-surface-container-low flex flex-col gap-gutter-lg">
+          <header class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="inline-flex items-center gap-gutter-xs px-3 py-1 rounded-full bg-dark-surface-container border border-dark-secondary/40 text-dark-secondary font-mono text-label-sm">
+                <span class="live-dot w-2 h-2 rounded-full bg-dark-secondary" aria-hidden="true"></span>
+                <span class="font-mono text-label-sm" data-design-text-token="label-sm">Telegram Relay · Online</span>
+              </span>
+              <a href="#home" class="font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary" data-design-text-token="label-lg">Back to Home</a>
+            </div>
+            <h1 class="font-headline text-headline-lg text-dark-on-surface" data-design-text-token="headline-lg">Contact Us</h1>
+            <p class="font-body text-body-md text-dark-on-surface-variant" data-design-text-token="body-md">Have a question, feature request, or need support with a USDT invoice? Send us a message.</p>
+          </header>
+
+          <form id="contact-form" class="flex flex-col gap-gutter-md">
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="contact-email" class="font-label text-label-lg text-dark-on-surface" data-design-text-token="label-lg">Your email address</label>
+              <input id="contact-email" type="email" placeholder="trader@domain.com" class="w-full px-4 py-2.5 rounded-DEFAULT bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-md focus:border-dark-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary">
+            </div>
+
+            <div class="flex flex-col gap-gutter-xs">
+              <label for="contact-msg" class="font-label text-label-lg text-dark-on-surface" data-design-text-token="label-lg">Message</label>
+              <textarea id="contact-msg" rows="4" placeholder="Describe your question, bug report, or TxID..." class="w-full px-4 py-2.5 rounded-DEFAULT bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-md focus:border-dark-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary"></textarea>
+            </div>
+
+            <button type="submit" class="neon-gradient-btn w-full inline-flex items-center justify-center gap-gutter-xs px-6 py-3 rounded-full text-dark-on-primary font-label text-label-lg">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">send</span>
+              <span id="send-label" data-design-text-token="label-lg">Send Message</span>
+            </button>
+          </form>
+
+          <p class="font-body text-body-sm text-dark-on-surface-variant pt-2 border-t border-dark-outline-variant" data-design-text-token="body-sm">
+            Messages are forwarded to our team via Telegram. We do not share your email with third parties.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <!-- Single Clean Footer -->
+    <footer class="border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div class="max-w-7xl mx-auto px-gutter-md md:px-gutter-xl py-6 flex flex-col md:flex-row items-center justify-between gap-gutter-md">
+        <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Charting by TradingView Lightweight Charts · Not financial advice.</p>
+        <div class="flex items-center gap-gutter-lg font-body text-body-sm text-dark-on-surface-variant">
+          <a href="#privacy" class="hover:text-dark-primary" data-design-text-token="body-sm">Privacy Policy</a>
+          <a href="#terms" class="hover:text-dark-primary" data-design-text-token="body-sm">Terms of Service</a>
+          <span class="font-mono text-label-sm tabular-nums" data-design-text-token="label-sm">© 2026 Arcametra</span>
+        </div>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      var form = document.getElementById('contact-form');
+      var lbl = document.getElementById('send-label');
+      if (form && lbl) {
+        form.addEventListener('submit', function (e) {
+          e.preventDefault();
+          lbl.textContent = 'Sent via Telegram Relay';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

@@ -7,8 +7,6 @@ import {
   Routes,
   Route,
 } from 'react-router-dom';
-import { Navbar } from './components/Navbar';
-import { Footer } from './components/Footer';
 import { LoginPage } from './pages/LoginPage';
 import { HomePage } from './pages/HomePage';
 import { PrivacyPage } from './pages/PrivacyPage';
@@ -209,9 +207,7 @@ export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <div className="page">
-          <Navbar />
-
+        <div className="min-h-screen neon-mesh-bg">
           <Routes>
             {/* Public routes */}
             <Route path="/" element={<HomePage />} />
@@ -224,6 +220,7 @@ export function App() {
 
             <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
             {/* Protected routes */}
+            <Route path="/workspace" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
             <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
             <Route path="/analysis/deep" element={<PrivateRoute><DeepAnalysisPage /></PrivateRoute>} />
             <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
@@ -234,8 +231,6 @@ export function App() {
             {/* Redirects */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-
-          <Footer />
         </div>
       </AuthProvider>
     </BrowserRouter>

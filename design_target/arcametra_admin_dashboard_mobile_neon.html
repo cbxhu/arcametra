@@ -1,0 +1,333 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Arcametra — Mobile Admin Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B', 'dark-surface-container-lowest': '#040508', 'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624', 'dark-surface-container-high': '#171D30', 'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8', 'dark-outline-variant': '#232B42', 'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A', 'dark-secondary': '#00FF9D', 'dark-tertiary': '#FFB800',
+            'dark-accent': '#C084FC', 'dark-error': '#FF6B81',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px' },
+          fontFamily: { 'headline': ['"Archivo"', 'sans-serif'], 'body': ['"Lato"', 'sans-serif'], 'label': ['"Archivo"', 'sans-serif'], 'mono': ['"Spline Sans Mono"', 'monospace'] },
+          fontSize: {
+            'headline-lg': ['28px', { lineHeight: '34px', fontWeight: '600' }],
+            'headline-md': ['22px', { lineHeight: '28px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .neon-mesh-bg { background-color: #06070B; background-image: radial-gradient(ellipse 80% 35% at 20% 8%, rgba(0, 240, 255, 0.13), transparent 70%), radial-gradient(ellipse 75% 35% at 85% 20%, rgba(168, 85, 247, 0.15), transparent 70%); }
+    .neon-gradient-btn { background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%); box-shadow: 0 0 20px rgba(0, 240, 255, 0.25), 0 0 34px rgba(168, 85, 247, 0.18); }
+    .neon-border-wrap { background: linear-gradient(135deg, rgba(0, 240, 255, 0.65), rgba(168, 85, 247, 0.65), rgba(0, 255, 157, 0.5)); padding: 1px; }
+    .neon-card-glow { box-shadow: 0 0 32px rgba(0, 240, 255, 0.10), 0 0 48px rgba(168, 85, 247, 0.10); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[884px] flex flex-col pb-8" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Compact Mobile App Bar -->
+    <header class="sticky top-0 z-30 bg-dark-surface/95 border-b border-dark-outline-variant">
+      <div class="px-gutter-md h-14 flex items-center justify-between gap-gutter-sm">
+        <a href="#top" class="flex items-center gap-gutter-sm">
+          <span class="neon-border-wrap rounded-DEFAULT"><span class="inline-flex items-center justify-center w-8 h-8 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary"><span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span></span></span>
+          <span class="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+        </a>
+        <a href="#analysis" class="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">arrow_back</span>
+          <span>Back to Analysis</span>
+        </a>
+      </div>
+
+      <!-- Horizontal Scrollable App Nav -->
+      <nav aria-label="App navigation" class="px-gutter-md py-2 border-t border-dark-outline-variant bg-dark-surface-container-low flex items-center gap-gutter-xs overflow-x-auto no-scrollbar whitespace-nowrap font-label text-label-sm">
+        <a href="#analysis" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Analysis</a>
+        <a href="#news" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">News</a>
+        <a href="#chat" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">AI Chat</a>
+        <a href="#profile" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Profile</a>
+        <a href="#plans" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Plans &amp; Billing</a>
+        <a href="#admin" aria-current="page" class="shrink-0 px-3 py-1 rounded-full bg-dark-surface-container-high border border-dark-primary/60 text-dark-primary">Admin</a>
+        <a href="#contact" class="shrink-0 px-3 py-1 rounded-full text-dark-on-surface-variant">Contact</a>
+      </nav>
+    </header>
+
+    <main id="top" class="flex-1 px-gutter-md py-6 flex flex-col gap-gutter-md">
+
+      <!-- Page Header -->
+      <div class="flex flex-col items-center text-center gap-gutter-xs">
+        <span class="inline-flex items-center justify-center w-10 h-10 rounded-md bg-gradient-to-br from-dark-primary to-dark-accent text-dark-on-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">shield</span>
+        </span>
+        <h1 class="font-headline text-headline-lg text-dark-primary">Admin Dashboard</h1>
+        <p class="font-body text-body-sm text-dark-on-surface-variant">Manage users, plans, bans, and audit log.</p>
+      </div>
+
+      <!-- Scrollable 7-Tab Bar -->
+      <div role="tablist" aria-label="Admin sections" class="flex items-center gap-gutter-xs overflow-x-auto no-scrollbar whitespace-nowrap pb-1">
+        <button type="button" role="tab" aria-selected="true" data-tab="overview" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">grid_view</span><span>Overview</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="users" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">group</span><span>Users</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="audit" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">description</span><span>Audit Log</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="health" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">monitoring</span><span>Data Health</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="admins" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">verified_user</span><span>Admins</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="config" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">settings</span><span>Config</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="payments" class="admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">credit_card</span><span>Payments</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: OVERVIEW -->
+      <div id="panel-overview" role="tabpanel" class="admin-panel flex flex-col gap-gutter-md">
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-body-sm text-dark-on-surface-variant">Total Users</span>
+              <span class="material-symbols-outlined text-body-md text-dark-primary" aria-hidden="true">group</span>
+            </div>
+            <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">4</span>
+            <span class="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">3 Free · 0 Pro · 1 Max</span>
+          </article>
+
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-body-sm text-dark-on-surface-variant">Signups (24h)</span>
+              <span class="material-symbols-outlined text-body-md text-dark-primary" aria-hidden="true">person_add</span>
+            </div>
+            <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">0</span>
+            <span class="font-body text-body-sm text-dark-on-surface-variant tabular-nums">Last 7d: 0</span>
+          </article>
+
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-body-sm text-dark-on-surface-variant">Active Trials</span>
+              <span class="material-symbols-outlined text-body-md text-dark-primary" aria-hidden="true">calendar_today</span>
+            </div>
+            <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">0</span>
+            <span class="font-body text-body-sm text-dark-on-surface-variant">None ending</span>
+          </article>
+
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-body-sm text-dark-on-surface-variant">Analyses</span>
+              <span class="material-symbols-outlined text-body-md text-dark-secondary" aria-hidden="true">monitoring</span>
+            </div>
+            <span class="font-headline text-headline-md text-dark-secondary tabular-nums">2</span>
+            <span class="font-body text-body-sm text-dark-on-surface-variant">This month</span>
+          </article>
+
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-body-sm text-dark-on-surface-variant">Pay Reviews</span>
+              <span class="material-symbols-outlined text-body-md text-dark-tertiary" aria-hidden="true">warning</span>
+            </div>
+            <span class="font-headline text-headline-md text-dark-on-surface tabular-nums">0</span>
+            <span class="font-body text-body-sm text-dark-on-surface-variant">Manual review</span>
+          </article>
+
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-body text-body-sm text-dark-on-surface-variant">Last /tick</span>
+              <span class="material-symbols-outlined text-body-md text-dark-primary" aria-hidden="true">schedule</span>
+            </div>
+            <span class="font-headline text-headline-md text-dark-on-surface">—</span>
+            <span class="font-body text-body-sm text-dark-on-surface-variant">No data</span>
+          </article>
+        </div>
+
+        <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex items-center justify-between">
+          <div class="flex flex-col gap-gutter-xs">
+            <span class="font-body text-body-sm text-dark-on-surface-variant">Last Payments Cron</span>
+            <span class="font-body text-body-sm text-dark-on-surface">No data</span>
+          </div>
+          <span class="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">credit_card</span>
+        </article>
+
+        <!-- Quick Actions -->
+        <section class="p-4 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+          <h2 class="font-headline text-label-lg text-dark-on-surface">Quick Actions</h2>
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <button type="button" data-jump-tab="users" class="min-h-[44px] px-3 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm inline-flex items-center justify-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-body-md">group</span><span>Free Users</span>
+            </button>
+            <button type="button" data-jump-tab="users" class="min-h-[44px] px-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm inline-flex items-center justify-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-body-md">block</span><span>Banned</span>
+            </button>
+            <button type="button" data-jump-tab="audit" class="min-h-[44px] px-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm inline-flex items-center justify-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-body-md">description</span><span>Audit Log</span>
+            </button>
+            <button type="button" data-jump-tab="health" class="min-h-[44px] px-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm inline-flex items-center justify-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-body-md">monitoring</span><span>Data Health</span>
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <!-- TAB 2: USERS (Mobile Cards) -->
+      <div id="panel-users" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+        <div class="flex flex-col gap-gutter-sm">
+          <input type="search" placeholder="Search by email..." class="w-full px-3 py-2.5 rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-sm">
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <select aria-label="Filter by plan" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface font-body text-body-sm">
+              <option>All Plans</option><option>Free</option><option>Pro</option><option>Max</option>
+            </select>
+            <select aria-label="Filter by status" class="px-3 py-2 rounded-DEFAULT bg-dark-surface-container-low border border-dark-outline-variant text-dark-on-surface font-body text-body-sm">
+              <option>Ban Status</option><option>Active</option><option>Banned</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm">
+          <article class="p-4 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <span class="font-mono text-label-sm text-dark-on-surface break-all">generated_temp_email@yopmail.com</span>
+              <span class="shrink-0 px-2 py-0.5 rounded-full bg-dark-secondary/15 text-dark-secondary font-label text-label-sm">Active</span>
+            </div>
+            <div class="flex items-center justify-between font-mono text-label-sm text-dark-on-surface-variant tabular-nums">
+              <span>Plan: Free · Usage: 0 / 5</span>
+              <span>11/12/2026</span>
+            </div>
+          </article>
+
+          <article class="p-4 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <span class="font-mono text-label-sm text-dark-on-surface break-all">thegreatdev19@outlook.com</span>
+              <span class="shrink-0 px-2 py-0.5 rounded-full bg-dark-accent/20 text-dark-accent font-label text-label-sm">Max</span>
+            </div>
+            <div class="flex items-center justify-between font-mono text-label-sm text-dark-on-surface-variant tabular-nums">
+              <span>Trial: ∞ · Active</span>
+              <span>08/12/2026</span>
+            </div>
+          </article>
+
+          <article class="p-4 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <div class="flex items-start justify-between gap-gutter-sm">
+              <span class="font-mono text-label-sm text-dark-on-surface break-all">accemulatorgaming@gmail.com</span>
+              <span class="shrink-0 px-2 py-0.5 rounded-full bg-dark-tertiary/15 text-dark-tertiary font-label text-label-sm">Admin</span>
+            </div>
+            <div class="flex items-center justify-between font-mono text-label-sm text-dark-on-surface-variant tabular-nums">
+              <span>Plan: Free · Usage: 0 / 5</span>
+              <span>07/12/2026</span>
+            </div>
+          </article>
+        </div>
+        <p class="font-body text-body-sm text-dark-on-surface-variant text-center">Showing 4 of 4 members · Page 1 of 1</p>
+      </div>
+
+      <!-- TAB 3: AUDIT LOG (Mobile Cards) -->
+      <div id="panel-audit" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span class="font-headline text-title-md text-dark-on-surface">Audit Log</span>
+          <button type="button" class="px-3.5 py-2 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm">Export CSV</button>
+        </div>
+        <div class="flex flex-col gap-gutter-sm">
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between"><span class="font-mono text-label-sm text-dark-primary">admin_update_plan</span><span class="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">10/12, 11:47</span></div>
+            <span class="font-mono text-label-sm text-dark-on-surface">accemulatorgaming@gmail.com</span>
+          </article>
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between"><span class="font-mono text-label-sm text-dark-accent">admin_upsert_admin</span><span class="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">10/12, 04:15</span></div>
+            <span class="font-mono text-label-sm text-dark-on-surface">accemulatorgaming@gmail.com</span>
+          </article>
+          <article class="p-3.5 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between"><span class="font-mono text-label-sm text-dark-secondary">admin_unban_user</span><span class="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">08/12, 22:00</span></div>
+            <span class="font-mono text-label-sm text-dark-on-surface">accemulatorgaming@gmail.com</span>
+          </article>
+        </div>
+        <p class="font-body text-body-sm text-dark-on-surface-variant text-center">Showing 9 of 9 entries</p>
+      </div>
+
+      <!-- TAB 4: DATA HEALTH -->
+      <div id="panel-health" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between"><h2 class="font-headline text-title-md text-dark-on-surface">Data Health</h2><button type="button" class="px-3 py-1.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant font-label text-label-sm">Refresh</button></div>
+        <div class="p-8 rounded-md bg-dark-surface-container-low border border-dark-outline-variant text-center font-body text-body-sm text-dark-on-surface-variant">No tick data yet.</div>
+      </div>
+
+      <!-- TAB 5: ADMINS -->
+      <div id="panel-admins" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+        <h2 class="font-headline text-title-md text-dark-on-surface">Admin Management</h2>
+        <div class="p-4 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+          <h3 class="font-headline text-label-lg text-dark-on-surface">Add New Admin</h3>
+          <input type="email" placeholder="User Email" class="w-full px-3 py-2.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface placeholder:text-dark-on-surface-variant font-body text-body-sm">
+          <select aria-label="Role" class="w-full px-3 py-2.5 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface font-body text-body-sm"><option>Admin</option><option>Super Admin</option></select>
+          <button type="button" class="w-full min-h-[44px] rounded-DEFAULT neon-gradient-btn text-dark-on-primary font-label text-label-lg">+ Add</button>
+          <p class="font-body text-body-sm text-dark-on-surface-variant">Super admin gets all permissions; admin gets read-only permissions by default.</p>
+        </div>
+      </div>
+
+      <!-- TAB 6: CONFIG -->
+      <div id="panel-config" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+        <h2 class="font-headline text-title-md text-dark-on-surface">Server Configuration</h2>
+        <div class="p-4 rounded-md bg-dark-surface-container-low border border-dark-outline-variant flex items-center justify-between font-mono text-label-sm">
+          <span class="text-dark-on-surface">nodeEnv</span>
+          <span class="text-dark-secondary">production</span>
+        </div>
+      </div>
+
+      <!-- TAB 7: PAYMENTS -->
+      <div id="panel-payments" role="tabpanel" hidden class="admin-panel flex flex-col gap-gutter-md">
+        <h2 class="font-headline text-title-md text-dark-on-surface">Pending Payment Reviews</h2>
+        <div class="p-8 rounded-md bg-dark-surface-container-low border border-dark-outline-variant text-center font-body text-body-sm text-dark-on-surface-variant">Showing 0 of 0 payments</div>
+      </div>
+
+      <!-- Bottom Sign out -->
+      <button type="button" class="w-full min-h-[44px] rounded-full bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm inline-flex items-center justify-center gap-gutter-xs">
+        <span class="material-symbols-outlined text-body-md" aria-hidden="true">logout</span>
+        <span>Sign out</span>
+      </button>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = document.querySelectorAll('.admin-tab');
+      const panels = document.querySelectorAll('.admin-panel');
+      function activate(tabName) {
+        tabs.forEach(t => {
+          const isMatch = t.dataset.tab === tabName;
+          t.setAttribute('aria-selected', String(isMatch));
+          t.className = isMatch
+            ? 'admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-primary text-dark-on-primary font-label text-label-sm'
+            : 'admin-tab shrink-0 inline-flex items-center gap-gutter-xs px-3.5 py-2 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant text-dark-on-surface-variant font-label text-label-sm';
+        });
+        panels.forEach(p => { p.hidden = p.id !== 'panel-' + tabName; });
+      }
+      tabs.forEach(t => t.addEventListener('click', () => activate(t.dataset.tab)));
+      document.querySelectorAll('[data-jump-tab]').forEach(btn => btn.addEventListener('click', () => activate(btn.dataset.jumpTab)));
+    })();
+  </script>
+
+
+</body></html>

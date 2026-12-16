@@ -4,15 +4,7 @@ import { Newspaper, ArrowLeft, Calendar, MessageCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { NewsPanel } from '../components/NewsPanel';
 import { CalendarPanel } from '../components/CalendarPanel';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '../components/ui';
+import { Button, Card, AdminTab } from '../components/ui';
 
 interface Tab {
   id: string;
@@ -26,60 +18,93 @@ const TABS: Tab[] = [
 ];
 
 export function NewsPage() {
-  const { session, me } = useAuthContext();
+  const { session, me, handleSignOut } = useAuthContext();
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('NewsPage requires authenticated user');
 
   const [activeTab, setActiveTab] = useState<string>('calendar');
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-      <div className="absolute inset-0 -z-10 bg-[url('https://images.unsplash.com/photo-1611993690334-e3e856326262?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80')] bg-cover bg-center opacity-5 blur-sm" />
+    <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </Link>
 
-      <Card variant="glass">
-        <CardHeader className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
-            <Newspaper className="w-5 h-5 text-slate-900" />
-          </div>
-          <div>
-            <CardTitle className="text-xl text-gradient">Market News</CardTitle>
-            <CardDescription>Economic calendar events and market headlines from free RSS sources.</CardDescription>
-          </div>
-        </CardHeader>
+          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+            <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
+            <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
+            <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
+            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
+            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+          </nav>
 
-        {/* Tab navigation */}
-        <div className="flex gap-1 px-2 pb-1">
+          <div className="flex items-center gap-gutter-md">
+            <span className="font-mono text-label-sm text-dark-on-surface-variant hidden sm:block">
+              {me?.profile?.email ?? 'trader@arcametra.app'}
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+          <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            Workspace
+          </Link>
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">article</span>
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-headline-lg text-dark-on-surface">Market News</h1>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">Economic calendar events and market headlines from free RSS sources</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Tab Bar */}
+        <div className="flex gap-gutter-xs overflow-x-auto no-scrollbar pb-gutter-xs" role="tablist">
           {TABS.map((tab) => (
-            <button
+            <AdminTab
               key={tab.id}
-              type="button"
+              variant={activeTab === tab.id ? 'active' : 'default'}
               onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeTab === tab.id
-                  ? 'bg-accent text-slate-900 border border-accent'
-                  : 'bg-transparent text-muted border-border hover:bg-surface/50'
-              }`}
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              icon={<tab.icon className="w-4 h-4" aria-hidden="true" />}
             >
-              <tab.icon className="w-4 h-4 shrink-0" />
               {tab.label}
-            </button>
+            </AdminTab>
           ))}
         </div>
 
-        <CardContent className="pt-0">
-          {activeTab === 'calendar' ? (
-            <CalendarPanel accessToken={accessToken} />
-          ) : (
-            <NewsPanel accessToken={accessToken} />
-          )}
-        </CardContent>
-
-        <CardFooter className="pt-4 border-t border-border/50 flex items-center justify-between">
-          <Link to="/analysis" className="text-accent hover:underline text-sm flex items-center gap-1">
-            <ArrowLeft className="w-4 h-4" /> Back to Analysis
-          </Link>
-        </CardFooter>
-      </Card>
-    </section>
+        {/* Tab Panels */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            {activeTab === 'calendar' ? (
+              <CalendarPanel accessToken={accessToken} />
+            ) : (
+              <NewsPanel accessToken={accessToken} />
+            )}
+          </div>
+        </Card>
+      </main>
+    </div>
   );
 }

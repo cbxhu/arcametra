@@ -1,112 +1,195 @@
-import { Link } from 'react-router-dom';
-import { DollarSign, ArrowLeft, Lock, LogOut } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuthContext } from '../App';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Separator,
-} from '../components/ui';
+import { Button, Card, Badge } from '../components/ui';
 
 export function PlansBillingPage() {
   const { me, handleSignOut } = useAuthContext();
+  const navigate = useNavigate();
   if (!me) throw new Error('PlansBillingPage requires authenticated user');
 
   const planLabel =
     me.plan.effective === 'max' ? 'Max ($50/mo)' : me.plan.effective === 'pro' ? 'Pro ($10/mo)' : 'Free';
-  const planVariant =
-    me.plan.effective === 'max'
-      ? 'bg-gradient-to-br from-purple-500 via-purple-600 to-purple-700 text-white shadow-purple-500/25'
-      : me.plan.effective === 'pro'
-        ? 'bg-gradient-to-br from-emerald-500 via-emerald-600 to-emerald-700 text-white shadow-emerald-500/25'
-        : 'bg-gradient-to-br from-blue-500 via-blue-600 to-blue-700 text-white shadow-blue-500/25';
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-      <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
+    <div className="min-h-screen flex flex-col neon-mesh-bg">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </Link>
 
-      <Card variant="glow">
-        <CardHeader className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 via-emerald-500 to-blue-500 flex items-center justify-center shadow-lg shadow-emerald-400/30">
-            <DollarSign className="w-5 h-5 text-slate-900" />
+          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+            <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
+            <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
+            <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
+            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
+            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+          </nav>
+
+          <div className="flex items-center gap-gutter-md">
+            <span className="font-mono text-label-sm text-dark-on-surface-variant hidden sm:block">
+              {me?.profile?.email ?? 'trader@arcametra.app'}
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+              Sign out
+            </Button>
           </div>
-          <div>
-            <CardTitle className="text-xl text-gradient">Plans &amp; Billing</CardTitle>
-            <CardDescription>Upgrade your plan to increase your monthly analysis quota.</CardDescription>
-          </div>
-        </CardHeader>
-        <CardContent className="pt-0 space-y-6">
-          {/* Current plan */}
-          <div className="flex items-center justify-between gap-4">
-            <div className="flex flex-col gap-1">
-              <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full ${planVariant}`}>
-                {planLabel}
-              </div>
-              <p className="text-muted text-sm">Current plan</p>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-4xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+        {/* Page Header */}
+        <div className="flex items-center justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">workspace_premium</span>
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-headline-lg text-dark-on-surface">Plans & Billing</h1>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">Upgrade your plan to increase your monthly analysis quota.</p>
             </div>
-            <Link to="/analysis" className="text-accent hover:underline text-sm flex items-center gap-1">
-              <ArrowLeft className="w-4 h-4" /> Back to Analysis
-            </Link>
+          </div>
+          <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            Workspace
+          </Link>
+        </div>
+
+        {/* Current Plan */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+            <div className="flex items-center gap-gutter-sm">
+              <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">workspace_premium</span>
+              <div>
+                <p className="font-body text-body-sm text-dark-on-surface-variant">Current plan</p>
+                <span className="font-headline text-headline-md text-dark-on-surface">{planLabel}</span>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        {/* Plan Comparison */}
+        <section className="flex flex-col gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">compare</span>
+              </span>
+            </span>
+            <h2 className="font-headline text-headline-lg text-dark-on-surface">Plan Comparison</h2>
           </div>
 
-          <Separator variant="gradient" className="my-2" />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+            {/* Free */}
+            <Card variant="elevated" className="neon-card-glow-sm flex flex-col">
+              <div className="p-6 flex flex-col flex-1">
+                <div className="flex items-center gap-gutter-sm mb-gutter-md">
+                  <h3 className="font-headline text-headline-md text-dark-on-surface">Free</h3>
+                  <Badge variant="plan-popular">Free</Badge>
+                </div>
+                <p className="font-body text-body-lg text-dark-primary font-semibold tabular-nums mb-gutter-xs">$0<span className="font-body text-body-sm text-dark-on-surface-variant font-normal">/month</span></p>
+                <p className="font-body text-body-sm text-dark-on-surface-variant mb-gutter-lg">Rule-based ICT/SMC analysis for 7 markets. No payment required.</p>
+                <ul className="space-y-gutter-xs mb-gutter-lg flex-1">
+                  {[
+                    'Live TradingView charts',
+                    '7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY)',
+                    'News & economic calendar',
+                    '3 analyses per day',
+                    '10 AI chat messages per day',
+                  ].map((feature) => (
+                    <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
+                      <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+                <Button variant="secondary" fullWidth size="sm">
+                  Current Plan
+                </Button>
+              </div>
+            </Card>
 
-          {/* Plan comparison */}
-          <Card variant="elevated" className="p-5">
-            <CardHeader className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-muted" />
-              <CardTitle className="text-sm">Plan Comparison</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-0 grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card variant="elevated" className="p-4">
-                <CardContent className="pt-0 space-y-3">
-                  <div className="text-sm font-semibold text-text">Free</div>
-                  <div className="text-2xl font-bold text-text">$0/mo</div>
-                  <ul className="text-sm text-muted space-y-1 mt-3">
-                    <li><Lock className="w-3 h-3 inline mr-1.5 text-muted" /> 5 analyses per month</li>
-                    <li>• Candlestick charts</li>
-                    <li>• ICT/SMC analysis (quota-gated)</li>
-                    <li>• News feed</li>
-                  </ul>
-                </CardContent>
-              </Card>
-              <Card variant="elevated" className="p-4 border-accent/30 bg-accent/5">
-                <CardContent className="pt-0 space-y-3">
-                  <div className="text-sm font-semibold text-accent">Pro — $10/month</div>
-                  <div className="text-2xl font-bold text-text">$10/mo</div>
-                  <ul className="text-sm text-muted space-y-1 mt-3">
-                    <li><Lock className="w-3 h-3 inline mr-1.5 text-muted" /> 350 analyses per month</li>
-                    <li>• All Free features</li>
-                    <li>• Telegram support bot</li>
-                  </ul>
-                </CardContent>
-              </Card>
-              <Card variant="elevated" className="p-4 border-purple-500/30 bg-purple-500/5">
-                <CardContent className="pt-0 space-y-3">
-                  <div className="text-sm font-semibold text-purple-400">Max — $50/month</div>
-                  <div className="text-2xl font-bold text-text">$50/mo</div>
-                  <ul className="text-sm text-muted space-y-1 mt-3">
-                    <li><Lock className="w-3 h-3 inline mr-1.5 text-muted" /> Unlimited analyses</li>
-                    <li>• All Pro features</li>
-                    <li>• Premium Telegram channel access</li>
-                  </ul>
-                </CardContent>
-              </Card>
-            </CardContent>
-          </Card>
+            {/* Pro */}
+            <Card variant="elevated-accent" className="neon-card-glow flex flex-col relative">
+              <div className="absolute -top-2 left-1/2 -translate-x-1/2">
+                <Badge variant="plan-popular">Popular</Badge>
+              </div>
+              <div className="p-6 flex flex-col flex-1 pt-10">
+                <div className="flex items-center gap-gutter-sm mb-gutter-md">
+                  <h3 className="font-headline text-headline-md text-dark-on-surface">Pro</h3>
+                </div>
+                <p className="font-body text-body-lg text-dark-primary font-semibold tabular-nums mb-gutter-xs">$10<span className="font-body text-body-sm text-dark-on-surface-variant font-normal">/month</span></p>
+                <p className="font-body text-body-sm text-dark-on-surface-variant mb-gutter-lg">Higher monthly analysis quota for active traders.</p>
+                <ul className="space-y-gutter-xs mb-gutter-lg flex-1">
+                  {[
+                    'Everything in Free',
+                    '350 analyses per month',
+                    '20 AI chat messages per day',
+                    'Telegram support bot',
+                  ].map((feature) => (
+                    <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
+                      <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+                <Button fullWidth size="sm" onClick={() => void navigate('/plans?upgrade=pro')}>
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_upward</span>
+                  Upgrade to Pro
+                </Button>
+              </div>
+            </Card>
 
-          <p className="muted-sm text-center text-sm">
+            {/* Max */}
+            <Card variant="elevated" className="neon-card-glow-sm flex flex-col">
+              <div className="p-6 flex flex-col flex-1">
+                <div className="flex items-center gap-gutter-sm mb-gutter-md">
+                  <h3 className="font-headline text-headline-md text-dark-on-surface">Max</h3>
+                </div>
+                <p className="font-body text-body-lg text-dark-primary font-semibold tabular-nums mb-gutter-xs">$50<span className="font-body text-body-sm text-dark-on-surface-variant font-normal">/month</span></p>
+                <p className="font-body text-body-sm text-dark-on-surface-variant mb-gutter-lg">Unlimited analyses plus premium support.</p>
+                <ul className="space-y-gutter-xs mb-gutter-lg flex-1">
+                  {[
+                    'Everything in Pro',
+                    'Unlimited analyses',
+                    '40 AI chat messages per day',
+                    'Premium Telegram channel',
+                  ].map((feature) => (
+                    <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
+                      <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
+                      {feature}
+                    </li>
+                  ))}
+                </ul>
+                <Button variant="secondary-accent" fullWidth size="sm" onClick={() => void navigate('/plans?upgrade=max')}>
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">diamond</span>
+                  Upgrade to Max
+                </Button>
+              </div>
+            </Card>
+          </div>
+        </section>
+
+        {/* Razorpay Notice & Sign Out */}
+        <div className="flex flex-col items-center gap-gutter-md pt-gutter-md">
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
             Payment integration (Razorpay) in progress. Disclaimer: Not financial advice.
           </p>
-
-          <Button variant="outline" className="w-full" onClick={() => void handleSignOut()}>
-            <LogOut className="w-4 h-4 mr-2" /> Sign out
+          <Button variant="secondary" fullWidth size="lg" onClick={() => void handleSignOut()}>
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+            Sign out
           </Button>
-        </CardContent>
-      </Card>
-    </section>
+        </div>
+      </main>
+    </div>
   );
 }

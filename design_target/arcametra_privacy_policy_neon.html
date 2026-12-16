@@ -1,0 +1,102 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arcametra — Privacy Policy</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B', 'dark-surface-container-lowest': '#040508', 'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624', 'dark-surface-container-high': '#171D30', 'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8', 'dark-outline-variant': '#232B42', 'dark-primary': '#00F0FF',
+            'dark-secondary': '#00FF9D', 'dark-tertiary': '#FFB800', 'dark-accent': '#C084FC', 'dark-error': '#FF6B81',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px' },
+          fontFamily: { 'headline': ['"Archivo"', 'sans-serif'], 'body': ['"Lato"', 'sans-serif'], 'label': ['"Archivo"', 'sans-serif'], 'mono': ['"Spline Sans Mono"', 'monospace'] },
+          fontSize: {
+            'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .neon-mesh-bg { background-color: #06070B; background-image: radial-gradient(ellipse 60% 40% at 15% 10%, rgba(0, 240, 255, 0.12), transparent 70%), radial-gradient(ellipse 50% 40% at 85% 75%, rgba(168, 85, 247, 0.14), transparent 70%); }
+    .neon-border-wrap { background: linear-gradient(135deg, rgba(0, 240, 255, 0.5), rgba(168, 85, 247, 0.5), rgba(0, 255, 157, 0.4)); padding: 1px; }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <header class="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90">
+      <div class="max-w-4xl mx-auto px-gutter-md md:px-gutter-lg h-16 flex items-center justify-between">
+        <a href="#top" class="flex items-center gap-gutter-sm">
+          <span class="neon-border-wrap rounded-DEFAULT"><span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary"><span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span></span></span>
+          <span class="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+        </a>
+        <nav class="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant">
+          <a href="#home" class="hover:text-dark-primary">Home</a>
+          <a href="#plans" class="hover:text-dark-primary">Plans</a>
+          <a href="#contact" class="hover:text-dark-primary">Contact</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="top" class="flex-1 max-w-4xl w-full mx-auto px-gutter-md md:px-gutter-lg py-10 flex flex-col gap-gutter-lg">
+      <div class="flex flex-col gap-gutter-sm">
+        <span class="font-mono text-label-sm text-dark-primary">PRIVACY · LAST UPDATED 10 DECEMBER 2026</span>
+        <h1 class="font-headline text-headline-lg text-dark-on-surface">Privacy Policy</h1>
+        <p class="font-body text-body-md text-dark-on-surface-variant">We collect only what the app needs to work. No ads, and we never sell your data.</p>
+      </div>
+
+      <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <h2 class="font-headline text-title-md text-dark-on-surface">What We Collect</h2>
+        <ul class="flex flex-col gap-gutter-xs font-body text-body-md text-dark-on-surface-variant">
+          <li>• <strong class="text-dark-on-surface">Account:</strong> Email and hashed password (Supabase Auth), plus Google profile details if you use Google sign-in.</li>
+          <li>• <strong class="text-dark-on-surface">Plan &amp; usage:</strong> Plan tier (Free / Pro / Max), daily/monthly analysis counts, daily AI chat counts, and saved analyses.</li>
+          <li>• <strong class="text-dark-on-surface">Payments (planned):</strong> When Razorpay is enabled, invoice plan, amount, status, and reference—never full card details.</li>
+          <li>• <strong class="text-dark-on-surface">Contact form:</strong> Your email and message, forwarded to our team via Telegram.</li>
+        </ul>
+      </section>
+
+      <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <h2 class="font-headline text-title-md text-dark-on-surface">Processors &amp; Market Data</h2>
+        <ul class="flex flex-col gap-gutter-xs font-body text-body-md text-dark-on-surface-variant">
+          <li>• <strong class="text-dark-on-surface">Supabase, Render &amp; Vercel:</strong> Auth, database, hosting, and 7-day auto-pruned candle data for all 7 markets.</li>
+          <li>• <strong class="text-dark-on-surface">biquote.io &amp; TradingView:</strong> Market data (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY) and embedded chart iframes.</li>
+          <li>• <strong class="text-dark-on-surface">Telegram &amp; Razorpay:</strong> Contact forwarding, Pro/Max community channels, and planned payment processing.</li>
+        </ul>
+      </section>
+
+      <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+        <h2 class="font-headline text-title-md text-dark-on-surface">Export &amp; Deletion</h2>
+        <p class="font-body text-body-md text-dark-on-surface-variant">Download a copy of your account data (profile, analyses, usage, invoices) or permanently delete your account anytime from your Profile page.</p>
+      </section>
+    </main>
+
+    <footer class="border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div class="max-w-4xl mx-auto px-gutter-md md:px-gutter-lg py-6 flex flex-col md:flex-row items-center justify-between gap-gutter-sm">
+        <p class="font-body text-body-sm text-dark-on-surface-variant">Charting by TradingView Lightweight Charts · Not financial advice.</p>
+        <div class="flex items-center gap-gutter-md font-body text-body-sm text-dark-on-surface-variant">
+          <a href="#terms" class="hover:text-dark-primary">Terms</a>
+          <a href="#refund" class="hover:text-dark-primary">Refund Policy</a>
+          <span class="font-mono text-label-sm">© 2026 Arcametra</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+
+</body></html>

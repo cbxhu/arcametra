@@ -1,6 +1,5 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Mail } from 'lucide-react';
 
 const FOOTER_LINKS = [
   { path: '/privacy', label: 'Privacy Policy' },
@@ -11,29 +10,22 @@ const FOOTER_LINKS = [
 
 export function Footer() {
   return (
-    <footer className="footer">
-      <div className="flex flex-col items-center gap-2 text-center">
-        <div className="flex items-center justify-center gap-2 text-xs text-muted">
-          <span>Charting by TradingView Lightweight Charts</span>
-          <span className="text-border/50">·</span>
-          <span>Not financial advice.</span>
-        </div>
-        <nav className="flex flex-wrap justify-center gap-4 text-xs text-muted">
+    <footer className="border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+      <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin py-6 flex flex-col md:flex-row items-center justify-between gap-gutter-sm">
+        <p className="font-body text-body-sm text-dark-on-surface-variant">
+          Charting by TradingView Lightweight Charts · Not financial advice.
+        </p>
+        <div className="flex items-center gap-gutter-md font-body text-body-sm text-dark-on-surface-variant">
           {FOOTER_LINKS.map((link, i) => (
             <React.Fragment key={link.path}>
-              {i > 0 && <span className="text-border/50">·</span>}
-              <Link
-                to={link.path}
-                className="hover:text-accent hover:underline transition-colors"
-              >
+              {i > 0 && <span className="text-dark-outline-variant">·</span>}
+              <Link to={link.path} className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">
                 {link.label}
               </Link>
             </React.Fragment>
           ))}
-        </nav>
-        <p className="text-xs text-border/50">
-          © {new Date().getFullYear()} Arcametra
-        </p>
+          <span className="font-mono text-label-sm tabular-nums">© 2026 Arcametra</span>
+        </div>
       </div>
     </footer>
   );

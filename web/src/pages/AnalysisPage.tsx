@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { ExternalLink, Clock, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
 import {
   Button,
   Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  Separator,
+  Badge,
+  Chip,
+  AdminTab,
 } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { fetchMarketOverview, type MarketOverviewResponse } from '../lib/api.js';
@@ -85,59 +83,88 @@ export function AnalysisPage() {
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
+    <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </Link>
 
-      <Card variant="glass" className="flex flex-col gap-6">
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
-                <svg className="w-4 h-4 text-slate-900" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                </svg>
-              </div>
-              <div>
-                <CardTitle className="text-xl text-gradient">Market Analysis</CardTitle>
-                <CardDescription>7-market overview with ICT/SMC trade ideas</CardDescription>
-              </div>
-            </div>
-            <Button variant="outline" size="sm" onClick={() => void handleSignOut()}>
+          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+            <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
+            <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
+            <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
+            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
+            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+          </nav>
+
+          <div className="flex items-center gap-gutter-md">
+            <span className="font-mono text-label-sm text-dark-on-surface-variant hidden sm:block">
+              {me?.profile?.email ?? 'trader@arcametra.app'}
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
               Sign out
             </Button>
           </div>
-        </CardHeader>
+        </div>
+      </header>
 
-        <CardContent className="flex flex-col gap-6">
-          {/* Market Selector */}
-          <div>
-            <label className="block text-xs font-medium text-muted mb-2">Select Market</label>
-            <MarketChips
-              currentMarket={selectedMarketKey}
-              onMarketChange={handleMarketChange}
-            />
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">analytics</span>
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-headline-lg text-dark-on-surface">Market Analysis</h1>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">7-market overview with ICT/SMC trade ideas</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Market Selector */}
+        <div className="flex flex-col gap-gutter-sm">
+          <label className="font-label text-label-sm text-dark-on-surface-variant">Select Market</label>
+          <MarketChips
+            currentMarket={selectedMarketKey}
+            onMarketChange={handleMarketChange}
+          />
+        </div>
+
+        {/* Chart Section */}
+        <section className="flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <h2 className="font-headline text-title-md text-dark-on-surface">
+              {selectedMarket?.label ?? selectedMarketKey}
+            </h2>
+            <div className="flex items-center gap-gutter-sm">
+              {overview && renderDataStatus(overview.dataStatus, overview.candleAgeMinutes)}
+              {selectedMarket && (
+                <a
+                  href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(selectedMarket.tradingViewSymbol)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-gutter-xs text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change"
+                  title="Open in TradingView"
+                >
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">open_in_new</span>
+                  TradingView
+                </a>
+              )}
+            </div>
           </div>
 
-          {/* Custom Chart with Lightweight Charts */}
           <div className="relative">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="font-medium text-sm">{selectedMarket?.label ?? selectedMarketKey}</h3>
-              <div className="flex items-center gap-2">
-                {overview && renderDataStatus(overview.dataStatus, overview.candleAgeMinutes)}
-                {selectedMarket && (
-                  <a
-                    href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(selectedMarket.tradingViewSymbol)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-1 text-xs text-muted hover:text-accent transition-colors"
-                    title="Open in TradingView"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    TradingView
-                  </a>
-                )}
-              </div>
-            </div>
             <MarketChart
               key={selectedMarketKey}
               symbol={selectedMarketKey}
@@ -156,120 +183,117 @@ export function AnalysisPage() {
               liquidityPools={overview ? [] : []}
             />
           </div>
+        </section>
 
-          {/* Bias/News Badge */}
-          {overview && renderBiasBadge(overview)}
+        {/* Bias/News Badges */}
+        {overview && (
+          <div className="flex flex-wrap gap-gutter-sm">
+            <Badge variant={overview.bias === 'bullish' ? 'success' : overview.bias === 'bearish' ? 'usage' : 'usage-accent'}>
+              {overview.bias === 'bullish' ? 'Bullish' : overview.bias === 'bearish' ? 'Bearish' : 'Neutral'}
+            </Badge>
+            {overview.dataStatus !== 'unavailable' && overview.direction && (
+              <Badge variant="status">
+                Setup: {overview.direction.toUpperCase()} | RR 1:{overview.rr?.toFixed(1) ?? '—'}
+              </Badge>
+            )}
+            {overview.news?.blocked && overview.news.eventTitle && (
+              <Badge variant="usage" className="border-dark-error/40 text-dark-error bg-dark-error/10">
+                <span className="material-symbols-outlined text-title-sm" aria-hidden="true">gavel</span>
+                Paused for news: {overview.news.eventTitle}
+              </Badge>
+            )}
+          </div>
+        )}
 
-          {/* Trade Idea Card */}
-          <Separator />
-          {overview && (
-            <TradeIdeaCard
-              market={overview.market}
-              direction={overview.direction}
-              entry={overview.entry}
-              stop={overview.stop}
-              targets={overview.targets}
-              rr={overview.rr}
-              confidence={overview.confidence?.toLowerCase() as 'low' | 'medium' | 'high' | null}
-              bias={overview.bias}
-              explanation={overview.explanation}
-              updatedAt={overview.updatedAt}
-              dataStatus={overview.dataStatus}
-              unavailableReason={overview.unavailableReason}
-              news={overview.news}
-              onDeepAnalysis={() => {}}
-            />
-          )}
+        {/* Trade Idea Card */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            {overview ? (
+              <TradeIdeaCard
+                market={overview.market}
+                direction={overview.direction}
+                entry={overview.entry}
+                stop={overview.stop}
+                targets={overview.targets}
+                rr={overview.rr}
+                confidence={overview.confidence?.toLowerCase() as 'low' | 'medium' | 'high' | null}
+                bias={overview.bias}
+                explanation={overview.explanation}
+                updatedAt={overview.updatedAt}
+                dataStatus={overview.dataStatus}
+                unavailableReason={overview.unavailableReason}
+                news={overview.news}
+                onDeepAnalysis={() => {}}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant mb-gutter-sm" aria-hidden="true">analytics</span>
+                <p className="font-body text-body-md text-dark-on-surface-variant">Loading market analysis...</p>
+              </div>
+            )}
+          </div>
+        </Card>
 
-          {/* Explanation Card */}
-          {overview && overview.direction && (
-            <>
-              <Separator />
+        {/* Explanation Card */}
+        {overview && overview.direction && (
+          <Card variant="elevated" className="neon-card-glow-sm">
+            <div className="p-6">
               <ExplanationCard
                 explanation={overview.explanation}
                 direction={overview.direction}
               />
-            </>
-          )}
+            </div>
+          </Card>
+        )}
 
-          {/* Deep Analysis Button */}
-          <Separator />
-          <Link to={`/analysis/deep?market=${selectedMarketKey}`}>
-            <Button variant="outline" className="w-full justify-center">
-              Deep analysis
-            </Button>
-          </Link>
+        {/* Deep Analysis Button */}
+        <Link to={`/analysis/deep?market=${selectedMarketKey}`}>
+          <Button variant="secondary-accent" fullWidth className="neon-border-wrap rounded-full">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
+            Deep Analysis
+          </Button>
+        </Link>
 
-          {/* Footer Disclaimer */}
-          <div className="pt-2 border-t border-slate-800">
-            <p className="text-xs text-muted text-center">
-              Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices.
-              This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
-            </p>
-          </div>
+        {/* Footer Disclaimer */}
+        <div className="pt-gutter-md border-t border-dark-outline-variant">
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
+            Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices.
+            This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
+          </p>
+        </div>
 
-          {/* Last Updated */}
-          {overview && (
-            <p className="text-xs text-muted text-center">
-              Updated {formatTime(overview.updatedAt)} (your local time)
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </section>
+        {/* Last Updated */}
+        {overview && (
+          <p className="font-mono text-label-sm text-dark-on-surface-variant text-center tabular-nums">
+            Updated {formatTime(overview.updatedAt)} (your local time)
+          </p>
+        )}
+      </main>
+    </div>
   );
 }
 
 function renderDataStatus(dataStatus: MarketOverviewResponse['dataStatus'], candleAge: number | null) {
   if (dataStatus === 'unavailable') {
     return (
-      <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/20">
-        <AlertCircle className="w-3 h-3" />
+      <Badge variant="usage" className="border-dark-error/40 text-dark-error bg-dark-error/10">
+        <span className="material-symbols-outlined text-title-sm" aria-hidden="true">error</span>
         Unavailable
-      </span>
+      </Badge>
     );
   }
   if (dataStatus === 'stale') {
     return (
-      <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-        <Clock className="w-3 h-3" />
+      <Badge variant="usage" className="border-dark-tertiary/40 text-dark-tertiary bg-dark-tertiary/10">
+        <span className="material-symbols-outlined text-title-sm" aria-hidden="true">schedule</span>
         Stale ({candleAge?.toFixed(0)} min old)
-      </span>
+      </Badge>
     );
   }
   return (
-    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/20">
-      <span className="w-2 h-2 rounded-full bg-green-500" />
+    <Badge variant="status-active">
+      <span className="live-dot material-symbols-outlined text-title-xs" aria-hidden="true">circle</span>
       Live
-    </span>
-  );
-}
-
-function renderBiasBadge(overview: MarketOverviewResponse) {
-  const biasColor = overview.bias === 'bullish' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
-                    overview.bias === 'bearish' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
-                    'bg-amber-500/10 text-amber-400 border-amber-500/20';
-
-  const biasLabel = overview.bias === 'bullish' ? 'Bullish' :
-                    overview.bias === 'bearish' ? 'Bearish' :
-                    'Neutral';
-
-  return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className={`px-3 py-1 rounded-full text-xs font-medium ${biasColor}`}>
-        {biasLabel}
-      </span>
-      {overview.dataStatus !== 'unavailable' && overview.direction && (
-        <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/20">
-          Setup: {overview.direction.toUpperCase()} | RR 1:{overview.rr?.toFixed(1) ?? '—'}
-        </span>
-      )}
-      {overview.news?.blocked && overview.news.eventTitle && (
-        <span className="px-3 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/20 flex items-center gap-1">
-          <AlertCircle className="w-3 h-3" />
-          Paused for news: {overview.news.eventTitle}
-        </span>
-      )}
-    </div>
+    </Badge>
   );
 }

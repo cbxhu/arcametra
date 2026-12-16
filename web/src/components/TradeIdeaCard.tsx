@@ -1,4 +1,5 @@
 import { format } from 'date-fns';
+import { Badge, Chip, Button } from '../components/ui';
 
 interface TradeIdeaCardProps {
   market: string;
@@ -47,106 +48,127 @@ export function TradeIdeaCard({
   const newsEvent = news?.eventTitle ? ` (${news.eventTitle})` : '';
   const updatedTime = format(new Date(updatedAt), 'HH:mm');
 
-  const confidenceColor = confidence === 'high' ? '#26a69a' : confidence === 'medium' ? '#ffa726' : confidence === 'low' ? '#ef5350' : '#787b86';
-  const biasColor = bias === 'bullish' ? '#26a69a' : bias === 'bearish' ? '#ef5350' : '#787b86';
-  const directionColor = direction === 'buy' ? '#26a69a' : direction === 'sell' ? '#ef5350' : '#787b86';
-
   // Format price with appropriate decimals
   const fmt = (price: number | null) => price === null ? '—' : price.toFixed(price >= 1000 ? 2 : price >= 100 ? 2 : price >= 10 ? 3 : 4);
 
+  const biasVariant = bias === 'bullish' ? 'success' : bias === 'bearish' ? 'usage' : 'usage-accent';
+  const biasLabel = bias === 'bullish' ? 'Bullish' : bias === 'bearish' ? 'Bearish' : 'Neutral';
+
   if (dataStatus === 'unavailable') {
     return (
-      <div className="trade-idea-card unavailable">
-        <div className="card-header">
-          <span className="market-name">{market}</span>
-          <span className="status-badge unavailable">Unavailable</span>
+      <div className="flex flex-col gap-gutter-md p-6">
+        <div className="flex items-center justify-between">
+          <span className="font-headline text-title-md text-dark-on-surface">{market}</span>
+          <Badge variant="usage" className="border-dark-error/40 text-dark-error bg-dark-error/10">
+            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">error</span>
+            Unavailable
+          </Badge>
         </div>
-        <p className="unavailable-message">
+        <p className="font-body text-body-md text-dark-on-surface-variant">
           {unavailableReason === 'market_closed' ? 'Market is currently closed' :
            unavailableReason === 'no_candle_data' ? 'Unable to fetch market data' :
            'Trade idea not available for this market'}
         </p>
-        <p className="last-updated">Updated {updatedTime}</p>
+        <p className="font-mono text-label-sm text-dark-on-surface-variant">Updated {updatedTime}</p>
       </div>
     );
   }
 
   if (dataStatus === 'stale') {
     return (
-      <div className="trade-idea-card stale">
-        <div className="card-header">
-          <span className="market-name">{market}</span>
-          <span className="status-badge stale">Stale Data</span>
+      <div className="flex flex-col gap-gutter-md p-6">
+        <div className="flex items-center justify-between">
+          <span className="font-headline text-title-md text-dark-on-surface">{market}</span>
+          <Badge variant="usage" className="border-dark-tertiary/40 text-dark-tertiary bg-dark-tertiary/10">
+            <span className="material-symbols-outlined text-title-sm" aria-hidden="true">schedule</span>
+            Stale Data
+          </Badge>
         </div>
-        <p className="stale-message">Trade idea is based on data older than 45 minutes. Refreshing on next candle close.</p>
-        <p className="last-updated">Updated {updatedTime}</p>
+        <p className="font-body text-body-md text-dark-on-surface-variant">Trade idea is based on data older than 45 minutes. Refreshing on next candle close.</p>
+        <p className="font-mono text-label-sm text-dark-on-surface-variant">Updated {updatedTime}</p>
       </div>
     );
   }
 
   return (
-    <div className="trade-idea-card">
-      <div className="card-header">
-        <span className="market-name">{market}</span>
-        <div className="badges">
-          <span className={`bias-badge ${bias}`}>{bias}</span>
-          {confidence && <span className="confidence-badge" style={{ background: confidenceColor }}>{confidence}</span>}
+    <div className="flex flex-col gap-gutter-md p-6">
+      <div className="flex items-center justify-between flex-wrap gap-gutter-sm">
+        <span className="font-headline text-title-md text-dark-on-surface">{market}</span>
+        <div className="flex items-center gap-gutter-sm flex-wrap">
+          <Badge variant={biasVariant}>{biasLabel}</Badge>
+          {confidence && (
+            <Badge variant={confidence === 'high' ? 'success' : confidence === 'medium' ? 'usage-accent' : 'usage'}
+              className={confidence === 'high' ? '' : confidence === 'medium' ? 'bg-dark-tertiary/15 text-dark-tertiary border-dark-tertiary/40' : 'bg-dark-error/15 text-dark-error border-dark-error/40'}
+            >
+              {confidence.charAt(0).toUpperCase() + confidence.slice(1)} confidence
+            </Badge>
+          )}
         </div>
       </div>
 
       {isNewsBlocked ? (
-        <div className="news-blocked">
-          <span className="news-icon">⏸</span>
-          <span>New setups paused for high-impact news{newsEvent}.</span>
+        <div className="p-4 rounded-lg bg-dark-surface-container-low border border-dark-tertiary/40 flex items-center gap-gutter-sm">
+          <span className="material-symbols-outlined text-title-md text-dark-tertiary" aria-hidden="true">pause_circle</span>
+          <span className="font-body text-body-md text-dark-on-surface-variant">New setups paused for high-impact news{newsEvent}.</span>
         </div>
       ) : direction ? (
-        <div className="setup-details">
-          <div className="setup-row">
-            <span className="setup-label">Direction</span>
-            <span className="setup-value" style={{ color: directionColor }}>
-              {direction === 'buy' ? 'Buy' : 'Sell'}
-            </span>
-          </div>
-          <div className="setup-row">
-            <span className="setup-label">Entry</span>
-            <span className="setup-value">{fmt(entry)}</span>
-          </div>
-          <div className="setup-row">
-            <span className="setup-label">Stop Loss</span>
-            <span className="setup-value">{fmt(stop)}</span>
-          </div>
-          <div className="setup-row">
-            <span className="setup-label">Take Profit 1</span>
-            <span className="setup-value">{fmt(targets[0])}</span>
-          </div>
-          {targets[1] && (
-            <div className="setup-row">
-              <span className="setup-label">Take Profit 2</span>
-              <span className="setup-value">{fmt(targets[1])}</span>
+        <div className="space-y-gutter-sm">
+          <div className="grid grid-cols-2 gap-gutter-sm">
+            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <span className="font-label text-label-sm text-dark-on-surface-variant">Direction</span>
+              <span className="font-mono text-mono-md text-dark-primary block mt-gutter-xs">
+                {direction === 'buy' ? 'Buy' : 'Sell'}
+              </span>
             </div>
-          )}
-          <div className="setup-row rr-row">
-            <span className="setup-label">Risk/Reward</span>
-            <span className="setup-value rr-value">1:{rr?.toFixed(1)}</span>
+            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <span className="font-label text-label-sm text-dark-on-surface-variant">Entry</span>
+              <span className="font-mono text-mono-md text-dark-on-surface tabular-nums block mt-gutter-xs">
+                {fmt(entry)}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <span className="font-label text-label-sm text-dark-on-surface-variant">Stop Loss</span>
+              <span className="font-mono text-mono-md text-dark-error tabular-nums block mt-gutter-xs">
+                {fmt(stop)}
+              </span>
+            </div>
+            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+              <span className="font-label text-label-sm text-dark-on-surface-variant">Take Profit 1</span>
+              <span className="font-mono text-mono-md text-dark-secondary tabular-nums block mt-gutter-xs">
+                {fmt(targets[0])}
+              </span>
+            </div>
+            {targets[1] && (
+              <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                <span className="font-label text-label-sm text-dark-on-surface-variant">Take Profit 2</span>
+                <span className="font-mono text-mono-md text-dark-secondary tabular-nums block mt-gutter-xs">
+                  {fmt(targets[1])}
+                </span>
+              </div>
+            )}
+            <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-secondary/40">
+              <span className="font-label text-label-sm text-dark-on-surface-variant">Risk/Reward</span>
+              <span className="font-mono text-mono-md text-dark-secondary tabular-nums block mt-gutter-xs font-semibold">
+                1:{rr?.toFixed(1)}
+              </span>
+            </div>
           </div>
         </div>
       ) : (
-        <div className="no-setup">
-          <p className="no-setup-message">No clear setup right now</p>
-          <p className="bias-message">Bias: <span style={{ color: biasColor }}>{bias}</span></p>
-          <p className="levels-hint">Watch key levels for a valid entry</p>
+        <div className="flex flex-col items-center justify-center py-gutter-lg text-center">
+          <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant mb-gutter-sm" aria-hidden="true">analytics</span>
+          <p className="font-body text-body-md text-dark-on-surface-variant">No clear setup right now</p>
+          <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-sm">Bias: <span className="font-mono text-mono-md text-dark-primary">{biasLabel}</span></p>
+          <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-xs">Watch key levels for a valid entry</p>
         </div>
       )}
 
-      <div className="card-footer">
-        <span className="last-updated">Updated {updatedTime}</span>
-        <button
-          className="deep-analysis-btn"
-          onClick={onDeepAnalysis}
-          disabled={!direction}
-        >
+      <div className="flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
+        <span className="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">Updated {updatedTime}</span>
+        <Button variant="secondary-accent" size="sm" onClick={onDeepAnalysis} disabled={!direction}>
+          <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
           Deep Analysis
-        </button>
+        </Button>
       </div>
     </div>
   );

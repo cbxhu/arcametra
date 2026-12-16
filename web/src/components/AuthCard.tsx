@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Mail, ShieldCheck, Lock, ArrowRight, Send, RefreshCw, UserPlus } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { Button, Input } from '../components/ui';
 
 type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'verify-reset-code' | 'reset-password' | 'verify-otp';
 
@@ -17,13 +18,13 @@ export function AuthCard() {
 
   if (!isSupabaseConfigured || !supabase) {
     return (
-      <section className="card">
-        <h1>Sign in to Arcametra</h1>
-        <p className="error-text">
+      <div className="p-6 text-center">
+        <h1 className="font-headline text-title-md text-dark-on-surface mb-gutter-sm">Sign in to Arcametra</h1>
+        <p className="font-body text-body-md text-dark-error">
           Missing <code>VITE_SUPABASE_URL</code> or <code>VITE_SUPABASE_ANON_KEY</code>. Add them
           in your environment variables to enable login.
         </p>
-      </section>
+      </div>
     );
   }
 
@@ -306,116 +307,112 @@ export function AuthCard() {
    * Render
    *─────────────────────────────────────────────*/
   return (
-    <section className="alive-card p-0">
-      <div className="p-6">
-        <div className="auth-tabs" role="tablist" aria-label="Account access">
-        <button
+    <div className="space-y-gutter-lg">
+      <div className="flex gap-gutter-xs" role="tablist" aria-label="Account access">
+        <Button
           type="button"
+          variant={isSignIn ? 'primary' : 'secondary'}
+          size="sm"
+          className="flex-1"
           role="tab"
           aria-selected={isSignIn}
-          className={`auth-tab flex-1 py-3 rounded-xl font-semibold transition-all ${
-            isSignIn
-              ? 'bg-gradient-to-br from-accent via-accent/90 to-[#1d4ed8] text-slate-900 shadow-lg shadow-accent/25'
-              : 'bg-surface border border-border text-slate-400 hover:bg-slate-800/50 hover:text-white hover:border-accent/50'
-          }`}
           onClick={() => switchMode('signin')}
           disabled={busy}
         >
-          <Lock className="w-4 h-4 mr-1.5" /> Sign in
-        </button>
-        <button
+          <Lock className="w-4 h-4" aria-hidden="true" />
+          Sign in
+        </Button>
+        <Button
           type="button"
+          variant={isSignUp ? 'primary' : 'secondary'}
+          size="sm"
+          className="flex-1"
           role="tab"
           aria-selected={isSignUp}
-          className={`auth-tab flex-1 py-3 rounded-xl font-semibold transition-all ${
-            isSignUp
-              ? 'bg-gradient-to-br from-accent via-accent/90 to-[#1d4ed8] text-slate-900 shadow-lg shadow-accent/25'
-              : 'bg-surface border border-border text-slate-400 hover:bg-slate-800/50 hover:text-white hover:border-accent/50'
-          }`}
           onClick={() => switchMode('signup')}
           disabled={busy}
         >
-          <UserPlus className="w-4 h-4 mr-1.5" /> Create account
-        </button>
+          <UserPlus className="w-4 h-4" aria-hidden="true" />
+          Create account
+        </Button>
       </div>
 
-      <h1>
+      <h1 className="font-headline text-title-md text-dark-on-surface text-center">
         {isSignUp
           ? 'Create your Arcametra account'
           : isSignIn
-            ? 'Sign in to Arcametra'
-            : mode === 'forgot-password'
-              ? 'Reset your password'
-              : mode === 'reset-password'
-                ? 'Set a new password'
-                : 'Verify your code'}
+          ? 'Sign in to Arcametra'
+          : mode === 'forgot-password'
+          ? 'Reset your password'
+          : mode === 'reset-password'
+          ? 'Set a new password'
+          : 'Verify your code'}
       </h1>
 
-      <p className="subtitle">
+      <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
         {isSignUp
-          ? 'Sign up with email and password, or use Google. New accounts start on the Free plan with 5 analyses per month.'
+          ? 'Sign up with email and password, or use Google. New accounts start on the Free plan with 3 analyses/day, 10 AI chat/day.'
           : isSignIn
-            ? 'Sign in with your email and password, or use Google.'
-            : mode === 'forgot-password'
-              ? "Enter your email and we'll send a 6-digit verification code to reset your password."
-              : mode === 'verify-reset-code'
-                ? 'Enter the 6-digit code sent to your email to verify and reset your password.'
-                : mode === 'reset-password'
-                  ? 'Enter your new password below to complete the reset.'
-                  : 'Enter the 6-digit code sent to your email to sign in.'}
+          ? 'Sign in with your email and password, or use Google.'
+          : mode === 'forgot-password'
+          ? "Enter your email and we'll send a 6-digit verification code to reset your password."
+          : mode === 'verify-reset-code'
+          ? 'Enter the 6-digit code sent to your email to verify and reset your password.'
+          : mode === 'reset-password'
+          ? 'Enter your new password below to complete the reset.'
+          : 'Enter the 6-digit code sent to your email to sign in.'}
       </p>
 
       {/* Google OAuth */}
-      <button
-        type="button"
-        className="btn btn-secondary full-width flex items-center justify-center gap-2"
+      <Button
+        variant="secondary"
+        fullWidth
         onClick={() => void handleGoogleSignIn()}
         disabled={busy}
+        className="flex items-center justify-center gap-gutter-sm"
       >
-        <ShieldCheck className="w-4 h-4" />
+        <ShieldCheck className="w-4 h-4" aria-hidden="true" />
         {isSignUp ? 'Sign up with Google' : 'Continue with Google'}
-      </button>
+      </Button>
 
-      <div className="divider">
-        <span>or use email</span>
+      <div className="flex items-center gap-gutter-md my-gutter-md">
+        <div className="flex-1 border-t border-dark-outline-variant" />
+        <span className="font-label text-label-sm text-dark-on-surface-variant">or use email</span>
+        <div className="flex-1 border-t border-dark-outline-variant" />
       </div>
 
       {/* ── Sign up form ── */}
       {isSignUp && (
-        <form onSubmit={handleSignUp} className="stack">
-          <label className="field">
-            <span>Email address</span>
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <label className="field">
-            <span>Password</span>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              minLength={6}
-              placeholder="••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-            {busy ? 'Creating account...' : <><ArrowRight className="w-4 h-4" /> Create account</>}
-          </button>
-          <p className="muted-sm">
+        <form onSubmit={handleSignUp} className="space-y-gutter-md">
+          <Input
+            type="email"
+            label="Email address"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={busy}
+            required
+            autoComplete="email"
+          />
+          <Input
+            type="password"
+            label="Password"
+            placeholder="••••••"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={busy}
+            required
+            autoComplete="new-password"
+            minLength={6}
+          />
+          <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+            {busy ? 'Creating account...' : <><ArrowRight className="w-4 h-4" aria-hidden="true" /> Create account</>}
+          </Button>
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
             Already have an account?{' '}
-            <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => switchMode('signin')}>
               Sign in
-            </button>
+            </Button>
           </p>
         </form>
       )}
@@ -423,52 +420,44 @@ export function AuthCard() {
       {/* ── Sign in form ── */}
       {isSignIn && (
         <>
-          <form onSubmit={handleSignIn} className="stack">
-            <label className="field">
-              <span>Email address</span>
-              <input
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <label className="field">
-              <span>Password</span>
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                placeholder="••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-              {busy ? 'Signing in...' : <><Lock className="w-4 h-4" /> Sign in</>}
-            </button>
+          <form onSubmit={handleSignIn} className="space-y-gutter-md">
+            <Input
+              type="email"
+              label="Email address"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              disabled={busy}
+              required
+              autoComplete="email"
+            />
+            <Input
+              type="password"
+              label="Password"
+              placeholder="••••••"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
+              required
+              autoComplete="current-password"
+            />
+            <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+              {busy ? 'Signing in...' : <><Lock className="w-4 h-4" aria-hidden="true" /> Sign in</>}
+            </Button>
           </form>
 
-          <p className="muted-sm" style={{ marginTop: '0.75rem', textAlign: 'center' }}>
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
             Don't have an account?{' '}
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => switchMode('signup')}
-            >
+            <Button type="button" variant="ghost" size="sm" onClick={() => switchMode('signup')} disabled={busy}>
               Create account
-            </button>
+            </Button>
           </p>
-          <p className="muted-sm" style={{ textAlign: 'center' }}>
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
             Forgot your password?{' '}
-            <button
+            <Button
               type="button"
-              className="link-btn"
+              variant="ghost"
+              size="sm"
               disabled={busy}
               onClick={() => {
                 setMode('forgot-password');
@@ -476,74 +465,62 @@ export function AuthCard() {
               }}
             >
               Reset password
-            </button>
+            </Button>
           </p>
 
-          <div className="divider" style={{ marginTop: '1rem' }}>
-            <span>or use an email code</span>
+          <div className="flex items-center gap-gutter-md my-gutter-md">
+            <div className="flex-1 border-t border-dark-outline-variant" />
+            <span className="font-label text-label-sm text-dark-on-surface-variant">or use an email code</span>
+            <div className="flex-1 border-t border-dark-outline-variant" />
           </div>
 
           {!otpSent ? (
-            <form onSubmit={handleSendOtp} className="stack">
-              <label className="field">
-                <span>Email address</span>
-                <input
-                  type="email"
-                  required
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-                {busy ? 'Sending code...' : <><Send className="w-4 h-4" /> Send sign-in code</>}
-              </button>
+            <form onSubmit={handleSendOtp} className="space-y-gutter-md">
+              <Input
+                type="email"
+                label="Email address"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={busy}
+                required
+                autoComplete="email"
+              />
+              <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+                {busy ? 'Sending code...' : <><Send className="w-4 h-4" aria-hidden="true" /> Send sign-in code</>}
+              </Button>
             </form>
           ) : (
-            <form onSubmit={handleVerifyOtp} className="stack">
-              <label className="field">
-                <span>One-time numeric code</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  placeholder="123456"
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                  disabled={busy}
-                />
-              </label>
-              <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-                {busy ? 'Verifying...' : <><ArrowRight className="w-4 h-4" /> Verify & Sign In</>}
-              </button>
-              <div className="row-between">
-                <button
-                  type="button"
-                  className="link-btn"
-                  disabled={busy}
-                  onClick={() => {
-                    setOtpSent(false);
-                    setOtpCode('');
-                    setMessage(null);
-                    setError(null);
-                  }}
-                >
+            <form onSubmit={handleVerifyOtp} className="space-y-gutter-md">
+              <Input
+                type="text"
+                label="One-time numeric code"
+                placeholder="123456"
+                value={otpCode}
+                onChange={(e) => setOtpCode(e.target.value)}
+                disabled={busy}
+                required
+                inputMode="numeric"
+                autoComplete="one-time-code"
+              />
+              <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+                {busy ? 'Verifying...' : <><ArrowRight className="w-4 h-4" aria-hidden="true" /> Verify & Sign In</>}
+              </Button>
+              <div className="flex items-center justify-between">
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+                  setOtpSent(false);
+                  setOtpCode('');
+                  setMessage(null);
+                  setError(null);
+                }}>
                   Use a different email
-                </button>
-                <button
-                  type="button"
-                  className="link-btn"
-                  disabled={busy}
-                  onClick={() => {
-                    const trimmed = email.trim();
-                    if (trimmed) void sendOtpCode(trimmed);
-                  }}
-                >
+                </Button>
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+                  const trimmed = email.trim();
+                  if (trimmed) void sendOtpCode(trimmed);
+                }}>
                   Resend code
-                </button>
+                </Button>
               </div>
             </form>
           )}
@@ -552,123 +529,112 @@ export function AuthCard() {
 
       {/* ── Forgot password form ── */}
       {mode === 'forgot-password' && (
-        <form onSubmit={handleForgotPassword} className="stack">
-          <label className="field">
-            <span>Email address</span>
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-            {busy ? 'Sending code...' : <><Send className="w-4 h-4" /> Send verification code</>}
-          </button>
-          <p className="muted-sm">
+        <form onSubmit={handleForgotPassword} className="space-y-gutter-md">
+          <Input
+            type="email"
+            label="Email address"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            disabled={busy}
+            required
+            autoComplete="email"
+          />
+          <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+            {busy ? 'Sending code...' : <><Send className="w-4 h-4" aria-hidden="true" /> Send verification code</>}
+          </Button>
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
             Remember your password?{' '}
-            <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => switchMode('signin')}>
               Sign in
-            </button>
+            </Button>
           </p>
         </form>
       )}
 
       {/* ── Verify reset code form ── */}
       {mode === 'verify-reset-code' && (
-        <form onSubmit={handleVerifyOtp} className="stack">
-          <label className="field">
-            <span>Verification code</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              required
-              placeholder="123456"
-              value={otpCode}
-              onChange={(e) => setOtpCode(e.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-            {busy ? 'Verifying...' : <><ArrowRight className="w-4 h-4" /> Verify code</>}
-          </button>
-          <div className="row-between">
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => {
-                setOtpSent(false);
-                setOtpCode('');
-                setMessage(null);
-                setError(null);
-              }}
-            >
+        <form onSubmit={handleVerifyOtp} className="space-y-gutter-md">
+          <Input
+            type="text"
+            label="Verification code"
+            placeholder="123456"
+            value={otpCode}
+            onChange={(e) => setOtpCode(e.target.value)}
+            disabled={busy}
+            required
+            inputMode="numeric"
+            autoComplete="one-time-code"
+          />
+          <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+            {busy ? 'Verifying...' : <><ArrowRight className="w-4 h-4" aria-hidden="true" /> Verify code</>}
+          </Button>
+          <div className="flex items-center justify-between">
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+              setOtpSent(false);
+              setOtpCode('');
+              setMessage(null);
+              setError(null);
+            }}>
               Use a different email
-            </button>
-            <button
-              type="button"
-              className="link-btn"
-              disabled={busy}
-              onClick={() => {
-                const trimmed = email.trim();
-                if (trimmed) void sendOtpCode(trimmed);
-              }}
-            >
+            </Button>
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+              const trimmed = email.trim();
+              if (trimmed) void sendOtpCode(trimmed);
+            }}>
               Resend code
-            </button>
+            </Button>
           </div>
-          <p className="muted-sm">
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
             Didn't receive a code?{' '}
-            <button type="button" className="link-btn" onClick={() => switchMode('signin')}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => switchMode('signin')}>
               Sign in instead
-            </button>
+            </Button>
           </p>
         </form>
       )}
 
       {/* ── Reset password form ── */}
       {mode === 'reset-password' && (
-        <form onSubmit={handleResetPassword} className="stack">
-          <label className="field">
-            <span>New password</span>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              minLength={6}
-              placeholder="••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <label className="field">
-            <span>Confirm new password</span>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              minLength={6}
-              placeholder="••••••"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              disabled={busy}
-            />
-          </label>
-          <button type="submit" className="btn btn-primary full-width flex items-center justify-center gap-2" disabled={busy}>
-            {busy ? 'Resetting...' : <><Lock className="w-4 h-4" /> Reset password</>}
-          </button>
+        <form onSubmit={handleResetPassword} className="space-y-gutter-md">
+          <Input
+            type="password"
+            label="New password"
+            placeholder="••••••"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={busy}
+            required
+            autoComplete="new-password"
+            minLength={6}
+          />
+          <Input
+            type="password"
+            label="Confirm new password"
+            placeholder="••••••"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            disabled={busy}
+            required
+            autoComplete="new-password"
+            minLength={6}
+          />
+          <Button type="submit" fullWidth className="flex items-center justify-center gap-gutter-sm" disabled={busy}>
+            {busy ? 'Resetting...' : <><Lock className="w-4 h-4" aria-hidden="true" /> Reset password</>}
+          </Button>
         </form>
       )}
 
-      {message && <p className="success-text">{message}</p>}
-      {error && <p className="error-text">{error}</p>}
+      {message && (
+        <div className="p-3 rounded-lg bg-dark-secondary/15 text-dark-secondary border border-dark-secondary/40">
+          <p className="font-body text-body-sm">{message}</p>
         </div>
-      </section>
+      )}
+      {error && (
+        <div className="p-3 rounded-lg bg-dark-error/15 text-dark-error border border-dark-error/40">
+          <p className="font-body text-body-sm">{error}</p>
+        </div>
+      )}
+    </div>
   );
 }

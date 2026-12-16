@@ -1,20 +1,13 @@
-export { Button } from './button';
-export { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './card';
-export { Input } from './input';
-export { Label } from './label';
-export { Textarea } from './textarea';
-export {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  SelectSeparator,
-  SelectGroup,
-} from './select';
-export { Separator } from './separator';
-export { Collapsible, CollapsibleTrigger, CollapsibleContent } from './collapsible';
-export { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
+export { Button } from './Button';
+export { Card } from './Card';
+export { Badge } from './Badge';
+export { Input, Textarea, Select } from './Input';
+export { Chip } from './Chip';
+export { AdminTab } from './AdminTab';
+export { AuthTab } from './AuthTab';
+export { Separator } from './Separator';
+export { Collapsible, CollapsibleTrigger, CollapsibleContent } from './Collapsible';
+export { Tabs, TabsContent, TabsList, TabsTrigger } from './Tabs';
 export {
   Dialog,
   DialogContent,
@@ -23,4 +16,4 @@ export {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from './dialog';
+} from './Dialog';

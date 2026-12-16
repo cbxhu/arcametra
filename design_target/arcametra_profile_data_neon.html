@@ -1,0 +1,175 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arcametra — Profile &amp; Account Data</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B',
+            'dark-surface-container-lowest': '#040508',
+            'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624',
+            'dark-surface-container-high': '#171D30',
+            'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8',
+            'dark-outline-variant': '#232B42',
+            'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A',
+            'dark-secondary': '#00FF9D',
+            'dark-on-secondary': '#021A10',
+            'dark-tertiary': '#FFB800',
+            'dark-accent': '#C084FC',
+            'dark-error': '#FF6B81',
+            'dark-on-error': '#1F0308',
+          },
+          borderRadius: { 'sm': '4px', 'DEFAULT': '8px', 'md': '12px', 'lg': '16px', 'full': '9999px' },
+          spacing: { 'gutter-xs': '4px', 'gutter-sm': '8px', 'gutter-md': '16px', 'gutter-lg': '24px', 'gutter-xl': '32px' },
+          fontFamily: {
+            'display': ['"Archivo"', 'sans-serif'],
+            'headline': ['"Archivo"', 'sans-serif'],
+            'title': ['"Archivo"', 'sans-serif'],
+            'body': ['"Lato"', 'sans-serif'],
+            'label': ['"Archivo"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'headline-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '600' }],
+            'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+            'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .neon-mesh-bg {
+      background-color: #06070B;
+      background-image:
+        radial-gradient(ellipse 60% 45% at 15% 5%, rgba(0, 240, 255, 0.12), transparent 70%),
+        radial-gradient(ellipse 50% 40% at 85% 20%, rgba(168, 85, 247, 0.14), transparent 70%);
+    }
+    .neon-gradient-btn {
+      background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%);
+    }
+    .neon-border-wrap {
+      background: linear-gradient(135deg, rgba(0, 240, 255, 0.6), rgba(168, 85, 247, 0.6));
+      padding: 1px;
+    }
+    @keyframes livePulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(1.25); } }
+    .live-dot { animation: livePulse 2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Contextual Header -->
+    <header class="sticky top-0 z-30 bg-dark-surface/95 border-b border-dark-outline-variant">
+      <div class="max-w-5xl mx-auto px-gutter-md md:px-gutter-xl py-3 flex items-center justify-between gap-gutter-md">
+        <a href="#workspace" class="inline-flex items-center gap-gutter-xs font-label text-label-lg text-dark-on-surface-variant hover:text-dark-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          <span data-design-text-token="label-lg">Chart Workspace</span>
+        </a>
+        <span class="font-mono text-label-sm text-dark-on-surface-variant" data-design-text-token="label-sm">trader@arcametra.app</span>
+      </div>
+    </header>
+
+    <!-- Profile & Account Management -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-gutter-md md:px-gutter-xl py-10 flex flex-col gap-gutter-lg">
+
+      <!-- Identity & Active Plan -->
+      <div class="neon-border-wrap rounded-lg">
+        <section class="p-6 rounded-lg bg-dark-surface-container-low flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center gap-gutter-sm">
+              <h1 class="font-headline text-headline-md text-dark-on-surface" data-design-text-token="headline-md">Account &amp; Quota</h1>
+              <span class="inline-flex items-center gap-gutter-xs px-3 py-1 rounded-full bg-dark-primary text-dark-on-primary font-mono text-label-sm">
+                <span class="font-mono text-label-sm" data-design-text-token="label-sm">Pro Plan</span>
+              </span>
+            </div>
+            <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">
+              <span class="font-mono text-label-sm text-dark-secondary tabular-nums" data-design-text-token="label-sm">11 / 15</span> monthly analyses remaining · Renews manually via USDT
+            </p>
+          </div>
+          <a href="#checkout" class="neon-gradient-btn inline-flex items-center justify-center px-5 py-2.5 rounded-full text-dark-on-primary font-label text-label-lg">
+            <span data-design-text-token="label-lg">Upgrade to Max</span>
+          </a>
+        </section>
+      </div>
+
+      <!-- Saved Analyses & Invoices Grid -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+        <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <h2 class="font-headline text-title-md text-dark-on-surface" data-design-text-token="title-md">Recent saved analyses</h2>
+          <ul class="flex flex-col gap-gutter-sm font-mono text-label-sm tabular-nums">
+            <li class="p-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between">
+              <span class="text-dark-on-surface" data-design-text-token="label-sm">XAUUSD · 1h</span>
+              <span class="text-dark-secondary" data-design-text-token="label-sm">BOS +2.8 RR</span>
+            </li>
+            <li class="p-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between">
+              <span class="text-dark-on-surface" data-design-text-token="label-sm">BTCUSDT · 4h</span>
+              <span class="text-dark-accent" data-design-text-token="label-sm">CHoCH +3.1 RR</span>
+            </li>
+            <li class="p-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between">
+              <span class="text-dark-on-surface" data-design-text-token="label-sm">ETHUSDT · 15m</span>
+              <span class="text-dark-primary" data-design-text-token="label-sm">FVG +2.4 RR</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <h2 class="font-headline text-title-md text-dark-on-surface" data-design-text-token="title-md">USDT invoice history</h2>
+          <ul class="flex flex-col gap-gutter-sm font-mono text-label-sm tabular-nums">
+            <li class="p-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between">
+              <span class="text-dark-on-surface" data-design-text-token="label-sm">Pro · TRC20 · $10.02</span>
+              <span class="text-dark-secondary" data-design-text-token="label-sm">Confirmed</span>
+            </li>
+            <li class="p-3 rounded-DEFAULT bg-dark-surface-container border border-dark-outline-variant flex items-center justify-between">
+              <span class="text-dark-on-surface" data-design-text-token="label-sm">Free · Onboarding</span>
+              <span class="text-dark-on-surface-variant" data-design-text-token="label-sm">$0.00</span>
+            </li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- Data Export & Danger Zone -->
+      <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <h2 class="font-headline text-title-md text-dark-on-surface" data-design-text-token="title-md">Export account data</h2>
+          <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Download a JSON copy of your profile, saved analyses, usage, and USDT invoices.</p>
+        </div>
+        <button type="button" class="inline-flex items-center justify-center gap-gutter-xs px-5 py-2.5 rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-lg hover:border-dark-primary">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">download</span>
+          <span data-design-text-token="label-lg">Download JSON</span>
+        </button>
+      </section>
+
+      <section class="p-6 rounded-lg bg-dark-surface-container-low border border-dark-error/40 flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <h2 class="font-headline text-title-md text-dark-error" data-design-text-token="title-md">Delete account</h2>
+          <p class="font-body text-body-sm text-dark-on-surface-variant" data-design-text-token="body-sm">Permanently removes your profile, saved analyses, and authentication record.</p>
+        </div>
+        <button type="button" class="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-dark-error text-dark-on-error font-label text-label-lg">
+          <span data-design-text-token="label-lg">Delete account</span>
+        </button>
+      </section>
+
+    </main>
+
+  </div>
+
+
+</body></html>

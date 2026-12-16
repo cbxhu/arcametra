@@ -14,6 +14,7 @@ import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js
 import { fetchCandles, type CandlesResponse } from '../lib/api.js';
 import { useAuthContext } from '../App';
 import { webEnv } from '../config/env';
+import { Chip } from '../components/ui';
 
 interface CandleData {
   time: UTCTimestamp;
@@ -158,32 +159,32 @@ export function MarketChart({
 
     const chartOptions = {
       layout: {
-        background: { type: 'solid', color: '#0f172a' },
-        textColor: '#e2e8f0',
+        background: { type: 'solid', color: '#06070B' },
+        textColor: '#94A3B8',
         fontSize: 11,
-        fontFamily: 'system-ui, -apple-system, sans-serif',
+        fontFamily: '"Spline Sans Mono", monospace',
       },
       grid: {
-        vertLines: { color: '#1e293b', style: 0, visible: true },
-        horzLines: { color: '#1e293b', style: 0, visible: true },
+        vertLines: { color: '#232B42', style: 0, visible: true },
+        horzLines: { color: '#232B42', style: 0, visible: true },
       },
       crosshair: {
-        mode: 1, // CrosshairMode.Magnet
-        vertLine: { color: '#64748b', style: 2, width: 1, visible: true, labelVisible: true, labelBackgroundColor: '#1e293b' },
-        horzLine: { color: '#64748b', style: 2, width: 1, visible: true, labelVisible: true, labelBackgroundColor: '#1e293b' },
+        mode: 1,
+        vertLine: { color: '#3E4850', style: 2, width: 1, visible: true, labelVisible: true, labelBackgroundColor: '#111624' },
+        horzLine: { color: '#3E4850', style: 2, width: 1, visible: true, labelVisible: true, labelBackgroundColor: '#111624' },
       },
       rightPriceScale: {
-        borderColor: '#334155',
+        borderColor: '#232B42',
         scaleMargins: { top: 0.1, bottom: 0.1 },
         autoScale: true,
-        mode: 0, // PriceScaleMode.Normal
+        mode: 0,
         borderVisible: true,
         alignLabels: true,
         entireTextOnly: false,
         visible: true,
       },
       timeScale: {
-        borderColor: '#334155',
+        borderColor: '#232B42',
         timeVisible: true,
         secondsVisible: false,
         rightOffset: 10,
@@ -227,12 +228,12 @@ export function MarketChart({
     chart.applyOptions({ height });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#22c55e',
-      downColor: '#ef4444',
-      borderUpColor: '#22c55e',
-      borderDownColor: '#ef4444',
-      wickUpColor: '#22c55e',
-      wickDownColor: '#ef4444',
+      upColor: '#00FF9D',
+      downColor: '#FF6B81',
+      borderUpColor: '#00FF9D',
+      borderDownColor: '#FF6B81',
+      wickUpColor: '#00FF9D',
+      wickDownColor: '#FF6B81',
       priceLineVisible: true,
       lastValueVisible: true,
       priceFormat: { type: 'price', precision: 5, minMove: 0.00001 },
@@ -303,7 +304,7 @@ export function MarketChart({
       console.error('[MarketChart] WebSocket connection error:', err);
       setConnectionStatus('error');
     }
-  }, [currentSymbol, currentTimeframe]);
+  }, [accessToken]);
 
   const disconnectWebSocket = useCallback(() => {
     if (wsRef.current) {
@@ -422,9 +423,9 @@ export function MarketChart({
     if (!setup || setup.entry == null || setup.stop == null || !Number.isFinite(setup.entry) || !Number.isFinite(setup.stop)) return;
 
     const isLong = setup.direction === 'buy';
-    const entryColor = isLong ? '#22c55e' : '#ef4444';
-    const stopColor = '#ef4444';
-    const targetColor = '#3b82f6';
+    const entryColor = isLong ? '#00FF9D' : '#FF6B81';
+    const stopColor = '#FF6B81';
+    const targetColor = '#00F0FF';
 
     const safeCreatePriceLine = (options: CreatePriceLineOptions) => {
       try {
@@ -481,7 +482,7 @@ export function MarketChart({
     levels.forEach((level) => {
       if (level.price == null || !Number.isFinite(level.price)) return;
       const isResistance = level.type.includes('high') || level.type.includes('resistance');
-      const color = isResistance ? '#f87171' : '#4ade80';
+      const color = isResistance ? '#FF6B81' : '#00FF9D';
       const lineStyle = level.type.includes('equal') ? 2 : 0;
 
       safeCreatePriceLine({
@@ -510,7 +511,7 @@ export function MarketChart({
     zones.forEach((zone) => {
       if (zone.top == null || zone.bottom == null || !Number.isFinite(zone.top) || !Number.isFinite(zone.bottom)) return;
       const isOB = zone.type === 'ob';
-      const color = isOB ? '#f59e0b' : '#8b5cf6';
+      const color = isOB ? '#FFB800' : '#C084FC';
 
       safeCreatePriceLine({
         price: zone.top,
@@ -544,8 +545,8 @@ export function MarketChart({
 
     pools.forEach((pool) => {
       if (pool.price == null || !Number.isFinite(pool.price)) return;
-      const statusColor = pool.status === 'untouched' ? '#22c55e' :
-                          pool.status === 'swept' ? '#f59e0b' : '#6b7280';
+      const statusColor = pool.status === 'untouched' ? '#00FF9D' :
+                          pool.status === 'swept' ? '#FFB800' : '#94A3B8';
 
       safeCreatePriceLine({
         price: pool.price,
@@ -572,7 +573,7 @@ export function MarketChart({
 
     markers.forEach((marker) => {
       if (marker.price == null || !Number.isFinite(marker.price)) return;
-      const color = marker.direction === 'up' ? '#22c55e' : '#ef4444';
+      const color = marker.direction === 'up' ? '#00FF9D' : '#FF6B81';
       safeCreatePriceLine({
         price: marker.price,
         color,
@@ -600,78 +601,77 @@ export function MarketChart({
   return (
     <div className={`relative flex flex-col ${className}`}>
       {/* Header with symbol selector and timeframe */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md mb-gutter-md">
+        <div className="flex items-center gap-gutter-sm">
           {showSymbolSelect && (
-          <select
-            value={currentSymbol}
-            onChange={(e) => handleSymbolChange(e.target.value)}
-            className="bg-slate-800 border border-slate-700 text-slate-100 text-sm px-3 py-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent transition-all"
-          >
-            {MARKETS.map((market) => (
-              <option key={market.id} value={market.id}>
-                {market.label} ({market.id})
-              </option>
-            ))}
-          </select>
+            <select
+              value={currentSymbol}
+              onChange={(e) => handleSymbolChange(e.target.value)}
+              className="bg-dark-surface-container-lowest border border-dark-outline-variant text-dark-on-surface text-label-sm px-3 py-1.5 rounded-DEFAULT focus:outline-none focus:border-dark-primary transition-colors duration-state-change ease-state-change"
+            >
+              {MARKETS.map((market) => (
+                <option key={market.id} value={market.id}>
+                  {market.label} ({market.id})
+                </option>
+              ))}
+            </select>
           )}
           {livePrice && (
             <span
-              className={`text-sm font-semibold tabular-nums px-2 py-1 rounded bg-slate-800 ${
-                livePrice.dir === 'up' ? 'text-green-400' : livePrice.dir === 'down' ? 'text-red-400' : 'text-slate-100'
+              className={`text-mono-md tabular-nums px-2 py-1 rounded bg-dark-surface-container-lowest ${
+                livePrice.dir === 'up' ? 'text-dark-secondary' : livePrice.dir === 'down' ? 'text-dark-error' : 'text-dark-on-surface'
               }`}
               title="Live price"
             >
               {livePrice.price.toFixed(currentSymbol === 'USDJPY' ? 3 : ['EURUSD', 'GBPUSD'].includes(currentSymbol) ? 5 : 2)}
               {livePrice.prevClose != null && livePrice.prevClose !== 0 && (
-                <span className="ml-1 text-xs font-normal text-slate-400">
+                <span className="ml-gutter-xs text-label-sm font-normal text-dark-on-surface-variant">
                   {(((livePrice.price - livePrice.prevClose) / livePrice.prevClose) * 100).toFixed(2)}%
                 </span>
               )}
             </span>
           )}
-          <span className="text-xs text-slate-500 px-2 py-1 bg-slate-800 rounded">
+          <span className="px-2 py-1 rounded-sm bg-dark-surface-container-high font-label text-label-sm">
             {connectionStatus === 'connected' && isLive ? (
-              <span className="flex items-center gap-1 text-green-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
+              <span className="flex items-center gap-gutter-xs text-dark-secondary">
+                <span className="live-dot material-symbols-outlined text-title-xs" aria-hidden="true">circle</span>
                 Live
               </span>
             ) : connectionStatus === 'connecting' ? (
-              <span className="flex items-center gap-1 text-amber-400">
-                <svg className="w-3 h-3 animate-spin" fill="none" viewBox="0 0 24 24">
+              <span className="flex items-center gap-gutter-xs text-dark-tertiary">
+                <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
                 </svg>
                 Connecting...
               </span>
             ) : (
-              <span className="flex items-center gap-1 text-red-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-red-400" />
+              <span className="flex items-center gap-gutter-xs text-dark-error">
+                <span className="material-symbols-outlined text-title-xs" aria-hidden="true">circle</span>
                 Disconnected
               </span>
             )}
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-gutter-xs no-scrollbar overflow-x-auto" role="tablist" aria-label="Select timeframe">
           {TIMEFRAMES.map((tf) => (
-            <button
+            <Chip
               key={tf}
+              variant={currentTimeframe === tf ? 'timeframe-active' : 'timeframe'}
+              active={currentTimeframe === tf}
               onClick={() => handleTimeframeChange(tf)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all ${
-                currentTimeframe === tf
-                  ? 'bg-accent text-slate-900 shadow-lg shadow-accent/30'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
-              }`}
+              role="tab"
+              aria-selected={currentTimeframe === tf}
             >
               {TIMEFRAME_LABELS[tf]}
-            </button>
+            </Chip>
           ))}
         </div>
       </div>
 
       {error && (
-        <div className="mb-2 text-xs text-red-400">{currentSymbol} {currentTimeframe}: {error}</div>
+        <div className="mb-gutter-sm text-label-sm text-dark-error">{currentSymbol} {currentTimeframe}: {error}</div>
       )}
 
       {/* Chart Container */}
@@ -679,12 +679,12 @@ export function MarketChart({
         <div
           ref={chartRef}
           style={{ width: '100%', height: `${height}px` }}
-          className="rounded-xl bg-slate-900 border border-slate-800"
+          className="rounded-lg bg-dark-surface-container-lowest border border-dark-outline-variant"
         />
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 z-10 rounded-xl">
-            <div className="flex flex-col items-center gap-2 text-slate-400">
-              <svg className="w-8 h-8 animate-spin text-accent" fill="none" viewBox="0 0 24 24">
+          <div className="absolute inset-0 flex items-center justify-center bg-dark-surface/80 z-10 rounded-lg">
+            <div className="flex flex-col items-center gap-gutter-md text-dark-on-surface-variant">
+              <svg className="w-8 h-8 animate-spin text-dark-primary" fill="none" viewBox="0 0 24 24">
                 <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                 <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
               </svg>
@@ -692,14 +692,14 @@ export function MarketChart({
             </div>
           </div>
         )}
-        {error && (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-900/80 z-10 rounded-xl">
-            <div className="text-center text-red-400 p-4">
-              <p className="font-medium">Failed to load chart</p>
-              <p className="text-sm text-slate-400 mt-1">{error}</p>
+        {error && !loading && (
+          <div className="absolute inset-0 flex items-center justify-center bg-dark-surface/80 z-10 rounded-lg">
+            <div className="text-center text-dark-error p-4">
+              <p className="font-label text-label-lg">Failed to load chart</p>
+              <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-sm">{error}</p>
               <button
                 onClick={() => fetchInitialCandles()}
-                className="mt-3 px-4 py-2 bg-accent text-slate-900 rounded-lg text-sm font-medium hover:bg-accent/80 transition-colors"
+                className="mt-gutter-md neon-gradient-btn px-5 py-2 rounded-full text-dark-on-primary font-label text-label-lg"
               >
                 Retry
               </button>
@@ -707,31 +707,31 @@ export function MarketChart({
           </div>
         )}
         {lastUpdate && (
-          <div className="absolute bottom-2 right-2 text-xs text-slate-500 bg-slate-900/80 px-2 py-1 rounded">
+          <div className="absolute bottom-gutter-md right-gutter-md text-label-sm text-dark-on-surface-variant bg-dark-surface/80 px-3 py-1 rounded">
             Updated: {lastUpdate.toLocaleTimeString()}
           </div>
         )}
       </div>
 
       {/* Legend */}
-      <div className="flex flex-wrap gap-4 mt-3 text-xs text-slate-500">
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-green-500" /> Entry
+      <div className="flex flex-wrap gap-gutter-md mt-gutter-md text-label-sm text-dark-on-surface-variant">
+        <span className="flex items-center gap-gutter-xs">
+          <span className="w-4 h-0.5 bg-dark-secondary" /> Entry
         </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-red-500" /> Stop
+        <span className="flex items-center gap-gutter-xs">
+          <span className="w-4 h-0.5 bg-dark-error" /> Stop
         </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-blue-500" /> Targets
+        <span className="flex items-center gap-gutter-xs">
+          <span className="w-4 h-0.5 bg-dark-primary" /> Targets
         </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-amber-500 border-b border-dashed" /> Zones (OB/FVG)
+        <span className="flex items-center gap-gutter-xs">
+          <span className="w-4 h-0.5 bg-dark-tertiary border-b border-dashed" /> Zones (OB/FVG)
         </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-red-400" /> Resistance
+        <span className="flex items-center gap-gutter-xs">
+          <span className="w-4 h-0.5 bg-dark-error" /> Resistance
         </span>
-        <span className="flex items-center gap-1">
-          <span className="w-3 h-0.5 bg-green-400" /> Support
+        <span className="flex items-center gap-gutter-xs">
+          <span className="w-4 h-0.5 bg-dark-secondary" /> Support
         </span>
       </div>
     </div>

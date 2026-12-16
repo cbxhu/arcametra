@@ -1,0 +1,494 @@
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Arcametra — Mobile Neon ICT/SMC Chart Analysis</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'dark-surface': '#06070B',
+            'dark-surface-container-lowest': '#040508',
+            'dark-surface-container-low': '#0B0E17',
+            'dark-surface-container': '#111624',
+            'dark-surface-container-high': '#171D30',
+            'dark-on-surface': '#F1F5F9',
+            'dark-on-surface-variant': '#94A3B8',
+            'dark-outline-variant': '#232B42',
+            'dark-primary': '#00F0FF',
+            'dark-on-primary': '#03131A',
+            'dark-secondary': '#00FF9D',
+            'dark-on-secondary': '#021A10',
+            'dark-tertiary': '#FFB800',
+            'dark-on-tertiary': '#1F1400',
+            'dark-accent': '#C084FC',
+            'dark-pink': '#F472B6',
+            'dark-error': '#FF6B81',
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '8px',
+            'md': '12px',
+            'lg': '16px',
+            'full': '9999px',
+          },
+          spacing: {
+            'gutter-xs': '4px',
+            'gutter-sm': '8px',
+            'gutter-md': '16px',
+            'gutter-lg': '24px',
+            'gutter-xl': '32px',
+            'section': '48px',
+            'page-margin': '16px',
+          },
+          fontFamily: {
+            'display': ['"Archivo"', 'sans-serif'],
+            'headline': ['"Archivo"', 'sans-serif'],
+            'title': ['"Archivo"', 'sans-serif'],
+            'body': ['"Lato"', 'sans-serif'],
+            'label': ['"Archivo"', 'sans-serif'],
+            'mono': ['"Spline Sans Mono"', 'monospace'],
+          },
+          fontSize: {
+            'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+            'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '600' }],
+            'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+            'title-md': ['17px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+            'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.4px', fontWeight: '500' }],
+            'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+          },
+          transitionDuration: { 'state-change': '150ms' },
+          transitionTimingFunction: { 'state-change': 'ease-out' },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&amp;family=Lato:wght@400;700&amp;family=Spline+Sans+Mono:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .neon-mesh-bg {
+      background-color: #06070B;
+      background-image:
+        radial-gradient(ellipse 85% 40% at 20% 8%, rgba(0, 240, 255, 0.14), transparent 70%),
+        radial-gradient(ellipse 75% 40% at 85% 18%, rgba(168, 85, 247, 0.16), transparent 70%),
+        radial-gradient(ellipse 70% 35% at 50% 65%, rgba(0, 255, 157, 0.07), transparent 75%);
+    }
+    .neon-gradient-btn {
+      background: linear-gradient(135deg, #00F0FF 0%, #38BDF8 45%, #A855F7 100%);
+      box-shadow: 0 0 22px rgba(0, 240, 255, 0.28), 0 0 36px rgba(168, 85, 247, 0.18);
+    }
+    .neon-border-wrap {
+      background: linear-gradient(135deg, rgba(0, 240, 255, 0.65), rgba(168, 85, 247, 0.65), rgba(0, 255, 157, 0.5));
+      padding: 1px;
+    }
+    .neon-card-glow {
+      box-shadow: 0 0 35px rgba(0, 240, 255, 0.10), 0 0 55px rgba(168, 85, 247, 0.10);
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes scanSweep {
+      0% { transform: translateX(-100%); opacity: 0; }
+      20% { opacity: 0.9; }
+      80% { opacity: 0.9; }
+      100% { transform: translateX(420%); opacity: 0; }
+    }
+    .scan-active { animation: scanSweep 0.75s cubic-bezier(0.2, 0, 0, 1) forwards; }
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .live-dot { animation: livePulse 2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .live-dot, .scan-active { animation: none; } }
+  </style>
+</head>
+<body class="neon-mesh-bg text-dark-on-surface antialiased selection:bg-dark-primary selection:text-dark-on-primary">
+  <div class="min-h-[884px] flex flex-col pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Compact Mobile Header -->
+    <header class="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+      <div class="px-gutter-md h-14 flex items-center justify-between gap-gutter-sm">
+        <a href="#top" class="flex items-center gap-gutter-sm">
+          <span class="neon-border-wrap rounded-DEFAULT">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+            </span>
+          </span>
+          <span class="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+        </a>
+
+        <div class="flex items-center gap-gutter-xs">
+          <a href="#plans" class="inline-flex items-center justify-center min-h-[38px] px-3.5 py-1.5 rounded-full bg-dark-surface-container text-dark-on-surface border border-dark-outline-variant font-label text-label-sm">Sign in</a>
+          <a href="#plans" class="neon-gradient-btn inline-flex items-center justify-center min-h-[38px] px-4 py-1.5 rounded-full text-dark-on-primary font-label text-label-sm">Get started</a>
+        </div>
+      </div>
+
+      <!-- Horizontal Scrollable 7-Market Pulse Strip -->
+      <div class="border-t border-dark-outline-variant bg-dark-surface-container-lowest">
+        <div class="px-gutter-md py-2 flex items-center gap-gutter-lg overflow-x-auto no-scrollbar whitespace-nowrap">
+          <div class="flex items-center gap-gutter-xs shrink-0">
+            <span class="live-dot w-2 h-2 rounded-full bg-dark-secondary" aria-hidden="true"></span>
+            <span class="font-mono text-label-sm text-dark-secondary">7 LIVE</span>
+          </div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">XAUUSD</span><span class="text-dark-primary">2,652.40</span><span class="text-dark-secondary">+0.84%</span></div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">USOIL</span><span class="text-dark-primary">71.24</span><span class="text-dark-tertiary">+1.12%</span></div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">BTCUSD</span><span class="text-dark-primary">96,420</span><span class="text-dark-accent">+2.14%</span></div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">ETHUSD</span><span class="text-dark-primary">3,412.50</span><span class="text-dark-secondary">+1.32%</span></div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">EURUSD</span><span class="text-dark-primary">1.0542</span><span class="text-dark-primary">+0.28%</span></div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">GBPUSD</span><span class="text-dark-primary">1.2718</span><span class="text-dark-secondary">+0.41%</span></div>
+          <div class="flex items-center gap-gutter-xs font-mono text-label-sm tabular-nums shrink-0"><span class="text-dark-on-surface">USDJPY</span><span class="text-dark-primary">153.60</span><span class="text-dark-error">-0.35%</span></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="top" class="flex-1">
+
+      <!-- Mobile Hero -->
+      <section class="px-gutter-md pt-6 pb-10 flex flex-col gap-gutter-lg">
+        <div class="flex flex-col items-start gap-gutter-md">
+          <span role="status" class="inline-flex items-center gap-gutter-xs px-3 py-1 rounded-full bg-dark-surface-container border border-dark-primary/40 text-dark-primary font-mono text-label-sm">
+            <span class="live-dot w-2 h-2 rounded-full bg-dark-primary" aria-hidden="true"></span>
+            <span class="font-mono text-label-sm">RULE-BASED ICT/SMC ANALYSIS</span>
+          </span>
+
+          <h1 class="font-display text-display-lg-mobile text-dark-on-surface text-balance">Clean, repeatable structure—not noise.</h1>
+
+          <p class="font-body text-body-lg text-dark-on-surface-variant text-pretty">
+            ICT/SMC analysis for <span class="font-mono text-mono-md text-dark-primary">XAUUSD</span>, <span class="font-mono text-mono-md text-dark-tertiary">USOIL</span>, <span class="font-mono text-mono-md text-dark-accent">BTCUSD</span>, <span class="font-mono text-mono-md text-dark-secondary">ETHUSD</span>, <span class="font-mono text-mono-md text-dark-primary">EURUSD</span>, <span class="font-mono text-mono-md text-dark-secondary">GBPUSD</span>, and <span class="font-mono text-mono-md text-dark-accent">USDJPY</span>.
+          </p>
+
+          <div class="w-full flex flex-col gap-gutter-sm pt-1">
+            <button id="hero-run-btn" type="button" class="neon-gradient-btn w-full min-h-[46px] inline-flex items-center justify-center gap-gutter-sm px-6 py-3 rounded-full text-dark-on-primary font-label text-label-lg">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">bolt</span>
+              <span>Get started</span>
+            </button>
+            <a href="#plans" class="w-full min-h-[44px] inline-flex items-center justify-center gap-gutter-sm px-6 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg">
+              Sign in
+            </a>
+          </div>
+
+          <p class="font-body text-body-sm text-dark-on-surface-variant">
+            Free tier: <span class="font-mono text-label-sm text-dark-secondary tabular-nums">3 analyses/day</span> · <span class="font-mono text-label-sm text-dark-primary tabular-nums">10 AI chat/day</span>
+          </p>
+        </div>
+
+        <!-- Mobile Interactive 7-Market Neon Chart Terminal -->
+        <div class="neon-border-wrap rounded-lg neon-card-glow">
+          <div class="rounded-lg bg-dark-surface-container-lowest overflow-hidden">
+            <div class="px-3 py-2.5 bg-dark-surface-container-low border-b border-dark-outline-variant flex flex-col gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs overflow-x-auto no-scrollbar" role="group" aria-label="Select market">
+                <button type="button" data-market="XAUUSD" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-primary text-dark-on-primary font-mono text-label-sm">XAUUSD</button>
+                <button type="button" data-market="USOIL" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm">USOIL</button>
+                <button type="button" data-market="BTCUSD" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm">BTCUSD</button>
+                <button type="button" data-market="ETHUSD" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm">ETHUSD</button>
+                <button type="button" data-market="EURUSD" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm">EURUSD</button>
+                <button type="button" data-market="GBPUSD" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm">GBPUSD</button>
+                <button type="button" data-market="USDJPY" class="market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm">USDJPY</button>
+              </div>
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <div class="flex items-center gap-gutter-xs" role="group" aria-label="Select timeframe">
+                  <button type="button" data-tf="15m" class="tf-btn min-h-[32px] px-2 py-1 rounded-sm font-mono text-label-sm text-dark-on-surface-variant">15m</button>
+                  <button type="button" data-tf="1h" class="tf-btn min-h-[32px] px-2 py-1 rounded-sm font-mono text-label-sm bg-dark-surface-container-high text-dark-primary">1h</button>
+                  <button type="button" data-tf="4h" class="tf-btn min-h-[32px] px-2 py-1 rounded-sm font-mono text-label-sm text-dark-on-surface-variant">4h</button>
+                  <button type="button" data-tf="1d" class="tf-btn min-h-[32px] px-2 py-1 rounded-sm font-mono text-label-sm text-dark-on-surface-variant">1d</button>
+                </div>
+                <button id="scan-trigger-btn" type="button" class="inline-flex items-center gap-gutter-xs min-h-[32px] px-3 py-1 rounded-full bg-dark-surface-container-high border border-dark-accent/50 text-dark-accent font-mono text-label-sm">
+                  <span class="material-symbols-outlined text-label-sm" aria-hidden="true">radar</span>
+                  <span id="analyse-cta-label">Analyse XAUUSD</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="p-3">
+              <div class="flex items-center justify-between gap-gutter-sm mb-2.5">
+                <span id="preview-pair" class="font-mono text-mono-md text-dark-on-surface tabular-nums">XAUUSD · 1h</span>
+                <span role="status" class="inline-flex items-center px-2.5 py-1 rounded-full bg-dark-secondary text-dark-on-secondary font-mono text-label-sm tabular-nums">
+                  <span id="preview-rr">BOS +2.8 RR</span>
+                </span>
+              </div>
+
+              <div class="relative overflow-hidden rounded-DEFAULT border border-dark-outline-variant bg-dark-surface-container-low">
+                <div id="chart-scanline" class="pointer-events-none absolute inset-y-0 left-0 w-20 opacity-0" style="background: linear-gradient(90deg, transparent, rgba(0, 240, 255, 0.25), rgba(168, 85, 247, 0.25), transparent);"></div>
+                <svg viewBox="0 0 560 230" class="w-full h-48 block" role="img" aria-label="Live neon ICT and SMC candlestick chart">
+                  <defs>
+                    <linearGradient id="neonAreaGradMob" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.22"></stop>
+                      <stop offset="55%" stop-color="#A855F7" stop-opacity="0.08"></stop>
+                      <stop offset="100%" stop-color="#06070B" stop-opacity="0"></stop>
+                    </linearGradient>
+                    <linearGradient id="fvgGradMob" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.22"></stop>
+                      <stop offset="100%" stop-color="#A855F7" stop-opacity="0.22"></stop>
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="45" x2="560" y2="45" stroke="#1B2338" stroke-width="1"></line>
+                  <line x1="0" y1="95" x2="560" y2="95" stroke="#1B2338" stroke-width="1"></line>
+                  <line x1="0" y1="145" x2="560" y2="145" stroke="#1B2338" stroke-width="1"></line>
+                  <line x1="0" y1="195" x2="560" y2="195" stroke="#1B2338" stroke-width="1"></line>
+                  <path d="M 40 90 L 140 140 L 165 168 L 265 72 L 315 102 L 390 48 L 390 230 L 40 230 Z" fill="url(#neonAreaGradMob)"></path>
+                  <rect x="255" y="102" width="215" height="24" fill="url(#fvgGradMob)" stroke="#00F0FF" stroke-opacity="0.65" stroke-width="1"></rect>
+                  <text x="415" y="118" fill="#00F0FF" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">FVG</text>
+                  <rect x="145" y="152" width="325" height="26" fill="#00FF9D" fill-opacity="0.14" stroke="#00FF9D" stroke-opacity="0.65" stroke-width="1"></rect>
+                  <text x="405" y="169" fill="#00FF9D" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">BULL OB</text>
+                  <line x1="120" y1="74" x2="470" y2="74" stroke="#00FF9D" stroke-width="1.3" stroke-dasharray="4 4"></line>
+                  <text x="124" y="68" fill="#00FF9D" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">BOS CONFIRMED</text>
+                  <circle cx="165" cy="186" r="4.5" fill="#FFB800"></circle>
+                  <circle cx="165" cy="186" r="9" fill="#FFB800" fill-opacity="0.22"></circle>
+                  <text x="178" y="190" fill="#FFB800" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">SSL SWEPT</text>
+                  <line x1="40" y1="68" x2="40" y2="112" stroke="#FF6B81" stroke-width="1.5"></line><rect x="35" y="76" width="10" height="28" fill="#FF6B81" rx="1.5"></rect>
+                  <line x1="65" y1="88" x2="65" y2="132" stroke="#FF6B81" stroke-width="1.5"></line><rect x="60" y="96" width="10" height="26" fill="#FF6B81" rx="1.5"></rect>
+                  <line x1="90" y1="110" x2="90" y2="152" stroke="#FF6B81" stroke-width="1.5"></line><rect x="85" y="118" width="10" height="24" fill="#FF6B81" rx="1.5"></rect>
+                  <line x1="115" y1="100" x2="115" y2="144" stroke="#00FF9D" stroke-width="1.5"></line><rect x="110" y="112" width="10" height="22" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="140" y1="120" x2="140" y2="165" stroke="#FF6B81" stroke-width="1.5"></line><rect x="135" y="128" width="10" height="28" fill="#FF6B81" rx="1.5"></rect>
+                  <line x1="165" y1="148" x2="165" y2="188" stroke="#00FF9D" stroke-width="1.5"></line><rect x="160" y="152" width="10" height="24" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="190" y1="130" x2="190" y2="160" stroke="#00FF9D" stroke-width="1.5"></line><rect x="185" y="136" width="10" height="18" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="215" y1="104" x2="215" y2="140" stroke="#00FF9D" stroke-width="1.5"></line><rect x="210" y="110" width="10" height="24" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="240" y1="78" x2="240" y2="116" stroke="#00FF9D" stroke-width="1.5"></line><rect x="235" y="84" width="10" height="26" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="265" y1="54" x2="265" y2="92" stroke="#00FF9D" stroke-width="1.5"></line><rect x="260" y="60" width="10" height="24" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="290" y1="64" x2="290" y2="96" stroke="#FF6B81" stroke-width="1.5"></line><rect x="285" y="68" width="10" height="20" fill="#FF6B81" rx="1.5"></rect>
+                  <line x1="315" y1="82" x2="315" y2="118" stroke="#FF6B81" stroke-width="1.5"></line><rect x="310" y="88" width="10" height="22" fill="#FF6B81" rx="1.5"></rect>
+                  <line x1="340" y1="72" x2="340" y2="114" stroke="#00FF9D" stroke-width="1.5"></line><rect x="335" y="82" width="10" height="26" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="365" y1="50" x2="365" y2="88" stroke="#00FF9D" stroke-width="1.5"></line><rect x="360" y="56" width="10" height="26" fill="#00FF9D" rx="1.5"></rect>
+                  <line x1="390" y1="36" x2="390" y2="66" stroke="#00FF9D" stroke-width="1.5"></line><rect x="385" y="42" width="10" height="18" fill="#00FF9D" rx="1.5"></rect>
+                  <rect x="478" y="34" width="76" height="19" rx="4" fill="#00FF9D"></rect><text id="svg-tp" x="484" y="47" fill="#021A10" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">TP 2,684</text>
+                  <rect x="478" y="106" width="76" height="19" rx="4" fill="#00F0FF"></rect><text id="svg-en" x="484" y="119" fill="#03131A" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">EN 2,652</text>
+                  <rect x="478" y="170" width="76" height="19" rx="4" fill="#FF6B81"></rect><text id="svg-sl" x="484" y="183" fill="#1F0308" font-family="Spline Sans Mono, monospace" font-size="11" font-weight="600">SL 2,640</text>
+                </svg>
+              </div>
+
+              <div class="mt-3 grid grid-cols-3 gap-gutter-sm pt-3 border-t border-dark-outline-variant">
+                <div class="flex flex-col"><span class="font-mono text-label-sm text-dark-on-surface-variant">ENTRY</span><span id="preview-entry" class="font-mono text-mono-md text-dark-primary tabular-nums">2,652.40</span></div>
+                <div class="flex flex-col"><span class="font-mono text-label-sm text-dark-on-surface-variant">STOP LOSS</span><span id="preview-sl" class="font-mono text-mono-md text-dark-error tabular-nums">2,640.80</span></div>
+                <div class="flex flex-col"><span class="font-mono text-label-sm text-dark-on-surface-variant">TARGET</span><span id="preview-tp" class="font-mono text-mono-md text-dark-secondary tabular-nums">2,684.90</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- What You Get -->
+      <section id="features" class="px-gutter-md py-section border-t border-dark-outline-variant">
+        <div class="flex flex-col gap-gutter-xs mb-6">
+          <span class="font-mono text-label-sm uppercase text-dark-primary">CAPABILITIES</span>
+          <h2 class="font-headline text-headline-lg text-dark-on-surface">What you get</h2>
+        </div>
+
+        <div class="flex flex-col gap-gutter-md">
+          <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-primary/40 text-dark-primary"><span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span></span>
+                <div><h3 class="font-headline text-title-md text-dark-on-surface">Charts</h3><p class="font-mono text-label-sm text-dark-on-surface-variant">7 Markets · Dark Theme</p></div>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full bg-dark-surface-container-high text-dark-primary font-mono text-label-sm">60fps</span>
+            </header>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">TradingView charts for 7 markets with dark theme, pinch zoom, and crosshair.</p>
+          </article>
+
+          <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-secondary/40 text-dark-secondary"><span class="material-symbols-outlined text-title-md" aria-hidden="true">query_stats</span></span>
+                <div><h3 class="font-headline text-title-md text-dark-on-surface">Analysis engine</h3><p class="font-mono text-label-sm text-dark-on-surface-variant">FVG · OB · BOS/CHoCH · RR</p></div>
+              </div>
+              <span class="px-2.5 py-0.5 rounded-full bg-dark-surface-container-high text-dark-secondary font-mono text-label-sm">Active</span>
+            </header>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Rule-based ICT/SMC: FVG, OB, liquidity, BOS/CHoCH, entry/SL/TP with RR filtering + Deep Analysis.</p>
+          </article>
+
+          <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-sm">
+            <header class="flex items-center gap-gutter-sm">
+              <span class="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-high border border-dark-tertiary/40 text-dark-tertiary"><span class="material-symbols-outlined text-title-md" aria-hidden="true">event_note</span></span>
+              <h3 class="font-headline text-title-md text-dark-on-surface">News &amp; calendar</h3>
+            </header>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Market news plus NFP, CPI, and FOMC economic events.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- How It Works -->
+      <section id="workflow" class="px-gutter-md py-section border-t border-dark-outline-variant">
+        <div class="flex flex-col gap-gutter-xs mb-6">
+          <span class="font-mono text-label-sm uppercase text-dark-accent">WORKFLOW</span>
+          <h2 class="font-headline text-headline-lg text-dark-on-surface">How it works</h2>
+        </div>
+        <div class="flex flex-col gap-gutter-md">
+          <article class="p-5 rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-start gap-gutter-md">
+            <span class="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high border border-dark-primary/50 text-dark-primary font-mono text-label-sm">1</span>
+            <div class="flex flex-col gap-gutter-xs"><h3 class="font-headline text-title-md text-dark-on-surface">Pick a market</h3><p class="font-body text-body-sm text-dark-on-surface-variant">Choose from 7 markets: XAUUSD, Crude Oil, BTCUSD, ETHUSD, EURUSD, USDJPY, GBPUSD.</p></div>
+          </article>
+          <article class="p-5 rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-start gap-gutter-md">
+            <span class="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high border border-dark-accent/50 text-dark-accent font-mono text-label-sm">2</span>
+            <div class="flex flex-col gap-gutter-xs"><h3 class="font-headline text-title-md text-dark-on-surface">Run analysis</h3><p class="font-body text-body-sm text-dark-on-surface-variant">Tap “Analyse [Symbol]” to generate an entry model with entry, stop, targets, and R:R.</p></div>
+          </article>
+          <article class="p-5 rounded-lg bg-dark-surface-container border border-dark-outline-variant flex items-start gap-gutter-md">
+            <span class="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full bg-dark-surface-container-high border border-dark-secondary/50 text-dark-secondary font-mono text-label-sm">3</span>
+            <div class="flex flex-col gap-gutter-xs"><h3 class="font-headline text-title-md text-dark-on-surface">Review &amp; deep dive</h3><p class="font-body text-body-sm text-dark-on-surface-variant">Check the trade idea, then tap “Deep Analysis” for a full explanation.</p></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Plans Section -->
+      <section id="plans" class="px-gutter-md py-section border-t border-dark-outline-variant">
+        <div class="flex flex-col gap-gutter-xs mb-6">
+          <span class="font-mono text-label-sm uppercase text-dark-primary">PRICING</span>
+          <h2 class="font-headline text-headline-lg text-dark-on-surface">Plans</h2>
+          <p class="font-body text-body-md text-dark-on-surface-variant">Payment integration (Razorpay) in progress.</p>
+        </div>
+
+        <div class="flex flex-col gap-gutter-md">
+          <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+            <header class="flex items-center justify-between"><h3 class="font-headline text-headline-md text-dark-on-surface">Free</h3><span class="font-mono text-label-sm text-dark-on-surface-variant">3 / day</span></header>
+            <div class="flex items-baseline gap-gutter-xs"><span class="font-headline text-headline-lg text-dark-on-surface tabular-nums">$0</span><span class="font-body text-body-sm text-dark-on-surface-variant">/month</span></div>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">7 markets · 3 analyses/day · 10 AI chat messages/day.</p>
+            <button type="button" class="w-full min-h-[44px] inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg">Choose Free</button>
+          </article>
+
+          <div class="neon-border-wrap rounded-lg neon-card-glow">
+            <article class="p-5 rounded-lg bg-dark-surface-container-high flex flex-col gap-gutter-md">
+              <header class="flex items-center justify-between"><h3 class="font-headline text-headline-md text-dark-on-surface">Pro</h3><span class="px-3 py-1 rounded-full bg-dark-primary text-dark-on-primary font-mono text-label-sm">Popular</span></header>
+              <div class="flex items-baseline gap-gutter-xs"><span class="font-headline text-headline-lg text-dark-on-surface tabular-nums">$10</span><span class="font-body text-body-sm text-dark-on-surface-variant">/month · 350/mo</span></div>
+              <p class="font-body text-body-sm text-dark-on-surface-variant">350 analyses/month · 20 AI chat messages/day · Telegram support bot.</p>
+              <button type="button" class="neon-gradient-btn w-full min-h-[44px] inline-flex items-center justify-center px-6 py-2.5 rounded-full text-dark-on-primary font-label text-label-lg">Choose Pro</button>
+            </article>
+          </div>
+
+          <article class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+            <header class="flex items-center justify-between"><h3 class="font-headline text-headline-md text-dark-on-surface">Max</h3><span class="font-mono text-label-sm text-dark-accent">Unlimited</span></header>
+            <div class="flex items-baseline gap-gutter-xs"><span class="font-headline text-headline-lg text-dark-on-surface tabular-nums">$50</span><span class="font-body text-body-sm text-dark-on-surface-variant">/month</span></div>
+            <p class="font-body text-body-sm text-dark-on-surface-variant">Unlimited analyses · 40 AI chat messages/day · Premium Telegram channel.</p>
+            <button type="button" class="w-full min-h-[44px] inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant font-label text-label-lg">Choose Max</button>
+          </article>
+        </div>
+      </section>
+
+      <!-- Honest Limits -->
+      <section id="limits" class="px-gutter-md py-section border-t border-dark-outline-variant">
+        <div class="p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant flex flex-col gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-title-md text-dark-tertiary" aria-hidden="true">shield</span>
+            <h2 class="font-headline text-title-md text-dark-on-surface">Honest limits</h2>
+          </div>
+          <ul class="flex flex-col gap-gutter-sm font-body text-body-sm text-dark-on-surface-variant">
+            <li>• Analysis is rule-based code and informational only — not financial advice.</li>
+            <li>• Trading involves substantial risk of loss. Verify all levels before acting.</li>
+            <li>• Data can be delayed or wrong. No ads, no selling of data.</li>
+          </ul>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Compact Mobile Footer -->
+    <footer class="border-t border-dark-outline-variant bg-dark-surface-container-lowest px-gutter-md py-6 flex flex-col gap-gutter-sm text-center">
+      <p class="font-body text-body-sm text-dark-on-surface-variant">TradingView Lightweight Charts · Not financial advice.</p>
+      <div class="flex flex-wrap items-center justify-center gap-gutter-md font-body text-body-sm text-dark-on-surface-variant">
+        <a href="#privacy" class="hover:text-dark-primary">Privacy</a>
+        <a href="#terms" class="hover:text-dark-primary">Terms</a>
+        <a href="#refund-policy" class="hover:text-dark-primary">Refunds</a>
+        <a href="#contact" class="hover:text-dark-primary">Contact</a>
+        <span class="font-mono text-label-sm">© 2026</span>
+      </div>
+    </footer>
+
+    <!-- Sticky Mobile Bottom Action Bar -->
+    <div class="fixed bottom-0 inset-x-0 z-40 bg-dark-surface/95 backdrop-blur-md border-t border-dark-outline-variant px-gutter-md py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+      <div class="flex items-center gap-gutter-sm">
+        <a href="#plans" class="flex-1 min-h-[44px] inline-flex items-center justify-center rounded-full bg-dark-surface-container-high border border-dark-outline-variant text-dark-on-surface font-label text-label-lg">Plans</a>
+        <a href="#top" class="neon-gradient-btn flex-[2] min-h-[44px] inline-flex items-center justify-center gap-gutter-xs rounded-full text-dark-on-primary font-label text-label-lg">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+          <span>Open App</span>
+        </a>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      var marketData = {
+        XAUUSD: { rr: 'BOS +2.8 RR', entry: '2,652.40', sl: '2,640.80', tp: '2,684.90', tagEn: 'EN 2,652', tagSl: 'SL 2,640', tagTp: 'TP 2,684' },
+        USOIL:  { rr: 'FVG +2.6 RR', entry: '71.24',    sl: '70.10',    tp: '74.20',    tagEn: 'EN 71.24', tagSl: 'SL 70.10', tagTp: 'TP 74.20' },
+        BTCUSD: { rr: 'CHoCH +3.1 RR', entry: '96,420.00', sl: '95,180.00', tp: '100,260.00', tagEn: 'EN 96.4k', tagSl: 'SL 95.1k', tagTp: 'TP 100k' },
+        ETHUSD: { rr: 'BOS +2.4 RR', entry: '3,412.50', sl: '3,348.00', tp: '3,567.30', tagEn: 'EN 3,412', tagSl: 'SL 3,348', tagTp: 'TP 3,567' },
+        EURUSD: { rr: 'BOS +2.5 RR', entry: '1.0542',   sl: '1.0508',   tp: '1.0627',   tagEn: 'EN 1.054', tagSl: 'SL 1.051', tagTp: 'TP 1.063' },
+        GBPUSD: { rr: 'OB +2.9 RR',  entry: '1.2718',   sl: '1.2675',   tp: '1.2842',   tagEn: 'EN 1.272', tagSl: 'SL 1.267', tagTp: 'TP 1.284' },
+        USDJPY: { rr: 'CHoCH +2.7 RR', entry: '153.60', sl: '154.25',   tp: '151.85',   tagEn: 'EN 153.6', tagSl: 'SL 154.2', tagTp: 'TP 151.8' }
+      };
+      var activeMarket = 'XAUUSD';
+      var activeTf = '1h';
+      var pairEl = document.getElementById('preview-pair');
+      var rrEl = document.getElementById('preview-rr');
+      var entryEl = document.getElementById('preview-entry');
+      var slEl = document.getElementById('preview-sl');
+      var tpEl = document.getElementById('preview-tp');
+      var svgEn = document.getElementById('svg-en');
+      var svgSl = document.getElementById('svg-sl');
+      var svgTp = document.getElementById('svg-tp');
+      var analyseLbl = document.getElementById('analyse-cta-label');
+      var scanlineEl = document.getElementById('chart-scanline');
+
+      function triggerScan() {
+        if (!scanlineEl) return;
+        scanlineEl.classList.remove('scan-active');
+        void scanlineEl.offsetWidth;
+        scanlineEl.classList.add('scan-active');
+      }
+
+      function updatePreview() {
+        var data = marketData[activeMarket];
+        if (!data) return;
+        pairEl.textContent = activeMarket + ' · ' + activeTf;
+        rrEl.textContent = data.rr;
+        entryEl.textContent = data.entry;
+        slEl.textContent = data.sl;
+        tpEl.textContent = data.tp;
+        if (analyseLbl) analyseLbl.textContent = 'Analyse ' + activeMarket;
+        if (svgEn) svgEn.textContent = data.tagEn;
+        if (svgSl) svgSl.textContent = data.tagSl;
+        if (svgTp) svgTp.textContent = data.tagTp;
+        triggerScan();
+      }
+
+      document.querySelectorAll('.market-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeMarket = btn.getAttribute('data-market');
+          document.querySelectorAll('.market-btn').forEach(function (b) {
+            var sel = b.getAttribute('data-market') === activeMarket;
+            b.className = sel
+              ? 'market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-primary text-dark-on-primary font-mono text-label-sm'
+              : 'market-btn shrink-0 min-h-[34px] px-3 py-1 rounded-full bg-dark-surface-container-high text-dark-on-surface-variant font-mono text-label-sm';
+          });
+          updatePreview();
+        });
+      });
+
+      document.querySelectorAll('.tf-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeTf = btn.getAttribute('data-tf');
+          document.querySelectorAll('.tf-btn').forEach(function (b) {
+            var sel = b.getAttribute('data-tf') === activeTf;
+            b.className = sel
+              ? 'tf-btn min-h-[32px] px-2 py-1 rounded-sm font-mono text-label-sm bg-dark-surface-container-high text-dark-primary'
+              : 'tf-btn min-h-[32px] px-2 py-1 rounded-sm font-mono text-label-sm text-dark-on-surface-variant';
+          });
+          updatePreview();
+        });
+      });
+
+      var scanBtn = document.getElementById('scan-trigger-btn');
+      if (scanBtn) scanBtn.addEventListener('click', triggerScan);
+      var heroRunBtn = document.getElementById('hero-run-btn');
+      if (heroRunBtn) heroRunBtn.addEventListener('click', triggerScan);
+    })();
+  </script>
+
+
+</body></html>

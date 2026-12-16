@@ -1,17 +1,8 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useCallback, useState } from 'react';
-import { User, Mail, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft, ExternalLink, Copy, Trash2, Download } from 'lucide-react';
+import { User, Mail, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft, ExternalLink, Copy, Trash2, Download, Shield, Calendar } from 'lucide-react';
 import { useAuthContext } from '../App';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Separator,
-} from '../components/ui';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { Button, Card, Badge, Input, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui';
 import {
   clearClientApiCaches,
   fetchDeleteMe,
@@ -27,14 +18,20 @@ function formatDate(iso: string | null): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString();
 }
 
-function planVariant(effective: string) {
-  if (effective === 'max') return 'bg-gradient-to-br from-purple-500 via-purple-600 to-purple-700 text-white shadow-purple-500/25';
-  if (effective === 'pro') return 'bg-gradient-to-br from-emerald-500 via-emerald-600 to-emerald-700 text-white shadow-emerald-500/25';
-  return 'bg-gradient-to-br from-blue-500 via-blue-600 to-blue-700 text-white shadow-blue-500/25';
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+function getPlanLabel(plan: string): string {
+  const labels: Record<string, string> = { free: 'Free', pro: 'Pro', max: 'Max' };
+  return labels[plan] || plan;
 }
 
 export function ProfilePage() {
   const { me, session, handleSignOut } = useAuthContext();
+  const navigate = useNavigate();
   if (!me) throw new Error('ProfilePage requires authenticated user');
 
   const accessToken = session?.access_token ?? '';
@@ -90,261 +87,300 @@ export function ProfilePage() {
   }, []);
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-      <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
+    <div className="min-h-screen flex flex-col neon-mesh-bg">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </Link>
 
-      <Card variant="glow">
-        <CardHeader className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
-            <User className="w-5 h-5 text-slate-900" />
+          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+            <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
+            <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
+            <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
+            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
+            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+          </nav>
+
+          <div className="flex items-center gap-gutter-md">
+            <span className="font-mono text-label-sm text-dark-on-surface-variant hidden sm:block">
+              {me?.profile?.email ?? 'trader@arcametra.app'}
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+              Sign out
+            </Button>
           </div>
-          <div>
-            <CardTitle className="text-xl text-gradient">Profile</CardTitle>
-            <CardDescription>Your account details and subscription information.</CardDescription>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-3xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+        {/* Page Header */}
+        <div className="flex items-center justify-between gap-gutter-md">
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">person</span>
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-headline-lg text-dark-on-surface">Profile & Account Data</h1>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">Your account details, subscription, and data management</p>
+            </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          {/* Account card */}
-          <Card variant="elevated" className="p-4">
-            <CardHeader className="flex items-center gap-2">
-              <Mail className="w-4 h-4 text-muted" />
-              <CardTitle className="text-sm">Account</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                  <span className="text-muted text-xs uppercase tracking-wider">Email</span>
-                  <strong className="text-text text-sm">{profile.email}</strong>
+          <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            Workspace
+          </Link>
+        </div>
+
+        {/* Account Card */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            <div className="flex items-center gap-gutter-sm mb-gutter-md">
+              <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">mail</span>
+              <h2 className="font-headline text-title-md text-dark-on-surface">Account</h2>
+            </div>
+
+            <div className="space-y-gutter-md">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Email</span>
+                  <strong className="font-body text-body-md text-dark-on-surface">{profile.email}</strong>
                 </div>
-                <div className="w-8 h-8 rounded-full bg-accent/10 flex items-center justify-center text-accent">
-                  <ShieldCheck className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-full bg-dark-secondary/15 flex items-center justify-center text-dark-secondary">
+                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-4 text-xs">
-                <div className="flex flex-col gap-1">
-                  <span className="text-muted uppercase tracking-wider">Member since</span>
-                  <strong className="text-text">{formatDate(profile.createdAt)}</strong>
-                </div>
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="badge-pill border-blue-500/30 text-blue-400">Free plan</span>
+
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Member since</span>
+                  <strong className="font-body text-body-md text-dark-on-surface">{formatDate(profile.createdAt)}</strong>
                 </div>
               </div>
+
               {profile.telegramUserId && (
-                <div className="flex items-center justify-between gap-4 text-xs">
-                  <div className="flex flex-col gap-1">
-                    <span className="text-muted uppercase tracking-wider">Telegram user ID</span>
-                    <strong className="text-text">{profile.telegramUserId}</strong>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Telegram user ID</span>
+                    <strong className="font-body text-body-md text-dark-on-surface">{profile.telegramUserId}</strong>
                   </div>
-                  <div className="w-8 h-8 rounded-full bg-green-500/10 flex items-center justify-center text-green-400">
-                    <ShieldCheck className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-full bg-dark-secondary/15 flex items-center justify-center text-dark-secondary">
+                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
+        </Card>
 
-          <Separator variant="gradient" className="my-1" />
+        {/* Plan Card */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            <div className="flex items-center gap-gutter-sm mb-gutter-md">
+              <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">workspace_premium</span>
+              <h2 className="font-headline text-title-md text-dark-on-surface">Plan</h2>
+            </div>
 
-          {/* Plan card */}
-          <Card variant="elevated" className="p-4">
-            <CardHeader className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-muted" />
-              <CardTitle className="text-sm">Plan</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                  <span className="text-muted text-xs uppercase tracking-wider">Current plan</span>
-                  <div className={`text-sm font-semibold ${planVariant(plan.effective)}`}>
+            <div className="space-y-gutter-md">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                <div className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Current plan</span>
+                  <div className="font-headline text-title-md text-dark-primary">
                     {plan.effective === 'max' ? 'Max ($50/mo)' : plan.effective === 'pro' ? 'Pro ($10/mo)' : 'Free'}
                   </div>
                 </div>
-                <div className="w-8 h-8 rounded-full bg-purple-500/10 flex items-center justify-center text-purple-400">
-                  <LockIcon className="w-4 h-4" />
+                <div className="w-8 h-8 rounded-full bg-dark-accent/15 flex items-center justify-center text-dark-accent">
+                  <Shield className="w-4 h-4" aria-hidden="true" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="p-2 rounded-lg bg-surface border border-border">
-                  <span className="text-xs text-muted">Stored plan</span>
-                  <strong className="text-text text-sm">{plan.stored}</strong>
+
+              <div className="grid grid-cols-2 gap-gutter-md">
+                <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Stored plan</span>
+                  <strong className="font-body text-body-md text-dark-on-surface block mt-gutter-xs">{getPlanLabel(plan.stored)}</strong>
                 </div>
-                <div className="p-2 rounded-lg bg-surface border border-border">
-                  <span className="text-xs text-muted">Super admin</span>
-                  <strong className="text-text text-sm">{plan.isSuperAdmin ? 'Yes' : 'No'}</strong>
+                <div className="p-3 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Super admin</span>
+                  <strong className="font-body text-body-md text-dark-on-surface block mt-gutter-xs">{plan.isSuperAdmin ? 'Yes' : 'No'}</strong>
                 </div>
               </div>
+
               {plan.planExpiresAt && (
-                <div className="flex items-center justify-between gap-4 text-xs">
-                  <div className="flex flex-col gap-1">
-                    <span className="text-muted uppercase tracking-wider">Expires at</span>
-                    <strong className="text-text">{formatDate(plan.planExpiresAt)}</strong>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Expires at</span>
+                    <strong className="font-body text-body-md text-dark-on-surface">{formatDateTime(plan.planExpiresAt)}</strong>
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </div>
+        </Card>
 
-          <Separator variant="gradient" className="my-1" />
+        {/* Monthly Usage Card */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            <div className="flex items-center gap-gutter-sm mb-gutter-md">
+              <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">analytics</span>
+              <h2 className="font-headline text-title-md text-dark-on-surface">Monthly Usage</h2>
+            </div>
 
-          {/* Monthly usage card */}
-          <Card variant="elevated" className="p-4">
-            <CardHeader className="flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-muted" />
-              <CardTitle className="text-sm">Monthly Usage</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-3 rounded-xl bg-surface border border-border">
-                  <span className="text-xs text-muted uppercase tracking-wider">Used</span>
-                  <div className="text-lg font-semibold text-text">{quota.used}</div>
+            <div className="space-y-gutter-md">
+              <div className="grid grid-cols-2 gap-gutter-md">
+                <div className="p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Used</span>
+                  <div className="font-display text-headline-lg text-dark-on-surface mt-gutter-xs tabular-nums">{quota.used}</div>
                 </div>
-                <div className="p-3 rounded-xl bg-surface border border-border">
-                  <span className="text-xs text-muted uppercase tracking-wider">Remaining</span>
-                  <div className="text-lg font-semibold text-text">
+                <div className="p-4 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant">
+                  <span className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Remaining</span>
+                  <div className="font-display text-headline-lg text-dark-on-surface mt-gutter-xs tabular-nums">
                     {quota.unlimited ? '∞' : String(quota.remaining ?? 0)}
                   </div>
                 </div>
               </div>
-              <div className="w-full h-1.5 rounded-full bg-surface border border-border overflow-hidden">
+
+              <div className="w-full h-1.5 rounded-full bg-dark-surface-container-high overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-accent to-purple-500 transition-all duration-700 ease-out"
-                  style={{ width: quota.unlimited ? 100 : Math.min((quota.used / (quota.limit ?? 1)) * 100, 100) }}
+                  className="h-full bg-dark-primary transition-all duration-state-change"
+                  style={{ width: quota.unlimited ? '100%' : Math.min((quota.used / (quota.limit ?? 1)) * 100, 100) }}
                 />
               </div>
-              <div className="text-xs text-muted">
+
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
                 {quota.month} &nbsp;•&nbsp;
                 {quota.unlimited ? 'Unlimited analyses' : `${quota.used} / ${quota.limit ?? 0} used`} &nbsp;•&nbsp;
                 {quota.remaining ?? 0} left
-              </div>
-            </CardContent>
-          </Card>
+              </p>
+            </div>
+          </div>
+        </Card>
 
-          <Separator variant="gradient" className="my-1" />
+        {/* Your Data Card */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            <div className="flex items-center gap-gutter-sm mb-gutter-md">
+              <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">download</span>
+              <h2 className="font-headline text-title-md text-dark-on-surface">Your Data</h2>
+            </div>
 
-          {/* Data actions card */}
-          <Card variant="elevated" className="p-4">
-            <CardHeader className="flex items-center gap-2">
-              <Download className="w-4 h-4 text-muted" />
-              <CardTitle className="text-sm">Your Data</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-sm text-muted">
+            <div className="space-y-gutter-md">
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
                 Download a JSON copy of your profile, analyses, monthly usage, and invoices.
                 Only the columns needed for each table are fetched, keeping Supabase egress low.
               </p>
-              <Button variant="outline" className="w-full" onClick={handleDownloadData} size="sm">
-                <Download className="w-4 h-4 mr-2" /> Download my data (.json)
+              <Button variant="secondary" fullWidth size="sm" onClick={handleDownloadData}>
+                <Download className="w-4 h-4" aria-hidden="true" />
+                Download my data (.json)
               </Button>
 
-              <Separator variant="gradient" className="my-2" />
-
-              <p className="text-sm text-muted text-destructive">
-                Deleting your account cannot be undone. Your profile, analyses, usage
-                records, and invoices will be permanently removed.
-              </p>
-              <Dialog>
-                <DialogTrigger asChild>
-                  <Button variant="destructive" className="w-full" size="sm">
-                    <Trash2 className="w-4 h-4 mr-2" /> Delete my account
-                  </Button>
-                </DialogTrigger>
-                <DialogContent>
-                  <DialogHeader>
-                    <DialogTitle>Delete your account?</DialogTitle>
-                    <DialogDescription>
-                      This will permanently delete your profile and all associated data
-                      (analyses, usage, invoices). You will be signed out and cannot
-                      recover this account.
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={handleCloseDelete}>
-                      Cancel
+              <div className="pt-gutter-md border-t border-dark-outline-variant">
+                <p className="font-body text-body-sm text-dark-error mb-gutter-md">
+                  Deleting your account cannot be undone. Your profile, analyses, usage
+                  records, and invoices will be permanently removed.
+                </p>
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Button variant="icon-error" fullWidth size="sm">
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      Delete my account
                     </Button>
-                    <Button variant="destructive" onClick={handleDeleteRequest} disabled={deleting} isLoading={deleting}>
-                      Delete account
-                    </Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-              {deleteError && (
-                <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-                  {deleteError}
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-md">
+                    <DialogHeader>
+                      <DialogTitle>Delete your account?</DialogTitle>
+                      <DialogDescription>
+                        This will permanently delete your profile and all associated data
+                        (analyses, usage, invoices). You will be signed out and cannot
+                        recover this account.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                      <Button variant="secondary" onClick={handleCloseDelete}>
+                        Cancel
+                      </Button>
+                      <Button variant="icon-error" onClick={handleDeleteRequest} disabled={deleting} isLoading={deleting}>
+                        Delete account
+                      </Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+                {deleteError && (
+                  <div className="p-3 rounded-lg bg-dark-error/15 text-dark-error border border-dark-error/40 text-body-sm">
+                    {deleteError}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </Card>
 
-          <Separator variant="gradient" className="my-1" />
+        {/* Telegram Channel for Pro/Max */}
+        {(plan.effective === 'pro' || plan.effective === 'max') && (
+          <Card variant="elevated-accent" className="neon-card-glow">
+            <div className="p-6">
+              <div className="flex items-center gap-gutter-sm mb-gutter-md">
+                <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">shield</span>
+                <h2 className="font-headline text-title-md text-dark-on-surface">Telegram Private Channel</h2>
+              </div>
 
-          {/* Pro and Max plans: permanent Telegram channel link (never expires) */}
-          {(plan.effective === 'pro' || plan.effective === 'max') && (
-            <Card variant="glow" className="p-4">
-              <CardHeader className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-purple-400" />
-                <CardTitle className="text-sm">Telegram Private Channel</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted">
+              <div className="space-y-gutter-md">
+                <p className="font-body text-body-sm text-dark-on-surface-variant">
                   Pro and Max subscribers get a permanent link to our Telegram channel, where our service
                   bot and specialized agents handle your requests. The link never expires.
                 </p>
 
-                <div className="flex gap-2">
-                  <input
+                <div className="flex gap-gutter-sm">
+                  <Input
                     type="text"
                     value={TELEGRAM_CHANNEL_LINK}
                     readOnly
-                    className="mono-link flex-1"
+                    className="flex-1"
                   />
-                  <button
-                    type="button"
-                    className="btn btn-icon btn-icon-sm"
-                    onClick={handleCopyChannelLink}
-                    title="Copy invite link"
-                  >
-                    <Copy className="w-4 h-4" />
-                  </button>
+                  <Button variant="icon" size="sm" onClick={handleCopyChannelLink} title="Copy invite link">
+                    <Copy className="w-4 h-4" aria-hidden="true" />
+                  </Button>
                   <a
                     href={TELEGRAM_CHANNEL_LINK}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn btn-primary flex items-center gap-1.5"
+                    className="neon-gradient-btn inline-flex items-center justify-center gap-gutter-sm px-5 py-2.5 rounded-full text-dark-on-primary font-label text-label-lg"
                   >
-                    <ExternalLink className="w-4 h-4" /> Join Channel
+                    <ExternalLink className="w-4 h-4" aria-hidden="true" />
+                    Join Channel
                   </a>
                 </div>
 
-                <p className="text-xs text-muted">
+                <p className="font-body text-body-sm text-dark-on-surface-variant">
                   Permanent link · never expires · {TELEGRAM_CHANNEL_LINK}
                 </p>
 
-                <p className="text-xs text-muted">
+                <p className="font-body text-body-sm text-dark-on-surface-variant">
                   Find your Telegram user ID by messaging @userinfobot on Telegram.
                 </p>
-              </CardContent>
-            </Card>
-          )}
+              </div>
+            </div>
+          </Card>
+        )}
 
-          <Button variant="outline" className="w-full" onClick={() => void handleSignOut()}>
-            <LogOut className="w-4 h-4 mr-2" /> Sign out
-          </Button>
+        {/* Disclaimer */}
+        <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
+          Disclaimer: Arcametra provides technical market-structure tools and news summaries for informational purposes only. Not financial advice.
+        </p>
 
-          <p className="muted-sm text-center">
-            Disclaimer: Arcametra provides technical market-structure tools and news summaries for informational purposes only. Not financial advice.
-          </p>
-        </CardContent>
-      </Card>
-
-      <div className="flex justify-center">
-        <Link to="/analysis" className="text-accent hover:underline flex items-center gap-1">
-          <ArrowLeft className="w-4 h-4" /> Back to Analysis
+        {/* Back to Analysis */}
+        <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
+          <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+          Back to Workspace
         </Link>
-      </div>
-    </section>
+      </main>
+    </div>
   );
-}
-
-function LockIcon({ className }: { className?: string }) {
-  return <svg className={className} xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>;
 }

@@ -1,19 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Clock, AlertCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Clock, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  Separator,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '../components/ui';
+import { Button, Card, Badge, Collapsible, CollapsibleTrigger, CollapsibleContent } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { fetchMarketOverview, type MarketOverviewResponse } from '../lib/api.js';
 import { MarketChart } from '../components/MarketChart.js';
@@ -79,300 +68,367 @@ export function DeepAnalysisPage() {
 
   if (loading) {
     return (
-      <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
-        <Card variant="glass">
-          <CardContent className="flex items-center justify-center min-h-[500px]">
-            <div className="flex flex-col items-center gap-4 text-slate-400">
-              <svg className="w-10 h-10 animate-spin text-accent" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-              </svg>
-              <span className="text-lg">Loading deep analysis for {selectedMarket?.label ?? validMarketKey}...</span>
+      <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+        <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+          <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+            <Link to="/workspace" className="flex items-center gap-gutter-sm">
+              <span className="neon-border-wrap rounded-DEFAULT">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+                </span>
+              </span>
+              <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+            </Link>
+            <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+              <Link to="/workspace" className="hover:text-dark-primary">Workspace</Link>
+              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
+              <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
+              <Link to="/admin" className="hover:text-dark-primary">Admin</Link>
+              <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
+            </nav>
+            <div className="flex items-center gap-gutter-md">
+              <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+                Sign out
+              </Button>
             </div>
-          </CardContent>
-        </Card>
-      </section>
+          </div>
+        </header>
+        <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex items-center justify-center">
+          <div className="flex flex-col items-center gap-gutter-md text-dark-on-surface-variant">
+            <svg className="w-10 h-10 animate-spin text-dark-primary" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+            </svg>
+            <span className="font-body text-body-lg">Loading deep analysis for {selectedMarket?.label ?? validMarketKey}…</span>
+          </div>
+        </main>
+      </div>
     );
   }
 
   if (error) {
     return (
-      <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-        <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
-        <Card variant="glass">
-          <CardContent className="flex flex-col items-center justify-center min-h-[500px] text-center p-8">
-            <AlertCircle className="w-12 h-12 text-red-400 mb-4" />
-            <h2 className="text-xl font-semibold text-red-400 mb-2">Failed to Load Analysis</h2>
-            <p className="text-slate-400 mb-6 max-w-md">{error}</p>
-            <Link to="/analysis">
-              <Button variant="outline">← Back to Analysis</Button>
+      <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+        <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+          <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+            <Link to="/workspace" className="flex items-center gap-gutter-sm">
+              <span className="neon-border-wrap rounded-DEFAULT">
+                <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+                </span>
+              </span>
+              <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
             </Link>
-          </CardContent>
-        </Card>
-      </section>
+            <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+              <Link to="/workspace" className="hover:text-dark-primary">Workspace</Link>
+              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
+              <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
+              <Link to="/admin" className="hover:text-dark-primary">Admin</Link>
+              <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
+            </nav>
+            <div className="flex items-center gap-gutter-md">
+              <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+                Sign out
+              </Button>
+            </div>
+          </div>
+        </header>
+        <main className="flex-1 max-w-2xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+          <div className="flex items-center justify-between gap-gutter-md">
+            <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline">
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+              Workspace
+            </Link>
+          </div>
+          <Card variant="elevated" className="neon-card-glow-sm">
+            <div className="p-6 text-center text-dark-error">
+              <p className="font-body text-body-md">Failed to load deep analysis</p>
+              <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-sm">{error}</p>
+              <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline mt-gutter-md inline-block">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+                Back to Workspace
+              </Link>
+            </div>
+          </Card>
+        </main>
+      </div>
     );
   }
 
   return (
-    <section className="page-container flex flex-col gap-6 min-h-screen pt-4 pb-24 relative">
-      <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-accent via-purple-500 to-blue-500 -z-10" />
+    <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
+      {/* Header */}
+      <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
+        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
+              </span>
+            </span>
+            <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
+          </Link>
 
-      <Card variant="glass" className="flex flex-col gap-6">
-        <CardHeader>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Link to="/analysis" className="p-2 rounded-lg hover:bg-slate-800 transition-colors" title="Back to Analysis">
-                <ArrowLeft className="w-5 h-5 text-slate-300 hover:text-white" />
-              </Link>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-accent via-purple-500 to-blue-500 flex items-center justify-center shadow-lg shadow-accent/30">
-                  <svg className="w-5 h-5 text-slate-900" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                  </svg>
-                </div>
-                <div>
-                  <CardTitle className="text-2xl text-gradient">Deep Analysis: {selectedMarket?.label ?? validMarketKey}</CardTitle>
-                  <CardDescription>Comprehensive ICT/SMC market structure breakdown</CardDescription>
-                </div>
-              </div>
+          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+            <Link to="/workspace" className="hover:text-dark-primary">Workspace</Link>
+            <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
+            <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
+            <Link to="/admin" className="hover:text-dark-primary">Admin</Link>
+            <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
+          </nav>
+
+          <div className="flex items-center gap-gutter-md">
+            <Button variant="secondary" size="sm" onClick={() => void handleSignOut()}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
+              Sign out
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
+        {/* Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-gutter-md">
+          <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change">
+            <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_back</span>
+            Workspace
+          </Link>
+          <div className="flex items-center gap-gutter-sm">
+            <span className="neon-border-wrap rounded-DEFAULT">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
+              </span>
+            </span>
+            <div>
+              <h1 className="font-headline text-headline-lg text-dark-on-surface">Deep Analysis</h1>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">{selectedMarket?.label ?? validMarketKey}</p>
             </div>
-            <div className="flex items-center gap-2">
-              {overview && renderDataStatus(overview.dataStatus, overview.candleAgeMinutes)}
+          </div>
+        </div>
+
+        {/* Chart Section */}
+        <section className="flex flex-col gap-gutter-md">
+          <div className="flex items-center justify-between">
+            <h2 className="font-headline text-title-md text-dark-on-surface">
+              {selectedMarket?.label ?? validMarketKey}
+            </h2>
+            <div className="flex items-center gap-gutter-sm">
+              {overview && (
+                <>
+                  {overview.dataStatus !== 'unavailable' && overview.direction && (
+                    <Badge variant="status">
+                      Setup: {overview.direction.toUpperCase()} | RR 1:{overview.rr?.toFixed(1) ?? '—'}
+                    </Badge>
+                  )}
+                  {overview.news?.blocked && overview.news.eventTitle && (
+                    <Badge variant="usage" className="border-dark-error/40 text-dark-error bg-dark-error/10">
+                      <span className="material-symbols-outlined text-title-sm" aria-hidden="true">gavel</span>
+                      Paused for news: {overview.news.eventTitle}
+                    </Badge>
+                  )}
+                </>
+              )}
               {selectedMarket && (
                 <a
                   href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(selectedMarket.tradingViewSymbol)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1 text-sm text-muted hover:text-accent transition-colors"
+                  className="inline-flex items-center gap-gutter-xs text-label-sm text-dark-primary hover:underline transition-colors duration-state-change ease-state-change"
                   title="Open in TradingView"
                 >
-                  <ExternalLink className="w-4 h-4" />
+                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">open_in_new</span>
                   TradingView
                 </a>
               )}
             </div>
           </div>
-        </CardHeader>
 
-        <CardContent className="flex flex-col gap-6">
-          {/* Chart Section - Full Width */}
           <div className="relative">
             <MarketChart
+              key={validMarketKey}
               symbol={validMarketKey}
+              showSymbolSelect={false}
               timeframe="15m"
-              height={550}
-              tradeSetup={overview && overview.direction ? {
+              height={480}
+              tradeSetup={overview && overview.direction && overview.entry != null && overview.stop != null ? {
                 direction: overview.direction,
-                entry: overview.entry!,
-                stop: overview.stop!,
+                entry: overview.entry,
+                stop: overview.stop,
                 targets: overview.targets,
               } : null}
+              markers={overview ? [] : []}
+              levels={overview ? [] : []}
+              zones={overview ? [] : []}
+              liquidityPools={overview ? [] : []}
             />
           </div>
+        </section>
 
-          {/* Bias/News Badge */}
-          {overview && renderBiasBadge(overview)}
-
-          {/* Trade Idea Card */}
-          <Separator />
-          {overview && (
-            <TradeIdeaCard
-              market={overview.market}
-              direction={overview.direction}
-              entry={overview.entry}
-              stop={overview.stop}
-              targets={overview.targets}
-              rr={overview.rr}
-              confidence={overview.confidence?.toLowerCase() as 'low' | 'medium' | 'high' | null}
-              bias={overview.bias}
-              explanation={overview.explanation}
-              updatedAt={overview.updatedAt}
-              dataStatus={overview.dataStatus}
-              unavailableReason={overview.unavailableReason}
-              news={overview.news}
-              onDeepAnalysis={() => {}}
-            />
-          )}
-
-          {/* Deep Analysis Sections */}
-          {overview && overview.direction && (
-            <>
-              <Separator />
-              <div className="space-y-4">
-                <Collapsible>
-                  <CollapsibleTrigger
-                    open={expandedSections.marketStructure}
-                    onOpenChange={() => toggleSection('marketStructure')}
-                    className="w-full px-4 py-3 bg-slate-800/50 rounded-lg flex items-center justify-between text-left"
-                  >
-                    <h3 className="font-semibold text-slate-100 flex items-center gap-2">
-                      <svg className="w-5 h-5 text-accent" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                      </svg>
-                      Market Structure Analysis
-                    </h3>
-                    {expandedSections.marketStructure ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent open={expandedSections.marketStructure} className="p-4 space-y-3 text-slate-300 text-sm">
-                    <p><strong>Trend Bias:</strong> {overview.bias.charAt(0).toUpperCase() + overview.bias.slice(1)}</p>
-                    <p><strong>Timeframe:</strong> 15m (Primary) | 1h, 4h, 1d (HTF Confirmation)</p>
-                    <p><strong>Structure:</strong> The engine analyzes swing highs/lows, BOS (Break of Structure), CHoCH (Change of Character), and MSS (Market Structure Shift) across multiple timeframes.</p>
-                    <p className="text-xs text-slate-500">Higher timeframe trend acts as a filter — only setups aligned with HTF bias are considered valid.</p>
-                  </CollapsibleContent>
-                </Collapsible>
-
-                <Collapsible>
-                  <CollapsibleTrigger
-                    open={expandedSections.liquidityAnalysis}
-                    onOpenChange={() => toggleSection('liquidityAnalysis')}
-                    className="w-full px-4 py-3 bg-slate-800/50 rounded-lg flex items-center justify-between text-left"
-                  >
-                    <h3 className="font-semibold text-slate-100 flex items-center gap-2">
-                      <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      Liquidity Analysis
-                    </h3>
-                    {expandedSections.liquidityAnalysis ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent open={expandedSections.liquidityAnalysis} className="p-4 space-y-3 text-slate-300 text-sm">
-                    <p><strong>Liquidity Pools:</strong> Identified from swing highs/lows, equal highs/lows, previous day/week highs & lows, and session highs/lows.</p>
-                    <p><strong>Status Tracking:</strong> Each pool is tracked as <span className="text-green-400">untouched</span>, <span className="text-amber-400">swept</span>, or <span className="text-slate-400">taken</span>.</p>
-                    <p><strong>Trade Flow:</strong> The engine maps the path from entry zone → target liquidity, requiring a sweep of opposing liquidity before targeting the next pool.</p>
-                    <p className="text-xs text-slate-500">Valid setups require liquidity sweep + CHoCH in the trade direction.</p>
-                  </CollapsibleContent>
-                </Collapsible>
-
-                <Collapsible>
-                  <CollapsibleTrigger
-                    open={expandedSections.orderFlow}
-                    onOpenChange={() => toggleSection('orderFlow')}
-                    className="w-full px-4 py-3 bg-slate-800/50 rounded-lg flex items-center justify-between text-left"
-                  >
-                    <h3 className="font-semibold text-slate-100 flex items-center gap-2">
-                      <svg className="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                      </svg>
-                      Order Flow & Zones
-                    </h3>
-                    {expandedSections.orderFlow ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent open={expandedSections.orderFlow} className="p-4 space-y-3 text-slate-300 text-sm">
-                    <p><strong>Order Blocks (OB):</strong> Last up/down candle before a strong move — institutional footprint.</p>
-                    <p><strong>Fair Value Gaps (FVG):</strong> 3-candle imbalance where price moved too fast — magnet for retracement.</p>
-                    <p><strong>Equilibrium:</strong> 50% level of OB/FVG — high-probability entry zone.</p>
-                    <p className="text-xs text-slate-500">Entry zones are prioritized: Equilibrium → OB → FVG (mitigated FVGs are invalidated).</p>
-                  </CollapsibleContent>
-                </Collapsible>
-
-                <Collapsible>
-                  <CollapsibleTrigger
-                    open={expandedSections.riskManagement}
-                    onOpenChange={() => toggleSection('riskManagement')}
-                    className="w-full px-4 py-3 bg-slate-800/50 rounded-lg flex items-center justify-between text-left"
-                  >
-                    <h3 className="font-semibold text-slate-100 flex items-center gap-2">
-                      <svg className="w-5 h-5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                      </svg>
-                      Risk Management
-                    </h3>
-                    {expandedSections.riskManagement ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent open={expandedSections.riskManagement} className="p-4 space-y-3 text-slate-300 text-sm">
-                    <p><strong>Stop Loss:</strong> Placed beyond the invalidation level (swing point or OB/FVG extreme).</p>
-                    <p><strong>Risk/Reward:</strong> Minimum 2:1 required. Targets set at opposing liquidity pools.</p>
-                    <p><strong>Confidence Scoring:</strong> Based on trend alignment, price position relative to structure, and recent CHoCH/BOS confirmation.</p>
-                    <p><strong>News Filter:</strong> High-impact USD events block new entries 30 min before and 15 min after release.</p>
-                    <p className="text-xs text-slate-500">Post-news setups require sweep + CHoCH after release candle with recalculated stop beyond news wick.</p>
-                  </CollapsibleContent>
-                </Collapsible>
+        {/* Trade Idea Card */}
+        <Card variant="elevated" className="neon-card-glow-sm">
+          <div className="p-6">
+            {overview ? (
+              <TradeIdeaCard
+                market={overview.market}
+                direction={overview.direction}
+                entry={overview.entry}
+                stop={overview.stop}
+                targets={overview.targets}
+                rr={overview.rr}
+                confidence={overview.confidence?.toLowerCase() as 'low' | 'medium' | 'high' | null}
+                bias={overview.bias}
+                explanation={overview.explanation}
+                updatedAt={overview.updatedAt}
+                dataStatus={overview.dataStatus}
+                unavailableReason={overview.unavailableReason}
+                news={overview.news}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant mb-gutter-sm" aria-hidden="true">analytics</span>
+                <p className="font-body text-body-md text-dark-on-surface-variant">Loading market analysis...</p>
               </div>
-            </>
-          )}
+            )}
+          </div>
+        </Card>
 
-          {/* Explanation Card */}
-          {overview && overview.direction && (
-            <>
-              <Separator />
+        {/* Explanation Card */}
+        {overview && overview.direction && (
+          <Card variant="elevated" className="neon-card-glow-sm">
+            <div className="p-6">
               <ExplanationCard
                 explanation={overview.explanation}
                 direction={overview.direction}
               />
-            </>
-          )}
+            </div>
+          </Card>
+        )}
 
-          {/* Footer Disclaimer */}
-          <div className="pt-2 border-t border-slate-800">
-            <p className="text-xs text-muted text-center">
-              Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices.
-              This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
-            </p>
+        {/* Deep Dive Sections */}
+        {overview && (
+          <div className="space-y-gutter-md">
+            <Collapsible open={expandedSections.marketStructure} onOpenChange={() => toggleSection('marketStructure')}>
+              <CollapsibleTrigger className="flex items-center justify-between p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-primary/60 transition-colors duration-state-change ease-state-change cursor-pointer group">
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">psychology</span>
+                  <h3 className="font-headline text-title-md text-dark-on-surface">Market Structure</h3>
+                </div>
+                <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant group-open:rotate-180 transition-transform duration-state-change ease-state-change">
+                  expand_more
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="p-5 pt-0 space-y-gutter-md text-dark-on-surface-variant">
+                <p className="font-body text-body-md leading-relaxed">
+                  The engine identifies the trend using multi-timeframe aggregation (15m, 1h, 4h, 1d).
+                  Higher timeframe bias filters setups: only longs in a bullish HTF, only shorts in a bearish HTF.
+                  Structure breaks (BOS/CHoCH) are detected on each timeframe and must align for a valid setup.
+                  Swings are algorithmically marked (confirmed high/low) and used to draw the market structure map.
+                </p>
+                <p className="font-body text-body-md leading-relaxed">
+                  <strong className="text-dark-on-surface">Current bias:</strong> {overview.bias === 'bullish' ? 'Bullish' : overview.bias === 'bearish' ? 'Bearish' : 'Neutral'}.
+                  <strong className="text-dark-on-surface">Setup direction:</strong> {overview.direction ? overview.direction.toUpperCase() : 'None'}.
+                  <strong className="text-dark-on-surface">Confidence:</strong> {overview.confidence ? overview.confidence.charAt(0).toUpperCase() + overview.confidence.slice(1) : '—'}.
+                </p>
+              </CollapsibleContent>
+            </Collapsible>
+
+            <Collapsible open={expandedSections.liquidityAnalysis} onOpenChange={() => toggleSection('liquidityAnalysis')}>
+              <CollapsibleTrigger className="flex items-center justify-between p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-primary/60 transition-colors duration-state-change ease-state-change cursor-pointer group">
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="material-symbols-outlined text-title-md text-dark-tertiary" aria-hidden="true">water_drop</span>
+                  <h3 className="font-headline text-title-md text-dark-on-surface">Liquidity Analysis</h3>
+                </div>
+                <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant group-open:rotate-180 transition-transform duration-state-change ease-state-change">
+                  expand_more
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="p-5 pt-0 space-y-gutter-md text-dark-on-surface-variant">
+                <p className="font-body text-body-md leading-relaxed">
+                  Liquidity pools are identified on 1D, 4H, and 1H timeframes using equal highs/lows and session extremes.
+                  Pools track status: untouched, swept, or taken. The engine requires a liquidity sweep before a CHoCH
+                  for a valid setup, ensuring entries are aligned with institutional order flow.
+                  After a sweep, the opposing liquidity pool becomes the primary target for the trade.
+                </p>
+                <p className="font-body text-body-md leading-relaxed">
+                  <strong className="text-dark-on-surface">Buy-side liquidity:</strong> Equal highs, session high, 1D/4H/1H highs.
+                  <strong className="text-dark-on-surface">Sell-side liquidity:</strong> Equal lows, session low, 1D/4H/1H lows.
+                  The nearest untouched pool on the setup direction side is used as the primary target.
+                </p>
+              </CollapsibleContent>
+            </Collapsible>
+
+            <Collapsible open={expandedSections.orderFlow} onOpenChange={() => toggleSection('orderFlow')}>
+              <CollapsibleTrigger className="flex items-center justify-between p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-primary/60 transition-colors duration-state-change ease-state-change cursor-pointer group">
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">swap_horiz</span>
+                  <h3 className="font-headline text-title-md text-dark-on-surface">Order Flow &amp; Zones</h3>
+                </div>
+                <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant group-open:rotate-180 transition-transform duration-state-change ease-state-change">
+                  expand_more
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="p-5 pt-0 space-y-gutter-md text-dark-on-surface-variant">
+                <p className="font-body text-body-md leading-relaxed">
+                  Order Blocks (OB) and Fair Value Gaps (FVG) are marked on the chart as zones.
+                  OBs represent institutional order flow where price is likely to react. FVGs represent imbalance
+                  that price tends to fill. Both are validated by price action (rejection, displacement) before
+                  being used as entry zones.
+                  The entry is placed in the discount/premium area relative to the nearest OB or FVG.
+                  Stop loss is placed beyond the invalidation structure (wick of the OB/FVG or structure point).
+                </p>
+                <p className="font-body text-body-md leading-relaxed">
+                  <strong className="text-dark-on-surface">Order Blocks:</strong> Institutional candles with strong displacement.
+                  <strong className="text-dark-on-surface">Fair Value Gaps:</strong> 3-candle patterns with non-overlapping bodies.
+                  <strong className="text-dark-on-surface">Entry zone:</strong> Mid-point of the OB/FVG to the edge.
+                </p>
+              </CollapsibleContent>
+            </Collapsible>
+
+            <Collapsible open={expandedSections.riskManagement} onOpenChange={() => toggleSection('riskManagement')}>
+              <CollapsibleTrigger className="flex items-center justify-between p-5 rounded-lg bg-dark-surface-container-low border border-dark-outline-variant hover:border-dark-primary/60 transition-colors duration-state-change ease-state-change cursor-pointer group">
+                <div className="flex items-center gap-gutter-sm">
+                  <span className="material-symbols-outlined text-title-md text-dark-secondary" aria-hidden="true">shield</span>
+                  <h3 className="font-headline text-title-md text-dark-on-surface">Risk Management</h3>
+                </div>
+                <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant group-open:rotate-180 transition-transform duration-state-change ease-state-change">
+                  expand_more
+                </span>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="p-5 pt-0 space-y-gutter-md text-dark-on-surface-variant">
+                <p className="font-body text-body-md leading-relaxed">
+                  The engine only outputs setups with Risk:Reward ≥ 1.5 (configurable).
+                  Stop loss is placed beyond the news wick (if applicable) or the invalidation structure.
+                  Targets are set at opposing liquidity pools: the nearest untouched pool in the trade direction.
+                  Position sizing is left to the user — never risk more than you can afford to lose.
+                </p>
+                <p className="font-body text-body-md leading-relaxed">
+                  <strong className="text-dark-on-surface">R:R threshold:</strong> 1.5 minimum.
+                  <strong className="text-dark-on-surface">Stop placement:</strong> Beyond invalidation structure (OB/FVG wick or structure point).
+                  <strong className="text-dark-on-surface">Targets:</strong> Nearest untouched liquidity pool in trade direction.
+                  <strong className="text-dark-on-surface">News handling:</strong> Setups paused during high-impact events; post-news requires sweep + CHoCH after release candle.
+                </p>
+              </CollapsibleContent>
+            </Collapsible>
           </div>
+        )}
 
-          {/* Last Updated */}
-          {overview && (
-            <p className="text-xs text-muted text-center">
-              Updated {formatTime(overview.updatedAt)} (your local time)
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </section>
-  );
-}
+        {/* Footer Disclaimer */}
+        <div className="pt-gutter-md border-t border-dark-outline-variant">
+          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
+            Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices.
+            This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
+          </p>
+        </div>
 
-function renderDataStatus(dataStatus: MarketOverviewResponse['dataStatus'], candleAge: number | null) {
-  if (dataStatus === 'unavailable') {
-    return (
-      <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/20">
-        <AlertCircle className="w-3 h-3" />
-        Unavailable
-      </span>
-    );
-  }
-  if (dataStatus === 'stale') {
-    return (
-      <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
-        <Clock className="w-3 h-3" />
-        Stale ({candleAge?.toFixed(0)} min old)
-      </span>
-    );
-  }
-  return (
-    <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/20">
-      <span className="w-2 h-2 rounded-full bg-green-500" />
-      Live
-    </span>
-  );
-}
-
-function renderBiasBadge(overview: MarketOverviewResponse) {
-  const biasColor = overview.bias === 'bullish' ? 'bg-green-500/10 text-green-400 border-green-500/20' :
-                    overview.bias === 'bearish' ? 'bg-red-500/10 text-red-400 border-red-500/20' :
-                    'bg-amber-500/10 text-amber-400 border-amber-500/20';
-
-  const biasLabel = overview.bias === 'bullish' ? 'Bullish' :
-                    overview.bias === 'bearish' ? 'Bearish' :
-                    'Neutral';
-
-  return (
-    <div className="flex items-center gap-2 flex-wrap">
-      <span className={`px-3 py-1 rounded-full text-xs font-medium ${biasColor}`}>
-        {biasLabel}
-      </span>
-      {overview.dataStatus !== 'unavailable' && overview.direction && (
-        <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-500/10 text-green-400 border border-green-500/20">
-          Setup: {overview.direction.toUpperCase()} | RR 1:{overview.rr?.toFixed(1) ?? '—'}
-        </span>
-      )}
-      {overview.news?.blocked && overview.news.eventTitle && (
-        <span className="px-3 py-1 rounded-full text-xs font-medium bg-red-500/10 text-red-400 border border-red-500/20 flex items-center gap-1">
-          <AlertCircle className="w-3 h-3" />
-          Paused for news: {overview.news.eventTitle}
-        </span>
-      )}
+        {/* Last Updated */}
+        {overview && (
+          <p className="font-mono text-label-sm text-dark-on-surface-variant text-center tabular-nums">
+            Updated {formatTime(overview.updatedAt)} (your local time)
+          </p>
+        )}
+      </main>
     </div>
   );
 }
