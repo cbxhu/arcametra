@@ -235,6 +235,14 @@ export function AuthCard() {
     setBusy(true);
     clearMessages();
 
+    // Suppress auto-redirect to /workspace BEFORE verifyOtp creates a session.
+    // verifyOtp(type: 'email') immediately creates a session, which triggers
+    // onAuthStateChange → LoginPage auto-redirects. Set the flag first so the
+    // redirect is suppressed while we show the reset-password form.
+    if (mode === 'verify-reset-code') {
+      setIsResettingPassword(true);
+    }
+
     const { error: verifyError } = await client.auth.verifyOtp({
       email: trimmedEmail,
       token: trimmedCode,
@@ -244,12 +252,13 @@ export function AuthCard() {
     setBusy(false);
     if (verifyError) {
       setError(verifyError.message);
+      if (mode === 'verify-reset-code') {
+        setIsResettingPassword(false);
+      }
       return;
     }
 
     if (mode === 'verify-reset-code') {
-      // Suppress auto-redirect to /workspace while we show the reset-password form.
-      setIsResettingPassword(true);
       // Code verified successfully → prompt user to set a new password.
       setOtpCode('');
       setOtpSent(false);
