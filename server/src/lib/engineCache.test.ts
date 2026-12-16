@@ -85,23 +85,22 @@ test('engine cache key changes when last candle changes', () => {
 
 test('engine cache expires after TTL', () => {
   clearEngineCache();
-  // Use unique candle data to avoid key collisions with parallel tests
-  const candles = makeCandles(7, 250); // different count and base → unique key
+  const candles = makeCandles(7, 250);
   const output = makeOutput('TTLTEST', '1h');
-  setCachedEngineOutput('TTLTEST', '1h', candles, output, 1); // 1ms TTL
-  // Verify entry is present immediately
-  assert.equal(getCachedEngineOutput('TTLTEST', '1h', candles), output);
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      // After TTL expiry, entry should be gone (and cleaned up on read)
-      assert.equal(
-        getCachedEngineOutput('TTLTEST', '1h', candles),
-        null,
-      );
-      assert.equal(engineCacheSize(), 0); // expired entry cleaned up
-      resolve();
-    }, 10);
-  });
+  const realNow = Date.now;
+  let now = realNow();
+  try {
+    // Advance a deterministic clock instead of relying on a 1ms wall-clock timer.
+    Date.now = () => now;
+    setCachedEngineOutput('TTLTEST', '1h', candles, output, 10);
+    assert.equal(getCachedEngineOutput('TTLTEST', '1h', candles), output);
+    now += 11;
+    assert.equal(getCachedEngineOutput('TTLTEST', '1h', candles), null);
+    assert.equal(engineCacheSize(), 0);
+  } finally {
+    Date.now = realNow;
+    clearEngineCache();
+  }
 });
 
 test('engine cache clear removes all entries', () => {
