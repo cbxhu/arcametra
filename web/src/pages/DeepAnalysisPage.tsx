@@ -27,6 +27,7 @@ export function DeepAnalysisPage() {
   const overviewFromState = state?.overview;
   const marketFromState = state?.market;
   const selectedTimeframe = state?.timeframe ?? '15m';
+  const [activeTimeframe, setActiveTimeframe] = useState(selectedTimeframe);
 
   const params = useParams<{ market: string }>();
   const [searchParams] = useSearchParams();
@@ -50,7 +51,7 @@ export function DeepAnalysisPage() {
     setDeepLoading(true);
     setError(null);
     try {
-      const result = await runAnalysis(accessToken, validMarketKey, selectedTimeframe);
+      const result = await runAnalysis(accessToken, validMarketKey, activeTimeframe);
       setDeepAnalysisResult(toDeepAnalysisOverview(result, validMarketKey));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to run deep analysis. Please try again.');
@@ -125,7 +126,8 @@ export function DeepAnalysisPage() {
           <div className="w-full">
             <MarketChart
               symbol={selectedMarket?.id}
-              timeframe={selectedTimeframe}
+              timeframe={activeTimeframe}
+              onTimeframeChange={setActiveTimeframe}
               height={550}
               tradeSetup={displayOverview && displayOverview.direction && displayOverview.entry !== null && displayOverview.stop !== null ? {
                 direction: displayOverview.direction,
