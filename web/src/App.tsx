@@ -136,8 +136,9 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
         } else {
           setMeError(baseMsg);
         }
-        // Last resort: provide a minimal me so the user isn't stuck on /login
-        // when the profile endpoint is temporarily unavailable.
+        // Fail closed while /api/me is unavailable. Never fabricate fresh
+        // quota, because that makes a depleted account appear replenished.
+        // The next successful auth/session refresh will load the real DB usage.
         setMe({
           profile: {
             id: sess?.user.id ?? '',
@@ -149,22 +150,22 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
             stored: 'free',
             effective: 'free',
             planExpiresAt: null,
-            quotaConfig: { period: 'month' as const, limit: 5 },
+            quotaConfig: { period: 'day' as const, limit: 3 },
             isSuperAdmin: false,
           },
           quota: {
-            period: new Date().toISOString().slice(0, 7),
-            periodType: 'month' as const,
-            limit: 5,
-            used: 0,
-            remaining: 5,
+            period: new Date().toISOString().slice(0, 10),
+            periodType: 'day' as const,
+            limit: 3,
+            used: 3,
+            remaining: 0,
             unlimited: false,
           },
           liveSessionQuota: {
             windowMinutes: 60,
             limit: 3,
-            used: 0,
-            remaining: 3,
+            used: 3,
+            remaining: 0,
             unlimited: false,
           },
         });
