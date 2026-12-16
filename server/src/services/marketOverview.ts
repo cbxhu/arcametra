@@ -623,6 +623,7 @@ export async function computeAllMarketOverviews(): Promise<{
               markers: new Map(),
               meta: { lastCandleTime: new Map(), cpuTimeMs: 0, lookbackUsed: 0 },
               liquidity: { liquidityPools: [], contexts: new Map(), setupFlow: null },
+              fractal: { primaryTimeframe: '15m', contexts: {}, concepts: [] },
             },
           });
           if (overview.dataStatus === 'unavailable') {
