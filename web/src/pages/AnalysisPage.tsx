@@ -121,6 +121,12 @@ export function AnalysisPage() {
   };
 
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
+  const fractalContext = analysisResponse?.multiTf?.fractal?.contexts[selectedTimeframe];
+  const parentContext = fractalContext?.parentTimeframe
+    ? analysisResponse?.multiTf?.fractal?.contexts[fractalContext.parentTimeframe]
+    : undefined;
+  const fractalConcepts = fractalContext?.concepts ?? [];
+
   const quota = meData?.quota;
   const liveSessionQuota = meData?.liveSessionQuota;
   const isFreeTier = meData?.plan.effective === 'free';
@@ -290,6 +296,44 @@ export function AnalysisPage() {
             )}
           </section>
         </section>
+
+        {fractalContext && (
+          <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-sm">
+            <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
+              <h3 className="font-headline text-title-md text-dark-on-surface">Multi-timeframe context</h3>
+              <Badge variant="status-active">{selectedTimeframe} primary</Badge>
+            </div>
+            <p className="font-body text-body-sm text-dark-on-surface-variant">
+              {fractalContext.parentTimeframe
+                ? `Parent: ${fractalContext.parentTimeframe} · ${parentContext?.trend ?? 'context unavailable'}`
+                : 'Highest available timeframe'}
+              {' · '}{fractalConcepts.length} detected concepts
+            </p>
+            <div className="flex flex-wrap gap-gutter-xs">
+              {(['internal', 'external', 'overlapping'] as const).map((scope) => {
+                const count = fractalConcepts.filter((concept) => concept.scope === scope).length;
+                return count > 0 ? (
+                  <Badge key={scope} variant="outline">{scope}: {count}</Badge>
+                ) : null;
+              })}
+            </div>
+            {fractalConcepts.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs">
+                {fractalConcepts.slice(0, 8).map((concept) => (
+                  <div key={concept.id} className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-dark-on-surface">{concept.label}</span>
+                      <span className="font-mono text-label-xs text-dark-on-surface-variant">{concept.timeframe}</span>
+                    </div>
+                    <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
+                      {concept.scope} · {concept.alignment}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Trade Idea Card */}
         {overview && (
