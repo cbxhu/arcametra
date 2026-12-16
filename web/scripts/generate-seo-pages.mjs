@@ -82,6 +82,8 @@ for (const page of pages) {
     .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, '<meta property="og:title" content="' + title + '">')
     .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, '<meta property="og:description" content="' + description + '">')
     .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/i, '<meta property="og:url" content="' + canonical + '">')
+    .replace(/<meta name="twitter:title" content="[^"]*"\\s*\\/?>/i, '<meta name="twitter:title" content="' + title + '">')
+    .replace(/<meta name="twitter:description" content="[^"]*"\\s*\\/?>/i, '<meta name="twitter:description" content="' + description + '">')
     .replace(/<meta name="twitter:card" content="[^"]*"\s*\/?>/i, '<meta name="twitter:card" content="summary_large_image">')
     .replace(/<meta name="twitter:image" content="[^"]*"\s*\/?>/i, '<meta name="twitter:image" content="' + BASE + '/og-image.png">')
     .replace('<div id="root"></div>', '<div id="root">' + sharedNav + content + '</div>')
