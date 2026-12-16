@@ -61,6 +61,7 @@ export interface MeResponse {
       limit: number | null;
     };
     isSuperAdmin: boolean;
+    isAdmin: boolean;
   };
   quota: {
     period: string;
