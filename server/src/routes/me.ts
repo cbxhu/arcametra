@@ -67,15 +67,18 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
 
       const planInfo = resolveEffectivePlan(profile);
       // Read usage for the effective plan's actual quota period. Free plans
-      // use a UTC day key; Pro uses a UTC month key; unlimited plans need no read.
-      // Super admins also bypass quota and should always report zero consumed.
-      const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-      const periodType = planInfo.quotaConfig.period ?? 'month';
+      // use a UTC day key; Pro uses a UTC month key. Super admins bypass all
+      // analysis quotas regardless of their stored plan.
+      const quotaConfig = planInfo.isSuperAdmin
+        ? { period: null, limit: null }
+        : planInfo.quotaConfig;
+      const period = getCurrentPeriodKey(new Date(), quotaConfig.period);
+      const periodType = quotaConfig.period ?? 'month';
       const used =
-        planInfo.isSuperAdmin || planInfo.quotaConfig.period === null
+        planInfo.isSuperAdmin || quotaConfig.period === null
           ? 0
           : await getUsage!(period);
-      const quota: QuotaSummary = buildQuotaSummary(period, periodType, planInfo.quotaConfig.limit, used);
+      const quota: QuotaSummary = buildQuotaSummary(period, periodType, quotaConfig.limit, used);
       const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
 
       const payload = {
@@ -89,7 +92,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           stored: planInfo.storedPlan,
           effective: planInfo.effectivePlan,
           planExpiresAt: planInfo.planExpiresAt,
-          quotaConfig: planInfo.quotaConfig,
+          quotaConfig,
           isSuperAdmin: planInfo.isSuperAdmin,
         },
         quota,
