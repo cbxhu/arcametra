@@ -3,7 +3,7 @@ import type { EngineMarker } from './markers.js';
 
 export type FractalScope = 'internal' | 'external' | 'overlapping' | 'unknown';
 export type FractalAlignment = 'aligned' | 'countertrend' | 'neutral';
-export type FractalConceptKind = 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level' | 'breaker' | 'premium' | 'discount' | 'equilibrium' | 'session_level' | 'internal_trigger' | 'swing' | 'equal_level' | 'pd_array';
+export type FractalConceptKind = 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level' | 'breaker' | 'premium' | 'discount' | 'equilibrium' | 'session_level' | 'internal_trigger' | 'cisd' | 'swing' | 'equal_level' | 'pd_array';
 
 export interface FractalRange {
   high: number;
@@ -167,6 +167,7 @@ export function buildFractalAnalysis(
           marker.kind === 'equilibrium' ? 'equilibrium' :
           marker.kind === 'session_level' ? 'session_level' :
           marker.kind === 'internal_trigger' ? 'internal_trigger' :
+          marker.kind === 'cisd' ? 'cisd' :
           marker.kind === 'swing_high' || marker.kind === 'swing_low' ? 'swing' :
           marker.kind === 'eqh' || marker.kind === 'eql' ? 'equal_level' : 'pd_array';
         const status: FractalConcept['status'] =
