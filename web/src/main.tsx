@@ -57,7 +57,7 @@ window.addEventListener('unhandledrejection', (e) => {
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <App />
+      <AppWithSeoFallback />
     </ErrorBoundary>
   </StrictMode>,
 );
