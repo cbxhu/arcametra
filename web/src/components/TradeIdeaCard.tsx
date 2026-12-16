@@ -22,6 +22,7 @@ interface TradeIdeaCardProps {
     minutesUntil?: number | null;
   } | null;
   onDeepAnalysis?: () => void;
+  showDeepAnalysisButton?: boolean;
 }
 
 /**
@@ -45,6 +46,7 @@ export function TradeIdeaCard({
   unavailableReason,
   news,
   onDeepAnalysis,
+  showDeepAnalysisButton = true,
 }: TradeIdeaCardProps) {
   const isNewsBlocked = news?.blocked ?? false;
   const newsEvent = news?.eventTitle ? ` (${news.eventTitle})` : '';
@@ -159,41 +161,43 @@ export function TradeIdeaCard({
 
       <div className="flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
         <span className="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">Updated {updatedTime}</span>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button variant="secondary-accent" size="sm" disabled={!direction}>
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
-              Deep analysis (uses 1 more analysis)
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-md" onClose={() => setConfirmOpen(false)}>
-            <DialogHeader>
-              <DialogTitle>Confirm Deep Analysis</DialogTitle>
-              <DialogDescription>
-                This will run a full multi-timeframe ICT/SMC analysis for <strong>{market}</strong> and save it to your history.
-              </DialogDescription>
-            </DialogHeader>
-            <div className="p-4 space-y-4">
-              <p className="font-body text-body-sm text-dark-on-surface-variant">
-                <strong>Cost:</strong> 1 analysis from your quota (Free: 3/day, Pro: 350/month, Max: Unlimited).
-              </p>
-              <p className="font-body text-body-sm text-dark-on-surface-variant">
-                Deep analysis provides an expanded market assessment and scenario details.
-              </p>
-              <p className="font-body text-body-sm text-dark-on-surface-variant italic">
-                This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
-              </p>
-            </div>
-            <DialogFooter>
-              <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
-                Cancel
+        {showDeepAnalysisButton && (
+          <Dialog>
+            <DialogTrigger asChild>
+              <Button variant="secondary-accent" size="sm" disabled={!direction}>
+                <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
+                Deep analysis (uses 1 more analysis)
               </Button>
-              <Button variant="secondary-accent" size="sm" onClick={handleConfirmDeepAnalysis}>
-                Run Deep Analysis
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            </DialogTrigger>
+            <DialogContent className="max-w-md" onClose={() => setConfirmOpen(false)}>
+              <DialogHeader>
+                <DialogTitle>Confirm Deep Analysis</DialogTitle>
+                <DialogDescription>
+                  This will run a full multi-timeframe ICT/SMC analysis for <strong>{market}</strong> and save it to your history.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="p-4 space-y-4">
+                <p className="font-body text-body-sm text-dark-on-surface-variant">
+                  <strong>Cost:</strong> 1 analysis from your quota (Free: 3/day, Pro: 350/month, Max: Unlimited).
+                </p>
+                <p className="font-body text-body-sm text-dark-on-surface-variant">
+                  Deep analysis provides an expanded market assessment and scenario details.
+                </p>
+                <p className="font-body text-body-sm text-dark-on-surface-variant italic">
+                  This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
+                </p>
+              </div>
+              <DialogFooter>
+                <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
+                  Cancel
+                </Button>
+                <Button variant="secondary-accent" size="sm" onClick={handleConfirmDeepAnalysis}>
+                  Run Deep Analysis
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
     </div>
   );
