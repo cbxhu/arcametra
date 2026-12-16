@@ -252,12 +252,12 @@ describe('source-level checks: market overview page structure', () => {
     );
     // Check that chart options have correct touch/scale behavior
     assert.ok(
-      marketChartSrc.includes('vertTouchDrag: false'),
-      'expected vertTouchDrag disabled'
+      marketChartSrc.includes('vertTouchDrag: true'),
+      'expected vertical touch drag enabled for mobile price-scale gestures'
     );
     assert.ok(
-      marketChartSrc.includes('axisPressedMouseMove: { time: true, price: false }'),
-      'expected price scale drag disabled, time enabled'
+      marketChartSrc.includes('axisPressedMouseMove: { time: true, price: true }'),
+      'expected both time and price axis dragging enabled'
     );
     assert.ok(
       marketChartSrc.includes('horzTouchDrag: true'),

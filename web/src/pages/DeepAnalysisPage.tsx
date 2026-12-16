@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Clock, AlertCircle } from 'lucide-react';
+import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
 import { Button, Badge } from '../components/ui';
-import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
+import { MARKETS, DEFAULT_MARKET } from '../config/markets.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
 import { runAnalysis, type MarketOverviewResponse } from '../lib/api.js';
@@ -37,29 +37,22 @@ export function DeepAnalysisPage() {
   const [deepLoading, setDeepLoading] = useState(false);
   const deepRequestInFlight = useRef(false);
 
-  // Deep analysis requires the originating overview. A direct visit or refresh
-  // has no router state, so return to the analysis page instead of hanging.
+  // Deep analysis requires the originating overview; avoid a blank loading screen on direct visits.
   useEffect(() => {
     if (!overviewFromState) navigate('/analysis', { replace: true });
   }, [overviewFromState, navigate]);
 
-  // Load deep analysis if we have overview but not deep result
+  // Run once per user confirmation and map the real engine response to the UI contract.
   const runDeepAnalysis = async () => {
-    if (!accessToken || !validMarketKey || deepLoading || deepAnalysisResult || deepRequestInFlight.current) return;
+    if (!accessToken || !validMarketKey || deepRequestInFlight.current || deepAnalysisResult) return;
     deepRequestInFlight.current = true;
     setDeepLoading(true);
     setError(null);
     try {
       const result = await runAnalysis(accessToken, validMarketKey, '15m');
-      const normalized = toDeepAnalysisOverview(result);
-      if (!normalized) throw new Error('Deep analysis returned incomplete data. Please try again.');
-      setDeepAnalysisResult(normalized);
+      setDeepAnalysisResult(toDeepAnalysisOverview(result, validMarketKey));
     } catch (err) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('Failed to run deep analysis');
-      }
+      setError(err instanceof Error ? err.message : 'Failed to run deep analysis. Please try again.');
     } finally {
       deepRequestInFlight.current = false;
       setDeepLoading(false);
@@ -71,7 +64,7 @@ export function DeepAnalysisPage() {
   if (!overviewFromState) return null;
 
   // Use deep analysis result if available, otherwise fall back to overview from state
-  const displayOverview = deepAnalysisResult || overviewFromState;
+  const displayOverview: MarketOverviewResponse = deepAnalysisResult || overviewFromState;
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
@@ -143,38 +136,7 @@ export function DeepAnalysisPage() {
             />
           </div>
 
-          {error && (
-            <p role="alert" className="text-center text-dark-error font-body text-body-sm">{error}</p>
-          )}
 
-          {/* Deep Analysis Button */}
-          {!deepAnalysisResult && (
-            <section className="flex flex-col gap-gutter-sm">
-              <Button
-                variant="secondary-accent"
-                size="lg"
-                fullWidth
-                onClick={runDeepAnalysis}
-                disabled={deepLoading}
-                className="w-full sm:w-auto mx-auto"
-              >
-                {deepLoading ? (
-                  <>
-                    <span className="animate-spin mr-2">⏳</span>
-                    Running deep analysis...
-                  </>
-                ) : (
-                  <>
-                    <span className="material-symbols-outlined text-title-md mr-gutter-sm" aria-hidden="true">psychology</span>
-                    Deep analysis (uses 1 more analysis)
-                  </>
-                )}
-              </Button>
-              <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
-                This runs a full multi-timeframe analysis and saves it to your history. Uses 1 analysis from your quota.
-              </p>
-            </section>
-          )}
         </section>
 
         {/* Trade Idea Card */}
@@ -192,11 +154,21 @@ export function DeepAnalysisPage() {
               explanation={displayOverview.explanation}
               updatedAt={displayOverview.updatedAt}
               dataStatus={displayOverview.dataStatus}
-              showDeepAnalysisButton={false}
               unavailableReason={displayOverview.unavailableReason}
               news={displayOverview.news}
+              onDeepAnalysis={runDeepAnalysis}
+              showDeepAnalysisAction={!deepAnalysisResult}
+              deepAnalysisLoading={deepLoading}
             />
           </section>
+        )}
+
+
+        {error && (
+          <div role="alert" className="flex items-center gap-gutter-sm rounded-lg border border-dark-error/30 bg-dark-error/10 p-4 text-dark-error">
+            <AlertCircle className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
+            <p className="font-body text-body-sm">{error}</p>
+          </div>
         )}
 
         {/* Footer Disclaimer */}
