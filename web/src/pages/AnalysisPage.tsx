@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
-import { ExternalLink, Clock, AlertCircle, TrendingUp } from 'lucide-react';
+import { ExternalLink, Clock, AlertCircle, TrendingUp, BarChart2 } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
 import {
