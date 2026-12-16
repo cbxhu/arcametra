@@ -23,9 +23,10 @@ export function DeepAnalysisPage() {
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('DeepAnalysisPage requires authenticated user');
 
-  const state = location.state as { overview?: MarketOverviewResponse; market?: string } | undefined;
+  const state = location.state as { overview?: MarketOverviewResponse; market?: string; timeframe?: string } | undefined;
   const overviewFromState = state?.overview;
   const marketFromState = state?.market;
+  const selectedTimeframe = state?.timeframe ?? '15m';
 
   const params = useParams<{ market: string }>();
   const [searchParams] = useSearchParams();
@@ -49,7 +50,7 @@ export function DeepAnalysisPage() {
     setDeepLoading(true);
     setError(null);
     try {
-      const result = await runAnalysis(accessToken, validMarketKey, '15m');
+      const result = await runAnalysis(accessToken, validMarketKey, selectedTimeframe);
       setDeepAnalysisResult(toDeepAnalysisOverview(result, validMarketKey));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to run deep analysis. Please try again.');
@@ -124,7 +125,7 @@ export function DeepAnalysisPage() {
           <div className="w-full">
             <MarketChart
               symbol={selectedMarket?.id}
-              timeframe="15m"
+              timeframe={selectedTimeframe}
               height={550}
               tradeSetup={displayOverview && displayOverview.direction && displayOverview.entry !== null && displayOverview.stop !== null ? {
                 direction: displayOverview.direction,
