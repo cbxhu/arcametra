@@ -121,11 +121,10 @@ export function AnalysisPage() {
   };
 
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
-  const fractalContext = analysisResponse?.multiTf?.fractal?.contexts[selectedTimeframe];
-  const parentContext = fractalContext?.parentTimeframe
-    ? analysisResponse?.multiTf?.fractal?.contexts[fractalContext.parentTimeframe]
-    : undefined;
-  const fractalConcepts = fractalContext?.concepts ?? [];
+  const fractalContexts = analysisResponse?.multiTf?.fractal?.contexts;
+  const fractalTimeframes = ['1m', '15m', '1h', '4h', '1d'].filter(
+    (timeframe) => Boolean(fractalContexts?.[timeframe]),
+  );
 
   const quota = meData?.quota;
   const liveSessionQuota = meData?.liveSessionQuota;
@@ -297,41 +296,45 @@ export function AnalysisPage() {
           </section>
         </section>
 
-        {fractalContext && (
+        {fractalContexts && fractalTimeframes.length > 0 && (
           <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-sm">
             <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
-              <h3 className="font-headline text-title-md text-dark-on-surface">Multi-timeframe context</h3>
+              <h3 className="font-headline text-title-md text-dark-on-surface">Fractal context</h3>
               <Badge variant="status-active">{selectedTimeframe} primary</Badge>
             </div>
             <p className="font-body text-body-sm text-dark-on-surface-variant">
-              {fractalContext.parentTimeframe
-                ? `Parent: ${fractalContext.parentTimeframe} · ${parentContext?.trend ?? 'context unavailable'}`
-                : 'Highest available timeframe'}
-              {' · '}{fractalConcepts.length} detected concepts
+              Each concept is classified against its nearest higher-timeframe dealing range.
             </p>
-            <div className="flex flex-wrap gap-gutter-xs">
-              {(['internal', 'external', 'overlapping'] as const).map((scope) => {
-                const count = fractalConcepts.filter((concept) => concept.scope === scope).length;
-                return count > 0 ? (
-                  <Badge key={scope} variant="usage">{scope}: {count}</Badge>
-                ) : null;
-              })}
-            </div>
-            {fractalConcepts.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs">
-                {fractalConcepts.slice(0, 8).map((concept) => (
-                  <div key={concept.id} className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-label text-label-sm text-dark-on-surface">{concept.label}</span>
-                      <span className="font-mono text-label-xs text-dark-on-surface-variant">{concept.timeframe}</span>
+            <div className="flex flex-col gap-gutter-sm">
+              {fractalTimeframes.map((timeframe) => {
+                const context = fractalContexts[timeframe];
+                const parent = context.parentTimeframe ? fractalContexts[context.parentTimeframe] : undefined;
+                const internal = context.concepts.filter((concept) => concept.scope === 'internal').length;
+                const external = context.concepts.filter((concept) => concept.scope === 'external').length;
+                const examples = context.concepts.slice(0, 4);
+                return (
+                  <div key={timeframe} className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+                    <div className="flex items-center gap-gutter-sm flex-wrap">
+                      <Badge variant={timeframe === selectedTimeframe ? 'status-active' : 'usage'}>{timeframe}</Badge>
+                      <span className="font-label text-label-sm text-dark-on-surface">{context.trend}</span>
+                      <span className="font-body text-body-xs text-dark-on-surface-variant">
+                        {context.parentTimeframe
+                          ? `Parent: ${context.parentTimeframe} (${parent?.trend ?? 'unknown'})`
+                          : 'Highest timeframe'}
+                      </span>
                     </div>
                     <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
-                      {concept.scope} · {concept.alignment}
+                      {context.concepts.length} concepts · internal {internal} · external {external}
                     </p>
+                    {examples.length > 0 && (
+                      <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
+                        {examples.map((concept) => `${concept.label} [${concept.scope}]`).join(' · ')}
+                      </p>
+                    )}
                   </div>
-                ))}
-              </div>
-            )}
+                );
+              })}
+            </div>
           </section>
         )}
 
