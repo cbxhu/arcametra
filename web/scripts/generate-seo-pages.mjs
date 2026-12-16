@@ -76,14 +76,14 @@ for (const page of pages) {
   const description = esc(page.description);
   const content = '<main id="seo-content"><h1>' + esc(page.heading) + '</h1><p>' + esc(page.intro) + '</p>' + page.body + '<p><strong>Risk disclosure:</strong> Arcametra is for informational purposes only and is not financial advice. Trading involves risk.</p></main>';
   let html = template
-    .replace(/<title>[\\s\\S]*?<\\/title>/i, '<title>' + title + '</title>')
-    .replace(/<link rel="canonical" href="[^"]*"\\s*\\/?>/i, '<link rel="canonical" href="' + canonical + '">')
-    .replace(/<meta name="description" content="[^"]*"\\s*\\/?>/i, '<meta name="description" content="' + description + '">')
-    .replace(/<meta property="og:title" content="[^"]*"\\s*\\/?>/i, '<meta property="og:title" content="' + title + '">')
-    .replace(/<meta property="og:description" content="[^"]*"\\s*\\/?>/i, '<meta property="og:description" content="' + description + '">')
-    .replace(/<meta property="og:url" content="[^"]*"\\s*\\/?>/i, '<meta property="og:url" content="' + canonical + '">')
-    .replace(/<meta name="twitter:card" content="[^"]*"\\s*\\/?>/i, '<meta name="twitter:card" content="summary_large_image">')
-    .replace(/<meta name="twitter:image" content="[^"]*"\\s*\\/?>/i, '<meta name="twitter:image" content="' + BASE + '/og-image.png">')
+    .replace(/<title>[\\s\\S]*?<\/title>/i, '<title>' + title + '</title>')
+    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/i, '<link rel="canonical" href="' + canonical + '">')
+    .replace(/<meta name="description" content="[^"]*"\s*\/?>/i, '<meta name="description" content="' + description + '">')
+    .replace(/<meta property="og:title" content="[^"]*"\s*\/?>/i, '<meta property="og:title" content="' + title + '">')
+    .replace(/<meta property="og:description" content="[^"]*"\s*\/?>/i, '<meta property="og:description" content="' + description + '">')
+    .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/i, '<meta property="og:url" content="' + canonical + '">')
+    .replace(/<meta name="twitter:card" content="[^"]*"\s*\/?>/i, '<meta name="twitter:card" content="summary_large_image">')
+    .replace(/<meta name="twitter:image" content="[^"]*"\s*\/?>/i, '<meta name="twitter:image" content="' + BASE + '/og-image.png">')
     .replace('<div id="root"></div>', '<div id="root">' + sharedNav + content + '</div>')
     .replace('</head>', structuredData(page) + '\n</head>');
   if (page.path === '/') html = html.replace('</head>', '<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">\n</head>');
