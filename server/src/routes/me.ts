@@ -195,3 +195,11 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
   return router;
 }
 
+
+/**
+ * Backwards-compatible invalidation hook. /api/me responses are no-store and
+ * are no longer cached, so there is nothing to invalidate.
+ */
+export function clearMeCache(_userId?: string): void {
+  // Intentionally empty.
+}
