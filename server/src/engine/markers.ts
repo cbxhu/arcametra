@@ -28,6 +28,7 @@ export type MarkerKind =
   | 'bos'
   | 'choch'
   | 'cisd'
+  | 'mss'
   | 'fvg'
   | 'ob'
   | 'breaker'
@@ -204,6 +205,60 @@ function extractStructureMarkers(
     });
   }
 
+  return markers;
+}
+
+/**
+ * MSS is the engine's CHoCH-with-displacement confirmation. It is kept
+ * distinct from a plain CHoCH so the fractal layer can relate both events.
+ */
+export function extractMssMarkers(
+  symbol: string,
+  timeframe: string,
+  output: EngineOutput,
+  candles: EngineCandle[],
+): EngineMarker[] {
+  const markers: EngineMarker[] = [];
+  for (const event of output.structure) {
+    if (event.type !== 'CHoCH') continue;
+    const index = candles.findIndex((candle) => candle.ts.toISOString() === event.ts);
+    if (index < 15) continue;
+    const candle = candles[index];
+    const range = candle.high - candle.low;
+    if (!(range > 0)) continue;
+
+    const prior = candles.slice(Math.max(0, index - 14), index);
+    const atr = prior.reduce((sum, item) => sum + Math.max(
+      item.high - item.low,
+      Math.abs(item.high - candle.close),
+      Math.abs(item.low - candle.close),
+    ), 0) / Math.max(1, prior.length);
+    const volumeWindow = candles.slice(Math.max(0, index - 20), index);
+    const averageVolume = volumeWindow.reduce((sum, item) => sum + item.volume, 0) / Math.max(1, volumeWindow.length);
+    const body = Math.abs(candle.close - candle.open);
+    const bullish = candle.close > candle.open;
+    const bodyRatio = body / range;
+    const closePosition = bullish
+      ? (candle.close - candle.low) / range
+      : (candle.high - candle.close) / range;
+    const volumeRatio = averageVolume > 0 ? candle.volume / averageVolume : 0;
+
+    if (!(body > 1.5 * atr && bodyRatio > 0.5 && closePosition > 0.7 && volumeRatio > 1.2)) continue;
+
+    const direction: MarkerDirection = bullish ? 'long' : 'short';
+    markers.push({
+      id: generateMarkerId(symbol, timeframe, 'mss', event.price, event.ts),
+      kind: 'mss',
+      timeframe,
+      direction,
+      priceRange: { top: event.price, bottom: event.price, mid: event.price },
+      timeRange: { start: event.ts, end: null },
+      status: 'fresh',
+      confirmedAt: event.ts,
+      reason: `${direction === 'long' ? 'Bullish' : 'Bearish'} MSS: CHoCH confirmed by displacement`,
+      htfTrend: output.htfTrend ?? 'range',
+    });
+  }
   return markers;
 }
 
@@ -700,6 +755,7 @@ export function extractMarkers(
     ...extractZoneMarkers(symbol, timeframe, output, candles),
     ...extractLiquidityMarkers(symbol, timeframe, output, candles),
     ...extractCisdMarkers(symbol, timeframe, candles, output.htfTrend ?? 'range'),
+    ...extractMssMarkers(symbol, timeframe, output, candles),
     ...extractDealingRangeMarkers(symbol, timeframe, output, candles),
     ...extractBreakerMarkers(symbol, timeframe, output, candles),
   ];
