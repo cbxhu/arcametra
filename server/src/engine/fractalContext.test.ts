@@ -71,6 +71,39 @@ describe('buildFractalAnalysis', () => {
     assert.equal(result.contexts['1m'].concepts[0].alignment, 'countertrend');
   });
 
+  it('keeps a 1h liquidity pool attached to 1h instead of duplicating it on 1m', () => {
+    const poolMarker: EngineMarker = {
+      id: 'pool-1h',
+      kind: 'liquidity_pool_1h',
+      timeframe: '1h',
+      direction: 'short',
+      priceRange: { top: 100, bottom: 100, mid: 100 },
+      timeRange: { start: '2026-01-01T00:00:00.000Z', end: null },
+      status: 'fresh',
+      confirmedAt: '2026-01-01T00:00:00.000Z',
+      reason: '1h buy-side liquidity pool',
+      poolStatus: 'untouched',
+    };
+    const result = buildFractalAnalysis(new Map([
+      ['1m', output('1m', 'bullish')],
+      ['15m', output('15m', 'range')],
+      ['1h', output('1h', 'bearish')],
+      ['4h', output('4h', 'bullish', [
+        { type: 'swing_high', price: 110 },
+        { type: 'swing_low', price: 90 },
+      ])],
+    ]), '1m', new Map([
+      ['1m', [poolMarker]],
+      ['1h', [poolMarker]],
+    ]));
+
+    assert.equal(result.contexts['1m'].concepts.some((concept) => concept.id === 'pool-1h'), false);
+    const pool = result.contexts['1h'].concepts.find((concept) => concept.id === 'pool-1h');
+    assert.ok(pool);
+    assert.equal(pool.parentTimeframe, '4h');
+    assert.equal(pool.scope, 'internal');
+  });
+
   it('preserves CISD and MSS as distinct concepts inside the parent range', () => {
     const parent = output('15m', 'bearish', [
       { type: 'swing_high', price: 110 },
