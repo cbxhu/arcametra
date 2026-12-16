@@ -225,4 +225,51 @@ describe('source-level checks: market overview page structure', () => {
     assert.ok(marketChartSrc.includes('normalizeSymbol'), 'expected normalizeSymbol function');
     assert.ok(marketChartSrc.includes('normalizeSymbol(initialSymbol)'), 'expected normalizeSymbol applied to initialSymbol');
   });
+
+  test('MarketChart re-enables autoScale and clears old data on symbol/timeframe switch', () => {
+    const marketChartSrc = readFileSync(
+      new URL('../src/components/MarketChart.tsx', import.meta.url).pathname,
+      'utf8',
+    );
+    // Check that autoScale is re-enabled on symbol/timeframe change (in useEffect)
+    assert.ok(
+      marketChartSrc.includes('autoScale: true'),
+      'expected autoScale: true in chart reset on switch'
+    );
+    assert.ok(
+      marketChartSrc.includes('fitContent()'),
+      'expected fitContent() call on chart reset'
+    );
+    // Check that price scale is hidden during loading
+    assert.ok(
+      marketChartSrc.includes('visible: false'),
+      'expected price scale hidden during loading'
+    );
+    // Check that keyRef comparison prevents stale response overwrite
+    assert.ok(
+      marketChartSrc.includes('keyRef.current !== key'),
+      'expected stale response protection with keyRef'
+    );
+    // Check that chart options have correct touch/scale behavior
+    assert.ok(
+      marketChartSrc.includes('vertTouchDrag: false'),
+      'expected vertTouchDrag disabled'
+    );
+    assert.ok(
+      marketChartSrc.includes('axisPressedMouseMove: { time: true, price: false }'),
+      'expected price scale drag disabled, time enabled'
+    );
+    assert.ok(
+      marketChartSrc.includes('horzTouchDrag: true'),
+      'expected horzTouchDrag enabled'
+    );
+    assert.ok(
+      marketChartSrc.includes('pinch: true'),
+      'expected pinch zoom enabled'
+    );
+    assert.ok(
+      marketChartSrc.includes('axisDoubleClickReset: true'),
+      'expected axis double-click reset enabled'
+    );
+  });
 });

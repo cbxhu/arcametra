@@ -119,6 +119,8 @@ export function MarketChart({
       setLivePrice(null);
       setIsLive(false);
       try { candleSeriesRef.current?.setData([]); } catch { /* ignore */ }
+      // Hide price scale while loading to prevent stale range
+      try { chartInstanceRef.current?.priceScale('right').applyOptions({ visible: false }); } catch { /* ignore */ }
     }
     try {
       const response = await fetchCandles(accessToken, currentSymbol, currentTimeframe, { forceFresh: silent });
@@ -147,7 +149,13 @@ export function MarketChart({
             lastBarRef.current = { time: last.time as number, open: last.open, high: last.high, low: last.low, close: last.close, prevClose: prev, key };
             setLivePrice({ price: last.close, prevClose: prev, dir: null });
             setDataVersion((v) => v + 1);
-            if (!silent) chartInstanceRef.current?.timeScale().fitContent();
+            if (!silent) {
+              // Re-enable autoScale and fit content on market/timeframe switch
+              try {
+                chartInstanceRef.current?.priceScale('right').applyOptions({ autoScale: true, visible: true });
+                chartInstanceRef.current?.timeScale().fitContent();
+              } catch { /* ignore */ }
+            }
           } catch (e) {
             console.warn('[MarketChart] setData failed:', e);
           }
@@ -214,12 +222,12 @@ export function MarketChart({
         mouseWheel: true,
         pressedMouseMove: true,
         horzTouchDrag: true,
-        vertTouchDrag: true,
+        vertTouchDrag: false,
       },
       handleScale: {
         mouseWheel: true,
         pinch: true,
-        axisPressedMouseMove: { time: true, price: true },
+        axisPressedMouseMove: { time: true, price: false },
         axisDoubleClickReset: true,
       },
       localization: {
@@ -380,6 +388,11 @@ export function MarketChart({
       subscribedKeyRef.current = subKey;
       wsRef.current.send(JSON.stringify({ type: 'subscribe', symbol: currentSymbol, timeframe: currentTimeframe }));
     }
+    // Reset chart scale immediately on symbol/timeframe change so stale range never survives
+    try {
+      chartInstanceRef.current?.priceScale('right').applyOptions({ autoScale: true, visible: false });
+      chartInstanceRef.current?.timeScale().fitContent();
+    } catch { /* ignore */ }
     // Fetch initial candles for new symbol/timeframe
     fetchInitialCandles();
   }, [currentSymbol, currentTimeframe, fetchInitialCandles]);

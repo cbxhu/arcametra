@@ -225,7 +225,7 @@ export function AnalysisPage() {
               size="lg"
               fullWidth
               onClick={handleAnalyze}
-              disabled={loading || isSuperAdmin}
+              disabled={loading}
               className="w-full sm:w-auto mx-auto"
             >
               {loading ? (
@@ -234,7 +234,10 @@ export function AnalysisPage() {
                   Analyzing...
                 </>
               ) : isSuperAdmin ? (
-                'Admin: Analysis auto-refreshes'
+                <>
+                  <BarChart2 className="w-5 h-5 mr-gutter-sm" aria-hidden="true" />
+                  Analyze chart (admin, not charged)
+                </>
               ) : (
                 <>
                   <BarChart2 className="w-5 h-5 mr-gutter-sm" aria-hidden="true" />
@@ -255,13 +258,19 @@ export function AnalysisPage() {
               </div>
             )}
 
-            {quota && !isSuperAdmin && (
+            {quota && (
               <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
-                {isFreeTier && `Free: 3 analyses/day • ${quota.remaining ?? 0} of ${quota.limit} left today`}
-                {isProTier && `Pro: 350 analyses/month • ${quota.remaining ?? 0} of ${quota.limit} left this month`}
-                {isMaxTier && 'Max: Unlimited analyses'}
-                {liveSessionQuota && !liveSessionQuota.unlimited && (
-                  <> • Live session: {liveSessionQuota.remaining ?? 0} of {liveSessionQuota.limit} left this hour</>
+                {isSuperAdmin ? (
+                  'Admin: unlimited analyses, not charged'
+                ) : (
+                  <>
+                    {isFreeTier && `Free: 3 analyses/day • ${quota.remaining ?? 0} of ${quota.limit} left today`}
+                    {isProTier && `Pro: 350 analyses/month • ${quota.remaining ?? 0} of ${quota.limit} left this month`}
+                    {isMaxTier && 'Max: Unlimited analyses'}
+                    {liveSessionQuota && !liveSessionQuota.unlimited && (
+                      <> • Live session: {liveSessionQuota.remaining ?? 0} of {liveSessionQuota.limit} left this hour</>
+                    )}
+                  </>
                 )}
               </p>
             )}
