@@ -115,6 +115,7 @@ export function AnalysisPage() {
   const isProTier = meData?.plan.effective === 'pro';
   const isMaxTier = meData?.plan.effective === 'max';
   const isSuperAdmin = meData?.plan.isSuperAdmin;
+  const isAdmin = meData?.plan.isAdmin ?? isSuperAdmin;
 
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
@@ -233,7 +234,7 @@ export function AnalysisPage() {
                   <span className="animate-spin mr-2">⏳</span>
                   Analyzing...
                 </>
-              ) : isSuperAdmin ? (
+              ) : isAdmin ? (
                 <>
                   <BarChart2 className="w-5 h-5 mr-gutter-sm" aria-hidden="true" />
                   Analyze chart (admin, not charged)
@@ -260,7 +261,7 @@ export function AnalysisPage() {
 
             {quota && (
               <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
-                {isSuperAdmin ? (
+                {isAdmin ? (
                   'Admin: unlimited analyses, not charged'
                 ) : (
                   <>

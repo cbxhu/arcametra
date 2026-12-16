@@ -132,6 +132,7 @@ test('GET /api/me returns profile, plan, and remaining quota', async () => {
       planExpiresAt: profile.plan_expires_at,
       quotaConfig: { period: 'month', limit: 350 },
       isSuperAdmin: false,
+      isAdmin: false,
     });
     const quota = body.quota as Record<string, unknown>;
     assert.equal(quota.limit, 350);
@@ -1778,6 +1779,34 @@ test('POST /api/analyze gives admins unlimited daily and live-session quotas', a
     }
     assert.equal(analysisCount, 5);
     assert.equal(quotaConsumed, false, 'admin analysis must not consume user quota');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /api/me gives ordinary admins unlimited analysis and live-session quotas', async () => {
+  const adminProfile = makeProfile({ plan: 'max' });
+  const server = await makeQuotaServer({
+    meDeps: {
+      getProfile: async () => adminProfile,
+      getUsage: async () => 99,
+      isAdmin: async (userId) => userId === adminProfile.id,
+    },
+  });
+  try {
+    const res = await requestJson(server, '/api/me', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    const plan = res.body.plan as Record<string, unknown>;
+    assert.equal(plan.isAdmin, true);
+    assert.equal(plan.isSuperAdmin, false);
+    const quota = res.body.quota as Record<string, unknown>;
+    assert.equal(quota.unlimited, true);
+    assert.equal(quota.used, 0);
+    const live = res.body.liveSessionQuota as Record<string, unknown>;
+    assert.equal(live.unlimited, true);
+    assert.equal(live.used, 0);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
