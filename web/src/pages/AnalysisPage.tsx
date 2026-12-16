@@ -194,9 +194,9 @@ export function AnalysisPage() {
             <div className="flex items-center gap-gutter-sm">
               {overview && (
                 <Badge
-                  variant={overview.dataStatus === 'unavailable' ? 'usage' : overview.dataStatus === 'stale' ? 'usage-accent' : 'status-active'}
+                  variant={overview.dataStatus === 'unavailable' ? 'usage' : overview.dataStatus === 'stale' || overview.dataStatus === 'market_closed' ? 'usage-accent' : 'status-active'}
                   className={overview.dataStatus === 'unavailable' ? 'border-dark-error/40 text-dark-error bg-dark-error/10' :
-                    overview.dataStatus === 'stale' ? 'border-dark-tertiary/40 text-dark-tertiary bg-dark-tertiary/10' : ''}
+                    overview.dataStatus === 'stale' || overview.dataStatus === 'market_closed' ? 'border-dark-tertiary/40 text-dark-tertiary bg-dark-tertiary/10' : ''}
                 >
                   {overview.dataStatus === 'unavailable' && (
                     <>
@@ -208,6 +208,12 @@ export function AnalysisPage() {
                     <>
                       <span className="material-symbols-outlined text-title-sm" aria-hidden="true">schedule</span>
                       Stale ({overview.candleAgeMinutes?.toFixed(0)} min old)
+                    </>
+                  )}
+                  {overview.dataStatus === 'market_closed' && (
+                    <>
+                      <span className="material-symbols-outlined text-title-sm" aria-hidden="true">schedule</span>
+                      Market Closed
                     </>
                   )}
                   {overview.dataStatus === 'ok' && (

@@ -10,7 +10,7 @@ import { analyzeIctSmc, averageTrueRange } from './ictSmc.js';
 
 /**
  * Timeframe hierarchy for multi-timeframe bias.
- * Lower timeframe setups are filtered by the next higher timeframe's trend.
+ * Higher-timeframe trend is attached as context; setups remain independent by default.
  */
 const HTF_MAP: Record<string, string> = {
   '1m': '15m',
@@ -84,10 +84,9 @@ export function computeSetupConfidence(
  *
  * Runs the engine on the higher timeframe (HTF) and uses its trend to filter
  * lower-timeframe (LTF) setups:
- * - HTF bullish → only allow long setups on LTF
- * - HTF bearish → only allow short setups on LTF
- * - HTF range → allow both directions (no filter)
- * - No HTF data available → allow both directions (no filter)
+ * - Default: retain every valid LTF setup regardless of HTF direction.
+ * - Optional filterByHtfTrend=true: apply directional filtering only when explicitly requested.
+ * - HTF trend remains available as context when HTF data exists.
  *
  * Returns the LTF output with setups filtered by HTF trend, plus an
  * `htfTrend` field on the result for client display.
@@ -100,7 +99,7 @@ export function analyzeIctSmcWithHtfBias(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
-  filterByHtfTrend = true,
+  filterByHtfTrend = false,
 ): EngineOutput {
   const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize, newsEvents, now);
 

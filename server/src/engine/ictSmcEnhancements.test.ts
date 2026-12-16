@@ -156,6 +156,9 @@ test('analyzeIctSmcWithHtfBias with HTF bullish keeps only long setups', () => {
     longSetupSequence,
     htfBullish,
     1,
+    undefined,
+    undefined,
+    true,
   );
   assert.equal(output.htfTrend, 'bullish');
   for (const setup of output.setups) {
@@ -182,6 +185,9 @@ test('analyzeIctSmcWithHtfBias with HTF bearish keeps only short setups', () => 
     shortSetupSequence,
     htfBearish,
     1,
+    undefined,
+    undefined,
+    true,
   );
   assert.equal(output.htfTrend, 'bearish');
   for (const setup of output.setups) {
@@ -201,4 +207,17 @@ test('setups from analyzeIctSmcWithHtfBias have confidence scores', () => {
   assert.ok(typeof output.setups[0].confidence === 'number');
   assert.ok(output.setups[0].confidence! >= 40);
   assert.ok(output.setups[0].confidence! <= 100);
+});
+
+
+test('HTF context does not filter countertrend setups by default', () => {
+  const output = analyzeIctSmcWithHtfBias(
+    'BTCUSDT',
+    '15m',
+    shortSetupSequence,
+    longSetupSequence,
+    1,
+  );
+  assert.equal(output.htfTrend, 'bullish');
+  assert.ok(output.setups.some((setup) => setup.direction === 'short'));
 });

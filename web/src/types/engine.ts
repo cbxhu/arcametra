@@ -124,7 +124,7 @@ export interface MarketOverviewResponse {
   bias: 'bullish' | 'bearish' | 'range';
   explanation: string;
   updatedAt: string;
-  dataStatus: 'ok' | 'stale' | 'unavailable';
+  dataStatus: 'ok' | 'stale' | 'market_closed' | 'unavailable';
   candleAgeMinutes: number | null;
   unavailableReason?: string;
   news?: EngineNews;

@@ -284,9 +284,9 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Get the specific timeframe output for the requested analysis
-      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe) ?? multiTfResult.timeframes.get('15m');
+      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe);
       if (!requestedOutput) {
-        res.status(500).json({ error: 'analysis_failed', message: 'No analysis output for timeframe' });
+        res.status(500).json({ error: 'analysis_failed', message: `No analysis output for requested timeframe: ${rawTimeframe}` });
         return;
       }
 
