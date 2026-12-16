@@ -234,7 +234,7 @@ export function AnalysisPage() {
                   <span className="animate-spin mr-2">⏳</span>
                   Analyzing...
                 </>
-              ) : isSuperAdmin ? (
+              ) : isAdmin ? (
                 <>
                   <BarChart2 className="w-5 h-5 mr-gutter-sm" aria-hidden="true" />
                   Analyze chart (admin, not charged)
