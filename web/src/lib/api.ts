@@ -10,7 +10,6 @@ export type PlanTier = 'free' | 'pro' | 'max';
  * - adminUsers: 1 minute (admin dashboard lists change infrequently)
  */
 const candlesCache = new ClientTtlCache<CandlesResponse>(30 * 1000);
-const meCache = new ClientTtlCache<MeResponse>(60 * 1000);
 const adminUsersCache = new ClientTtlCache<AdminListResponse>(60 * 1000);
 /** Short-lived cache for live prices (~30s TTL) so polling doesn't hammer the server. */
 const livePriceCache = new ClientTtlCache<LivePriceEntry>(30 * 1000);
@@ -20,7 +19,6 @@ const livePriceCache = new ClientTtlCache<LivePriceEntry>(30 * 1000);
  */
 export function clearClientApiCaches(): void {
   candlesCache.clear();
-  meCache.clear();
   adminUsersCache.clear();
   livePriceCache.clear();
 }
@@ -319,20 +317,19 @@ export class ApiError extends Error {
 }
 
 export async function fetchMe(accessToken: string): Promise<MeResponse> {
-  const key = clientCacheKey('me', accessToken);
-  const cached = meCache.get(key);
-  if (cached) return cached;
-
+  // Quota changes after every successful analysis. Always fetch the latest
+  // server value instead of reusing a client-side account/quota snapshot.
   const res = await fetch(`${webEnv.apiUrl}/api/me`, {
+    cache: 'no-store',
     headers: {
       Authorization: `Bearer ${accessToken}`,
+      'Cache-Control': 'no-cache',
     },
   });
   const data = (await res.json()) as MeResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
-  meCache.set(key, data);
   return data;
 }
 
