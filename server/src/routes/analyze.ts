@@ -7,6 +7,7 @@ import {
   SUPPORTED_TIMEFRAMES,
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { clearMeCache } from './me.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import {
   getCachedEngineOutput,
@@ -295,6 +296,9 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         });
         return;
       }
+
+      // /api/me must reflect the newly consumed persistent quota immediately.
+      clearMeCache(user.id);
 
       // Consume live session quota (in-memory, no Supabase call).
       const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
