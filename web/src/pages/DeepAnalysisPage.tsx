@@ -7,6 +7,7 @@ import { Button, Badge } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
+import { ExplanationCard } from '../components/ExplanationCard.js';
 import { runAnalysis, type MarketOverviewResponse } from '../lib/api.js';
 
 function formatTime(iso: string): string {
@@ -212,6 +213,17 @@ export function DeepAnalysisPage() {
               unavailableReason={displayOverview.unavailableReason}
               news={displayOverview.news}
               onDeepAnalysis={runDeepAnalysis}
+            />
+          </section>
+        )}
+
+        {/* Analysis explanation — retain user-facing findings, hide internal methodology */}
+        {displayOverview && displayOverview.direction && (
+          <section className="flex flex-col gap-gutter-md">
+            <ExplanationCard
+              explanation={displayOverview.explanation}
+              direction={displayOverview.direction}
+              market={displayOverview.market}
             />
           </section>
         )}
