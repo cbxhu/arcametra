@@ -189,8 +189,17 @@ export function createMarketOverviewRouter() {
       const profile = await ensureProfile(supabase, user);
       const planInfo = resolveEffectivePlan(profile);
 
+      // Admin-table members and super admins have unlimited analysis access.
+      const { data: adminRow, error: adminError } = await supabase
+        .from('admins')
+        .select('user_id')
+        .eq('user_id', user.id)
+        .maybeSingle<{ user_id: string }>();
+      if (adminError) throw new Error(`Failed to verify admin analysis access: ${adminError.message}`);
+      const hasUnlimitedAnalysis = planInfo.isSuperAdmin || Boolean(adminRow);
+
       // Pre-check analysis quota
-      if (!planInfo.isSuperAdmin) {
+      if (!hasUnlimitedAnalysis) {
         const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
         const used = await getPeriodUsage(supabase, user.id, period);
         if (planInfo.quotaConfig.limit !== null && used >= planInfo.quotaConfig.limit) {
@@ -207,7 +216,7 @@ export function createMarketOverviewRouter() {
       }
 
       // Pre-check live session quota
-      const liveSessionInfo = getLiveSessionQuota(user.id, planInfo.effectivePlan);
+      const liveSessionInfo = getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
       if (!liveSessionInfo.unlimited && liveSessionInfo.remaining !== null && liveSessionInfo.remaining <= 0) {
         res.status(403).json({
           error: 'session_quota_exceeded',
@@ -240,9 +249,8 @@ export function createMarketOverviewRouter() {
 
       // Consume analysis quota only after successful overview generation
       let quotaResult: ConsumeQuotaResult;
-      if (planInfo.isSuperAdmin) {
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        quotaResult = { allowed: true, quota: buildQuotaSummary(period, planInfo.quotaConfig.period!, null, 0) };
+      if (hasUnlimitedAnalysis) {
+        quotaResult = { allowed: true, quota: buildQuotaSummary('unlimited', 'month', null, 0) };
       } else {
         const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
         quotaResult = await consumeAnalysisQuota(supabase, user.id, period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit);
@@ -260,7 +268,7 @@ export function createMarketOverviewRouter() {
       }
 
       // Consume live session quota
-      const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.effectivePlan);
+      const liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
       if (!liveSessionResult.allowed) {
         res.status(403).json({
           error: 'session_quota_exceeded',
