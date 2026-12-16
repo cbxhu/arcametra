@@ -313,7 +313,7 @@ export function AnalysisPage() {
               {(['internal', 'external', 'overlapping'] as const).map((scope) => {
                 const count = fractalConcepts.filter((concept) => concept.scope === scope).length;
                 return count > 0 ? (
-                  <Badge key={scope} variant="outline">{scope}: {count}</Badge>
+                  <Badge key={scope} variant="usage">{scope}: {count}</Badge>
                 ) : null;
               })}
             </div>
