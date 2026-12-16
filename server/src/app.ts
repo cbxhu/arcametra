@@ -181,7 +181,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
   app.use('/api', authMiddleware, createInvoicesRouter(options.invoicesDeps));
 
-  app.use('/api/admin', authMiddleware, createAdminRouter(options.adminDeps));
+  app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
 
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 
