@@ -24,6 +24,7 @@ import { AIChatPage } from './pages/AIChatPage';
 import { LearnIctSmcBasicsPage } from './pages/LearnIctSmcBasicsPage';
 import { LearnHowArcametraAnalysesPage } from './pages/LearnHowArcametraAnalysesPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { BottomNav } from './components/BottomNav';
 import { webEnv } from './config/env';
 import {
   ApiError,
@@ -44,6 +45,15 @@ interface AuthContextType {
   me: MeResponse | null;
   authReady: boolean;
   handleSignOut: () => Promise<void>;
+}
+
+function PrivateLayout({ children }: { children: React.ReactElement }) {
+  return (
+    <div className="min-h-screen flex flex-col lg:pb-0 pb-20">
+      {children}
+      <BottomNav />
+    </div>
+  );
 }
 
 function PrivateRoute({
@@ -67,7 +77,7 @@ function PrivateRoute({
   if (requireSuperAdmin && !me.plan.isSuperAdmin) {
     return <Navigate to="/analysis" replace />;
   }
-  return <>{children}</>;
+  return <PrivateLayout>{children}</PrivateLayout>;
 }
 
 const AuthContext = React.createContext<AuthContextType | null>(null);

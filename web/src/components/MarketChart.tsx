@@ -634,7 +634,7 @@ export function MarketChart({
           <span className="px-2 py-1 rounded-sm bg-dark-surface-container-high font-label text-label-sm">
             {connectionStatus === 'connected' && isLive ? (
               <span className="flex items-center gap-gutter-xs text-dark-secondary">
-                <span className="live-dot material-symbols-outlined text-title-xs" aria-hidden="true">circle</span>
+                <span className="live-dot inline-block w-2 h-2 rounded-full bg-dark-secondary" aria-hidden="true" />
                 Live
               </span>
             ) : connectionStatus === 'connecting' ? (

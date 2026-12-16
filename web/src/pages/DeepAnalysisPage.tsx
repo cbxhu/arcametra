@@ -73,13 +73,15 @@ export function DeepAnalysisPage() {
         <Head title="Deep Analysis" description="Deep analysis for market" path="/analysis/deep" noIndex />
         <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
-            <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <Link to="/analysis" className="flex items-center gap-gutter-sm">
               <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
             </Link>
             <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
-              <Link to="/workspace" className="hover:text-dark-primary">Workspace</Link>
-              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
+              <Link to="/analysis" className="hover:text-dark-primary">Analysis</Link>
+              <Link to="/news" className="hover:text-dark-primary">News</Link>
+              <Link to="/ai-chat" className="hover:text-dark-primary">AI Chat</Link>
               <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
+              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
               <Link to="/admin" className="hover:text-dark-primary">Admin</Link>
               <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
             </nav>
@@ -110,13 +112,15 @@ export function DeepAnalysisPage() {
         <Head title="Deep Analysis Error" description="Failed to load deep analysis" path="/analysis/deep" noIndex />
         <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
           <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
-            <Link to="/workspace" className="flex items-center gap-gutter-sm">
+            <Link to="/analysis" className="flex items-center gap-gutter-sm">
               <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
             </Link>
             <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
-              <Link to="/workspace" className="hover:text-dark-primary">Workspace</Link>
-              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
+              <Link to="/analysis" className="hover:text-dark-primary">Analysis</Link>
+              <Link to="/news" className="hover:text-dark-primary">News</Link>
+              <Link to="/ai-chat" className="hover:text-dark-primary">AI Chat</Link>
               <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
+              <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
               <Link to="/admin" className="hover:text-dark-primary">Admin</Link>
               <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
             </nav>
@@ -130,18 +134,18 @@ export function DeepAnalysisPage() {
         </header>
         <main className="flex-1 max-w-2xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg">
           <div className="flex items-center justify-between gap-gutter-md">
-            <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline">
+            <Link to="/analysis" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline">
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-              Workspace
+              Analysis
             </Link>
           </div>
           <Card variant="elevated" className="neon-card-glow-sm">
             <div className="p-6 text-center text-dark-error">
               <p className="font-body text-body-md">Failed to load deep analysis</p>
               <p className="font-body text-body-sm text-dark-on-surface-variant mt-gutter-sm">{error}</p>
-              <Link to="/workspace" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline mt-gutter-md inline-block">
+              <Link to="/analysis" className="inline-flex items-center gap-gutter-xs font-label text-label-sm text-dark-primary hover:underline mt-gutter-md inline-block">
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                Back to Workspace
+                Back to Analysis
               </Link>
             </div>
           </Card>
@@ -162,14 +166,16 @@ export function DeepAnalysisPage() {
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
-          <Link to="/workspace" className="flex items-center gap-gutter-sm">
+          <Link to="/analysis" className="flex items-center gap-gutter-sm">
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 
           <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
-            <Link to="/workspace" className="hover:text-dark-primary">Workspace</Link>
-            <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
+            <Link to="/analysis" className="hover:text-dark-primary">Analysis</Link>
+            <Link to="/news" className="hover:text-dark-primary">News</Link>
+            <Link to="/ai-chat" className="hover:text-dark-primary">AI Chat</Link>
             <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
+            <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
             <Link to="/admin" className="hover:text-dark-primary">Admin</Link>
             <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
           </nav>
