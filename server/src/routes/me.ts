@@ -17,7 +17,7 @@ import { getLiveSessionQuota, type LiveSessionQuotaInfo } from '../lib/liveSessi
 
 export interface MeRouteDeps {
   getProfile?: (user: { id: string; email: string }) => Promise<ProfileRow>;
-  getUsage?: (userId: string, month: string) => Promise<number>;
+  getUsage?: (userId: string, period: string) => Promise<number>;
 }
 
 // Approximate response-byte egress tracking per endpoint (kept in memory only;
@@ -50,7 +50,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
 
     try {
       let profile: ProfileRow;
-      let getUsage: (() => Promise<number>) | undefined;
+      let getUsage: ((period: string) => Promise<number>) | undefined;
 
       if (deps.getProfile && deps.getUsage) {
         profile = await deps.getProfile(user);
