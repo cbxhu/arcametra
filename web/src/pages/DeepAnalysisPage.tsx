@@ -189,6 +189,7 @@ export function DeepAnalysisPage() {
               explanation={displayOverview.explanation}
               updatedAt={displayOverview.updatedAt}
               dataStatus={displayOverview.dataStatus}
+              showDeepAnalysisButton={false}
               unavailableReason={displayOverview.unavailableReason}
               news={displayOverview.news}
             />
