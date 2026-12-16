@@ -32,7 +32,8 @@ import {
   type ConsumeQuotaResult,
   type ProfileRow,
 } from '../services/plans.js';
-import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
+import { deterministicExplanation, generateDeepLlmExplanation, generateLlmExplanation } from '../services/explanations.js';
+import { fetchBiquoteOhlc } from '../services/marketData.js';
 import { llmFriendlyError } from '../lib/llm.js';
 import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 import {
@@ -83,6 +84,7 @@ interface AnalyzeResponse {
     markers: Record<string, EngineMarker[]>;
     meta: MultiTfResult['meta'];
     // Top-down liquidity model
+    fractal: MultiTfResult['fractal'];
     liquidity: {
       pools: LiquidityPool[];
       contexts: Record<string, {
@@ -241,6 +243,20 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       const lastCandleTime15m = sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString();
+      let sourceCandles1m: EngineCandle[] | undefined;
+      if (rawTimeframe === '1m') {
+        if (deps.getCandles) {
+          sourceCandles1m = await deps.getCandles(rawSymbol, '1m', 500);
+        } else {
+          const oneMinute = await fetchBiquoteOhlc(rawSymbol, '1m', 500);
+          sourceCandles1m = oneMinute.candles.map((candle) => ({ ...candle }));
+        }
+        if (!sourceCandles1m?.length) {
+          res.status(404).json({ error: 'no_data', message: 'No closed 1m candles are available for this symbol' });
+          return;
+        }
+      }
+      const lastCandleTime1m = sourceCandles1m?.[sourceCandles1m.length - 1].ts.toISOString();
 
       // Fetch calendar events from in-memory snapshot (no new fetch, no Supabase on warm reads).
       let calendarEvents: CalendarEvent[] = [];
@@ -253,16 +269,18 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Use multi-TF cache keyed by symbol|lastCandleTime15m
-      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m);
+      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, lastCandleTime1m, rawTimeframe);
       let multiTfResult: MultiTfResult;
       if (cachedMultiTf) {
         multiTfResult = cachedMultiTf;
       } else {
         multiTfResult = runMultiTfAnalysis(rawSymbol, sourceCandles15m, {
           newsEvents: calendarEvents,
-          now: lastCandleTime15m,
+          now: sourceCandles1m?.[sourceCandles1m.length - 1].ts ?? lastCandleTime15m,
+          sourceCandles1m,
+          primaryTimeframe: rawTimeframe,
         });
-        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult);
+        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTime1m, rawTimeframe);
       }
 
       // Get the specific timeframe output for the requested analysis
@@ -275,6 +293,37 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
 
+      const deepAnalysisContext = {
+        timeframes: Object.fromEntries(
+          Array.from(multiTfResult.timeframes.entries()).map(([tf, output]) => [tf, {
+            trend: output.trend,
+            levels: output.levels.slice(0, 20),
+            zones: output.zones.slice(0, 20),
+            liquidity: output.liquidity.slice(0, 20),
+            structure: output.structure.slice(-20),
+            setups: output.setups.slice(0, 8),
+            news: output.news,
+          }]),
+        ),
+        markers: Object.fromEntries(
+          Array.from(multiTfResult.markers.entries()).map(([tf, markers]) => [tf, markers.slice(-40)]),
+        ),
+        fractal: multiTfResult.fractal,
+        liquidity: {
+          pools: multiTfResult.liquidity.liquidityPools.slice(0, 40),
+          contexts: Object.fromEntries(
+            Array.from(multiTfResult.liquidity.contexts.entries()).map(([tf, context]) => [tf, {
+              timeframe: context.timeframe,
+              bias: context.bias,
+              dealingRange: context.dealingRange,
+              limitedData: context.limitedData,
+            }]),
+          ),
+          setupFlow: multiTfResult.liquidity.setupFlow,
+        },
+      };
+      const isDeepAnalysis = req.body?.analysisMode === 'deep';
+
       const resultJson = {
         ...requestedOutput,
         markers: requestedMarkers,
@@ -285,9 +334,10 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         },
       } as unknown as Record<string, unknown>;
 
-      const explanation =
-        (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
-        deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
+      const explanation = isDeepAnalysis
+        ? await generateDeepLlmExplanation(requestedOutput, rawSymbol, rawTimeframe, deepAnalysisContext)
+        : (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
+          deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
 
       // Consume quota only after the analysis succeeded.
       let quotaResult: ConsumeQuotaResult;
@@ -363,6 +413,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           timeframes: Object.fromEntries(multiTfResult.timeframes),
           markers: Object.fromEntries(multiTfResult.markers),
           meta: multiTfResult.meta,
+          fractal: multiTfResult.fractal,
           liquidity: {
             pools: multiTfResult.liquidity.liquidityPools,
             contexts: Object.fromEntries(

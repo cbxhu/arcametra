@@ -166,7 +166,7 @@ export function TradeIdeaCard({
         <span className="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">Updated {updatedTime}</span>
         {showDeepAnalysisAction && <Dialog>
           <DialogTrigger asChild>
-            <Button variant="secondary-accent" size="sm" disabled={!direction || deepAnalysisLoading}>
+            <Button variant="secondary-accent" size="sm" disabled={deepAnalysisLoading}>
               <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
               Deep analysis (uses 1 more analysis)
             </Button>

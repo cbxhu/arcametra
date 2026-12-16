@@ -11,7 +11,8 @@ import {
 } from '../components/ui';
 import { AdminTab } from '../components/ui/AdminTab';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
-import { fetchMe, fetchAnalyzeChart, type MarketOverviewResponse, type MeResponse, type AnalyzeChartResponse } from '../lib/api.js';
+import { fetchMe, runAnalysis, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse } from '../lib/api.js';
+import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
 import { MarketChips } from '../components/MarketChips.js';
@@ -52,6 +53,8 @@ export function AnalysisPage() {
 
   const [selectedMarketKey, setSelectedMarketKey] = useState<string>(validInitialMarket);
   const [overview, setOverview] = useState<MarketOverviewResponse | null>(null);
+  const [analysisResponse, setAnalysisResponse] = useState<AnalyzeSuccessResponse | null>(null);
+  const [selectedTimeframe, setSelectedTimeframe] = useState('15m');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [meData, setMeData] = useState<MeResponse | null>(me);
@@ -76,14 +79,15 @@ export function AnalysisPage() {
     void loadMe();
   }, [loadMe]);
 
-  const loadOverview = useCallback(async (marketKey: string) => {
+  const loadOverview = useCallback(async (marketKey: string, timeframe: string) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchAnalyzeChart(accessToken, marketKey);
-      setOverview(data.overview);
+      const data = await runAnalysis(accessToken, marketKey, timeframe);
+      setAnalysisResponse(data);
+      setOverview(toDeepAnalysisOverview(data, marketKey));
       // Update quota display from response
-      setMeData((prev) => prev ? { ...prev, quota: data.quota, liveSessionQuota: data.liveSessionQuota } : null);
+      setMeData((prev) => prev ? { ...prev, quota: data.quota, liveSessionQuota: data.liveSessionQuota ?? prev.liveSessionQuota } : null);
     } catch (err) {
       if (err instanceof Error) {
         setError(err.message);
@@ -91,6 +95,7 @@ export function AnalysisPage() {
         setError('Failed to analyze chart');
       }
       setOverview(null);
+      setAnalysisResponse(null);
     } finally {
       setLoading(false);
     }
@@ -99,15 +104,28 @@ export function AnalysisPage() {
   const handleMarketChange = (marketKey: string) => {
     // Clear overview when switching markets
     setOverview(null);
+    setAnalysisResponse(null);
     setError(null);
     setSelectedMarketKey(marketKey);
   };
 
+  const handleTimeframeChange = (timeframe: string) => {
+    setSelectedTimeframe(timeframe);
+    setOverview(null);
+    setAnalysisResponse(null);
+    setError(null);
+  };
+
   const handleAnalyze = async () => {
-    await loadOverview(selectedMarketKey);
+    await loadOverview(selectedMarketKey, selectedTimeframe);
   };
 
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
+  const fractalContexts = analysisResponse?.multiTf?.fractal?.contexts;
+  const fractalTimeframes = ['1m', '15m', '1h', '4h', '1d'].filter(
+    (timeframe) => Boolean(fractalContexts?.[timeframe]),
+  );
+
   const quota = meData?.quota;
   const liveSessionQuota = meData?.liveSessionQuota;
   const isFreeTier = meData?.plan.effective === 'free';
@@ -206,7 +224,8 @@ export function AnalysisPage() {
           <div className="w-full">
             <MarketChart
               symbol={selectedMarket?.id}
-              timeframe="15m"
+              timeframe={selectedTimeframe}
+              onTimeframeChange={handleTimeframeChange}
               height={500}
               tradeSetup={overview && overview.direction && overview.entry !== null && overview.stop !== null ? {
                 direction: overview.direction,
@@ -277,6 +296,48 @@ export function AnalysisPage() {
           </section>
         </section>
 
+        {fractalContexts && fractalTimeframes.length > 0 && (
+          <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-sm">
+            <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
+              <h3 className="font-headline text-title-md text-dark-on-surface">Fractal context</h3>
+              <Badge variant="status-active">{selectedTimeframe} primary</Badge>
+            </div>
+            <p className="font-body text-body-sm text-dark-on-surface-variant">
+              Each concept is classified against its nearest higher-timeframe dealing range.
+            </p>
+            <div className="flex flex-col gap-gutter-sm">
+              {fractalTimeframes.map((timeframe) => {
+                const context = fractalContexts[timeframe];
+                const parent = context.parentTimeframe ? fractalContexts[context.parentTimeframe] : undefined;
+                const internal = context.concepts.filter((concept) => concept.scope === 'internal').length;
+                const external = context.concepts.filter((concept) => concept.scope === 'external').length;
+                const examples = context.concepts.slice(0, 4);
+                return (
+                  <div key={timeframe} className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+                    <div className="flex items-center gap-gutter-sm flex-wrap">
+                      <Badge variant={timeframe === selectedTimeframe ? 'status-active' : 'usage'}>{timeframe}</Badge>
+                      <span className="font-label text-label-sm text-dark-on-surface">{context.trend}</span>
+                      <span className="font-body text-body-xs text-dark-on-surface-variant">
+                        {context.parentTimeframe
+                          ? `Parent: ${context.parentTimeframe} (${parent?.trend ?? 'unknown'})`
+                          : 'Highest timeframe'}
+                      </span>
+                    </div>
+                    <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
+                      {context.concepts.length} concepts · internal {internal} · external {external}
+                    </p>
+                    {examples.length > 0 && (
+                      <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
+                        {examples.map((concept) => `${concept.label} [${concept.scope}]`).join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Trade Idea Card */}
         {overview && (
           <section className="flex flex-col gap-gutter-md">
@@ -296,7 +357,7 @@ export function AnalysisPage() {
               news={overview.news}
               onDeepAnalysis={() => {
                 // Navigate to deep analysis with the overview in state
-                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey } });
+                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey, timeframe: selectedTimeframe, analysisResponse } });
               }}
             />
           </section>

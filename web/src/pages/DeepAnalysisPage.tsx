@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { useAuthContext } from '../App';
@@ -23,9 +23,11 @@ export function DeepAnalysisPage() {
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('DeepAnalysisPage requires authenticated user');
 
-  const state = location.state as { overview?: MarketOverviewResponse; market?: string } | undefined;
+  const state = location.state as { overview?: MarketOverviewResponse; market?: string; timeframe?: string } | undefined;
   const overviewFromState = state?.overview;
   const marketFromState = state?.market;
+  const selectedTimeframe = state?.timeframe ?? '15m';
+  const [activeTimeframe, setActiveTimeframe] = useState(selectedTimeframe);
 
   const params = useParams<{ market: string }>();
   const [searchParams] = useSearchParams();
@@ -36,20 +38,16 @@ export function DeepAnalysisPage() {
   const [deepAnalysisResult, setDeepAnalysisResult] = useState<MarketOverviewResponse | null>(null);
   const [deepLoading, setDeepLoading] = useState(false);
   const deepRequestInFlight = useRef(false);
-
-  // Deep analysis requires the originating overview; avoid a blank loading screen on direct visits.
-  useEffect(() => {
-    if (!overviewFromState) navigate('/analysis', { replace: true });
-  }, [overviewFromState, navigate]);
+  const deepStartedForPage = useRef(false);
 
   // Run once per user confirmation and map the real engine response to the UI contract.
-  const runDeepAnalysis = async () => {
+  const runDeepAnalysis = useCallback(async () => {
     if (!accessToken || !validMarketKey || deepRequestInFlight.current || deepAnalysisResult) return;
     deepRequestInFlight.current = true;
     setDeepLoading(true);
     setError(null);
     try {
-      const result = await runAnalysis(accessToken, validMarketKey, '15m');
+      const result = await runAnalysis(accessToken, validMarketKey, activeTimeframe, 'deep');
       setDeepAnalysisResult(toDeepAnalysisOverview(result, validMarketKey));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to run deep analysis. Please try again.');
@@ -57,7 +55,18 @@ export function DeepAnalysisPage() {
       deepRequestInFlight.current = false;
       setDeepLoading(false);
     }
-  };
+  }, [accessToken, validMarketKey, deepAnalysisResult, activeTimeframe]);
+
+  // The first Deep Analysis click navigates here; start the AI analysis automatically.
+  useEffect(() => {
+    if (!overviewFromState) {
+      navigate('/analysis', { replace: true });
+      return;
+    }
+    if (!accessToken || deepStartedForPage.current) return;
+    deepStartedForPage.current = true;
+    void runDeepAnalysis();
+  }, [overviewFromState, navigate, accessToken, runDeepAnalysis]);
 
   const selectedMarket = MARKETS.find((m) => m.id === validMarketKey);
 
@@ -124,7 +133,8 @@ export function DeepAnalysisPage() {
           <div className="w-full">
             <MarketChart
               symbol={selectedMarket?.id}
-              timeframe="15m"
+              timeframe={activeTimeframe}
+              onTimeframeChange={setActiveTimeframe}
               height={550}
               tradeSetup={displayOverview && displayOverview.direction && displayOverview.entry !== null && displayOverview.stop !== null ? {
                 direction: displayOverview.direction,
@@ -163,6 +173,32 @@ export function DeepAnalysisPage() {
           </section>
         )}
 
+
+
+        {deepLoading && (
+          <section role="status" aria-live="polite" className="rounded-xl border border-dark-primary/30 bg-dark-primary/5 p-4">
+            <p className="font-body text-body-md text-dark-on-surface">
+              Generating the full AI explanation from engine evidence across timeframes…
+            </p>
+            <p className="mt-1 font-body text-body-sm text-dark-on-surface-variant">
+              Checking structure, liquidity, MSS/CISD, order blocks, fair value gaps, and risk levels.
+            </p>
+          </section>
+        )}
+
+        {deepAnalysisResult && (
+          <section aria-labelledby="deep-analysis-explanation" className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-5 md:p-6">
+            <h2 id="deep-analysis-explanation" className="font-headline text-title-lg text-dark-on-surface">
+              Why the engine selected this setup
+            </h2>
+            <p className="mt-1 font-body text-body-sm text-dark-on-surface-variant">
+              Full AI explanation grounded in detected evidence across timeframes.
+            </p>
+            <div className="mt-5 whitespace-pre-wrap break-words font-body text-body-md leading-relaxed text-dark-on-surface">
+              {deepAnalysisResult.explanation}
+            </div>
+          </section>
+        )}
 
         {error && (
           <div role="alert" className="flex items-center gap-gutter-sm rounded-lg border border-dark-error/30 bg-dark-error/10 p-4 text-dark-error">

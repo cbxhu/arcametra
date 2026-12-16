@@ -235,11 +235,40 @@ export interface MultiTfLiquidity {
   setupFlow: MultiTfSetupFlow | null;
 }
 
+export interface MultiTfFractalConcept {
+  id: string;
+  kind: 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level' | 'breaker' | 'premium' | 'discount' | 'equilibrium' | 'session_level' | 'internal_trigger' | 'cisd' | 'mss' | 'swing' | 'equal_level' | 'pd_array';
+  timeframe: string;
+  priceHigh: number;
+  priceLow: number;
+  timestamp: string | null;
+  direction: 'long' | 'short' | null;
+  status: 'active' | 'mitigated' | 'swept' | 'taken' | 'unknown';
+  label: string;
+  parentTimeframe: string | null;
+  scope: 'internal' | 'external' | 'overlapping' | 'unknown';
+  alignment: 'aligned' | 'countertrend' | 'neutral';
+  parentTrend: 'bullish' | 'bearish' | 'range' | null;
+}
+
+export interface MultiTfFractal {
+  primaryTimeframe: string;
+  contexts: Record<string, {
+    timeframe: string;
+    trend: 'bullish' | 'bearish' | 'range';
+    dealingRange: { high: number; low: number; equilibrium: number } | null;
+    parentTimeframe: string | null;
+    concepts: MultiTfFractalConcept[];
+  }>;
+  concepts: MultiTfFractalConcept[];
+}
+
 export interface MultiTfResult {
   timeframes: Record<string, MultiTfTimeframeOutput>;
   markers: Record<string, EngineMarker[]>;
   meta: MultiTfMeta;
   liquidity: MultiTfLiquidity;
+  fractal: MultiTfFractal;
 }
 
 export interface AnalyzeSuccessResponse {
@@ -399,6 +428,7 @@ export async function runAnalysis(
   accessToken: string,
   symbol: string,
   timeframe: string,
+  analysisMode: 'standard' | 'deep' = 'standard',
 ): Promise<AnalyzeSuccessResponse> {
   const res = await fetch(`${webEnv.apiUrl}/api/analyze`, {
     method: 'POST',
@@ -406,7 +436,7 @@ export async function runAnalysis(
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ symbol, timeframe }),
+    body: JSON.stringify({ symbol, timeframe, ...(analysisMode === 'deep' ? { analysisMode: 'deep' } : {}) }),
   });
   const data = (await res.json()) as AnalyzeSuccessResponse & ApiErrorPayload;
   if (!res.ok) {

@@ -75,10 +75,10 @@ export const DEFAULT_DAILY_CAP = 300;
  * configured) so callers can proceed — callGenerateContent will throw a
  * friendly error if the API key is missing.
  */
-export function resolveProvider(): ResolvedProvider {
-  const provider = env.llmProvider || (env.groqApiKey ? 'groq' : 'nvidia');
+export function resolveProvider(preferredProvider?: LLMProviderName): ResolvedProvider {
+  const provider = preferredProvider || env.llmProvider || (env.groqApiKey ? 'groq' : 'nvidia');
 
-  if (provider === 'groq' && env.groqApiKey) {
+  if (provider === 'groq' && (env.groqApiKey || preferredProvider === 'groq')) {
     return {
       type: 'groq',
       baseUrl: env.groqBaseUrl || 'https://api.groq.com/openai/v1',
@@ -88,7 +88,6 @@ export function resolveProvider(): ResolvedProvider {
     };
   }
 
-  // Default to NVIDIA (even without API key — fetch will fail naturally with 401).
   return {
     type: 'nvidia',
     baseUrl: env.nvidiaBaseUrl || 'https://integrate.api.nvidia.com/v1',
@@ -410,6 +409,8 @@ interface LLMGenerateOptions {
     topK?: number;
   };
   requireVision?: boolean;
+  /** Explicit provider override, used only for controlled provider failover. */
+  provider?: LLMProviderName;
   timeoutMs?: number;
   /** When true, the response is expected to be strict JSON (validated + repaired once). */
   strictJson?: boolean;
@@ -614,7 +615,7 @@ export async function generateContent(
     });
   }
 
-  const provider = resolveProvider();
+  const provider = resolveProvider(options.provider);
 
   await acquireSlot();
   try {
@@ -675,6 +676,63 @@ export async function generateContent(
   } finally {
     releaseSlot();
   }
+}
+
+
+/** Return provider order without exposing or reading secret values. */
+export function getLlmProviderOrder(config: {
+  preferred?: LLMProviderName;
+  groqAvailable: boolean;
+  nvidiaAvailable: boolean;
+}): LLMProviderName[] {
+  const primary = config.preferred ?? (config.groqAvailable ? 'groq' : 'nvidia');
+  const candidates: LLMProviderName[] = [primary, primary === 'groq' ? 'nvidia' : 'groq'];
+  return candidates.filter((provider, index) =>
+    candidates.indexOf(provider) === index &&
+    (provider === 'groq' ? config.groqAvailable : config.nvidiaAvailable),
+  );
+}
+
+/** Use the preferred configured provider, then fail over to the other configured provider. */
+export async function generateContentWithFallback(
+  options: LLMGenerateOptions,
+): Promise<LLMGenerateResult> {
+  const preferred = options.provider ??
+    (env.llmProvider === 'groq' || env.llmProvider === 'nvidia' ? env.llmProvider : undefined);
+  const providers = getLlmProviderOrder({
+    preferred,
+    groqAvailable: Boolean(env.groqApiKey),
+    nvidiaAvailable: Boolean(env.nvidiaApiKey),
+  });
+
+  if (providers.length === 0) {
+    throw new LLMProviderError('No AI explanation provider is configured.', {
+      statusCode: 503,
+      friendly: true,
+    });
+  }
+
+  let lastError: unknown;
+  for (let index = 0; index < providers.length; index++) {
+    const provider = providers[index];
+    try {
+      const result = await generateContent({ ...options, provider });
+      log('info', `AI explanation completed with ${provider}.`);
+      return result;
+    } catch (error) {
+      lastError = error;
+      if (index < providers.length - 1) {
+        log('warn', `${provider} failed; trying configured AI provider fallback.`);
+      }
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new LLMProviderError('All configured AI explanation providers are unavailable.', {
+        statusCode: 503,
+        friendly: true,
+      });
 }
 
 /**

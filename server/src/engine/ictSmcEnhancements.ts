@@ -13,6 +13,7 @@ import { analyzeIctSmc, averageTrueRange } from './ictSmc.js';
  * Lower timeframe setups are filtered by the next higher timeframe's trend.
  */
 const HTF_MAP: Record<string, string> = {
+  '1m': '15m',
   '15m': '1h',
   '1h': '4h',
   '4h': '1d',
@@ -99,6 +100,7 @@ export function analyzeIctSmcWithHtfBias(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
+  filterByHtfTrend = true,
 ): EngineOutput {
   const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize, newsEvents, now);
 
@@ -117,9 +119,9 @@ export function analyzeIctSmcWithHtfBias(
   const htfTrend = htfOutput.trend;
 
   let filteredSetups = ltfOutput.setups;
-  if (htfTrend === 'bullish') {
+  if (filterByHtfTrend && htfTrend === 'bullish') {
     filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'long');
-  } else if (htfTrend === 'bearish') {
+  } else if (filterByHtfTrend && htfTrend === 'bearish') {
     filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'short');
   }
   // 'range' → no filter

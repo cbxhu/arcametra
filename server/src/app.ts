@@ -67,6 +67,11 @@ const healthCache = new TtlCache<string, {
   error?: string;
 }>(30 * 1000);
 
+/** Only allow HTTPS preview hosts owned by this Arcametra Vercel project. */
+export function isTrustedArcametraPreviewOrigin(origin: string): boolean {
+  return /^https:\/\/arcametra(?:-[a-z0-9-]+)?-cbxhus-projects\.vercel\.app$/i.test(origin);
+}
+
 export function createApp(options: AppOptions = {}) {
   const app = express();
 
@@ -83,6 +88,9 @@ export function createApp(options: AppOptions = {}) {
           return callback(null, true);
         }
         if (env.allowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        if (isTrustedArcametraPreviewOrigin(origin)) {
           return callback(null, true);
         }
         return callback(new Error('Origin not allowed by CORS'));

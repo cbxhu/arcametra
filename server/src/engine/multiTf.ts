@@ -1,8 +1,8 @@
 /**
  * Multi-Timeframe ICT/SMC Engine
  *
- * Aggregates 15m source candles to 1h, 4h, 1d and runs the analysis
- * on each timeframe. Provides top-down context: HTF bias, dealing range,
+ * Analyzes native 1m candles when supplied, aggregates 15m source candles
+ * to 1h, 4h, 1d and provides top-down context: HTF bias, dealing range,
  * unmitigated zones, and structured markers.
  *
  * Free-tier compliant:
@@ -24,13 +24,14 @@ import {
   type LiquidityPool,
   type HTFContext,
 } from './liquidity.js';
+import { buildFractalAnalysis, type FractalAnalysis } from './fractalContext.js';
 
 export type { EngineMarker };
 export type { TopDownResult, LiquidityPool, HTFContext } from './liquidity.js';
 export type { LiquidityConfig } from './liquidityConfig.js';
 export type { MarkerKind, MarkerStatus } from './markers.js';
 
-export type SupportedTimeframe = '15m' | '1h' | '4h' | '1d';
+export type SupportedTimeframe = '1m' | '15m' | '1h' | '4h' | '1d';
 
 export interface MultiTfResult {
   symbol: string;
@@ -43,6 +44,8 @@ export interface MultiTfResult {
   };
   // Top-down liquidity model
   liquidity: TopDownResult;
+  /** Cross-timeframe relationships for every detected ICT concept. */
+  fractal: FractalAnalysis;
 }
 
 /**
@@ -56,6 +59,7 @@ export function aggregateCandlesToTimeframe(
   if (sourceCandles.length === 0) return [];
 
   const intervalMs: Record<SupportedTimeframe, number> = {
+    '1m': 60 * 1000,
     '15m': 15 * 60 * 1000,
     '1h': 60 * 60 * 1000,
     '4h': 4 * 60 * 60 * 1000,
@@ -114,6 +118,8 @@ export function runMultiTfAnalysis(
     swingSize?: number;
     newsEvents?: NewsEventLike[]; // calendar events for news layer (in-memory snapshot only)
     now?: Date | string; // reference time for news state (defaults to last candle time)
+    sourceCandles1m?: EngineCandle[];
+    primaryTimeframe?: string;
   },
 ): MultiTfResult {
   const startTime = Date.now();
@@ -144,25 +150,30 @@ export function runMultiTfAnalysis(
   // Run engine on each timeframe with HTF bias
   // 15m has no HTF (it's the base), 1h uses 4h, 4h uses 1d, 1d uses 1d
   const outputs = new Map<string, EngineOutput>();
+  const recent1m = options?.sourceCandles1m?.slice(-cappedLookback) ?? [];
+  if (recent1m.length > 0) {
+    outputs.set('1m', analyzeIctSmcWithHtfBias(symbol, '1m', recent1m, recent15m, swingSize, newsEvents, nowTime, false));
+  }
 
   // 1d - highest, no HTF bias
   const out1d = analyzeIctSmc(symbol, '1d', candles1d, swingSize, newsEvents, nowTime);
   outputs.set('1d', out1d);
 
   // 4h - HTF is 1d
-  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime);
+  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime, false);
   outputs.set('4h', out4h);
 
   // 1h - HTF is 4h
-  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime);
+  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime, false);
   outputs.set('1h', out1h);
 
   // 15m - HTF is 1h
-  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime);
+  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime, false);
   outputs.set('15m', out15m);
 
   // Build candles map for marker extraction
   const candlesMap = new Map<string, EngineCandle[]>([
+    ...(recent1m.length > 0 ? [['1m', recent1m] as [string, EngineCandle[]]] : []),
     ['15m', recent15m],
     ['1h', candles1h],
     ['4h', candles4h],
@@ -174,6 +185,8 @@ export function runMultiTfAnalysis(
 
   // Extract markers for each timeframe with top-down context
   const markers = extractAllMarkers(symbol, outputs, candlesMap, liquidity);
+  const allConceptMarkers = extractAllMarkers(symbol, outputs, candlesMap, liquidity, 500);
+  const fractal = buildFractalAnalysis(outputs, options?.primaryTimeframe ?? '15m', allConceptMarkers);
 
   // Build meta
   const lastCandleTime = new Map<string, string>();
@@ -193,6 +206,7 @@ export function runMultiTfAnalysis(
       lookbackUsed: cappedLookback,
     },
     liquidity,
+    fractal,
   };
 }
 
@@ -203,8 +217,10 @@ export function runMultiTfAnalysis(
 export function makeMultiTfCacheKey(
   symbol: string,
   lastCandleTime15m: string,
+  lastCandleTime1m?: string,
+  primaryTimeframe = '15m',
 ): string {
-  return `mtf:${symbol}:${lastCandleTime15m}`;
+  return `mtf:${symbol}:${primaryTimeframe}:${lastCandleTime15m}:${lastCandleTime1m ?? 'no-1m'}`;
 }
 
 /**
@@ -223,8 +239,10 @@ const DEFAULT_TTL_MS = 15 * 60 * 1000; // 15 minutes (one 15m candle cycle)
 export function getCachedMultiTfAnalysis(
   symbol: string,
   lastCandleTime15m: string,
+  lastCandleTime1m?: string,
+  primaryTimeframe = '15m',
 ): MultiTfResult | null {
-  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m);
+  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m, lastCandleTime1m, primaryTimeframe);
   const entry = multiTfCache.get(key);
   if (!entry || Date.now() >= entry.expiry) {
     multiTfCache.delete(key);
@@ -238,8 +256,10 @@ export function setCachedMultiTfAnalysis(
   lastCandleTime15m: string,
   result: MultiTfResult,
   ttlMs = DEFAULT_TTL_MS,
+  lastCandleTime1m?: string,
+  primaryTimeframe = result.fractal.primaryTimeframe,
 ): void {
-  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m);
+  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m, lastCandleTime1m, primaryTimeframe);
   multiTfCache.set(key, { result, expiry: Date.now() + ttlMs });
 }
 

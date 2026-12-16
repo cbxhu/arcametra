@@ -27,6 +27,8 @@ export type MarkerKind =
   | 'swing_low'
   | 'bos'
   | 'choch'
+  | 'cisd'
+  | 'mss'
   | 'fvg'
   | 'ob'
   | 'breaker'
@@ -185,7 +187,10 @@ function extractStructureMarkers(
   for (const struct of output.structure) {
     const isChoch = struct.type === 'CHoCH';
     const kind: MarkerKind = isChoch ? 'choch' : 'bos';
-    const direction: MarkerDirection = isChoch ? 'long' : 'short'; // CHoCH reverses, BOS continues
+    const eventCandle = candles.find((candle) => candle.ts.toISOString() === struct.ts);
+    const direction: MarkerDirection = eventCandle
+      ? (eventCandle.close >= eventCandle.open ? 'long' : 'short')
+      : (output.trend === 'bearish' ? 'short' : 'long');
 
     markers.push({
       id: generateMarkerId(symbol, timeframe, kind, struct.price, struct.ts),
@@ -203,6 +208,64 @@ function extractStructureMarkers(
     });
   }
 
+  return markers;
+}
+
+/**
+ * MSS is the engine's CHoCH-with-displacement confirmation. It is kept
+ * distinct from a plain CHoCH so the fractal layer can relate both events.
+ */
+export function extractMssMarkers(
+  symbol: string,
+  timeframe: string,
+  output: EngineOutput,
+  candles: EngineCandle[],
+): EngineMarker[] {
+  const markers: EngineMarker[] = [];
+  for (const event of output.structure) {
+    if (event.type !== 'CHoCH') continue;
+    const index = candles.findIndex((candle) => candle.ts.toISOString() === event.ts);
+    if (index < 20) continue;
+    const candle = candles[index];
+    const range = candle.high - candle.low;
+    if (!(range > 0)) continue;
+
+    const priorStart = Math.max(0, index - 14);
+    const prior = candles.slice(priorStart, index);
+    const atr = prior.reduce((sum, item, offset) => {
+      const previousClose = candles[priorStart + offset - 1]?.close ?? item.close;
+      return sum + Math.max(
+        item.high - item.low,
+        Math.abs(item.high - previousClose),
+        Math.abs(item.low - previousClose),
+      );
+    }, 0) / Math.max(1, prior.length);
+    const volumeWindow = candles.slice(Math.max(0, index - 20), index);
+    const averageVolume = volumeWindow.reduce((sum, item) => sum + item.volume, 0) / Math.max(1, volumeWindow.length);
+    const body = Math.abs(candle.close - candle.open);
+    const bullish = candle.close > candle.open;
+    const bodyRatio = body / range;
+    const closePosition = bullish
+      ? (candle.close - candle.low) / range
+      : (candle.high - candle.close) / range;
+    const volumeRatio = averageVolume > 0 ? candle.volume / averageVolume : 0;
+
+    if (!(body > 1.5 * atr && bodyRatio > 0.5 && closePosition > 0.7 && volumeRatio > 1.2)) continue;
+
+    const direction: MarkerDirection = bullish ? 'long' : 'short';
+    markers.push({
+      id: generateMarkerId(symbol, timeframe, 'mss', event.price, event.ts),
+      kind: 'mss',
+      timeframe,
+      direction,
+      priceRange: { top: event.price, bottom: event.price, mid: event.price },
+      timeRange: { start: event.ts, end: null },
+      status: 'fresh',
+      confirmedAt: event.ts,
+      reason: `${direction === 'long' ? 'Bullish' : 'Bearish'} MSS: CHoCH confirmed by displacement`,
+      htfTrend: output.htfTrend ?? 'range',
+    });
+  }
   return markers;
 }
 
@@ -420,6 +483,88 @@ export function extractInternalTriggerMarkers(
 }
 
 /**
+ * Detect CISD after a confirmed swing-liquidity sweep.
+ *
+ * Convention: use the open of the first candle in the final consecutive
+ * same-direction delivery run into the sweep; confirm only on a later candle
+ * close through that open. A fresh extreme beyond the sweep extreme cancels
+ * the candidate. This is a candle-close event, distinct from MSS/CHoCH.
+ */
+export function extractCisdMarkers(
+  symbol: string,
+  timeframe: string,
+  candles: EngineCandle[],
+  htfTrend: 'bullish' | 'bearish' | 'range' = 'range',
+): EngineMarker[] {
+  const markers: EngineMarker[] = [];
+  const swingSize = 3;
+  if (candles.length < swingSize * 2 + 3) return markers;
+  const seen = new Set<string>();
+
+  for (let pivot = swingSize; pivot < candles.length - swingSize; pivot += 1) {
+    const point = candles[pivot];
+    const isSwingLow =
+      candles.slice(pivot - swingSize, pivot).every((c) => point.low < c.low) &&
+      candles.slice(pivot + 1, pivot + swingSize + 1).every((c) => point.low <= c.low);
+    const isSwingHigh =
+      candles.slice(pivot - swingSize, pivot).every((c) => point.high > c.high) &&
+      candles.slice(pivot + 1, pivot + swingSize + 1).every((c) => point.high >= c.high);
+    if (!isSwingLow && !isSwingHigh) continue;
+
+    for (let sweepIndex = pivot + swingSize + 1; sweepIndex < candles.length - 1; sweepIndex += 1) {
+      const sweep = candles[sweepIndex];
+      const bullishSweep = isSwingLow && sweep.low < point.low && sweep.close > point.low;
+      const bearishSweep = isSwingHigh && sweep.high > point.high && sweep.close < point.high;
+      if (!bullishSweep && !bearishSweep) continue;
+
+      const bearishRun = bullishSweep;
+      let runEnd = sweepIndex;
+      const sweepBodyMatches = bearishRun ? sweep.close < sweep.open : sweep.close > sweep.open;
+      if (!sweepBodyMatches) runEnd -= 1;
+      if (runEnd <= pivot) continue;
+
+      const bodyMatches = (c: EngineCandle) => bearishRun ? c.close < c.open : c.close > c.open;
+      if (!bodyMatches(candles[runEnd])) continue;
+      let runStart = runEnd;
+      while (runStart > pivot + 1 && bodyMatches(candles[runStart - 1])) runStart -= 1;
+
+      const referenceOpen = candles[runStart].open;
+      const sweepExtreme = bearishRun ? sweep.low : sweep.high;
+      let confirmationIndex = -1;
+      for (let i = sweepIndex + 1; i < candles.length; i += 1) {
+        const candle = candles[i];
+        if (bearishRun ? candle.low < sweepExtreme : candle.high > sweepExtreme) break;
+        if (bearishRun ? candle.close > referenceOpen : candle.close < referenceOpen) {
+          confirmationIndex = i;
+          break;
+        }
+      }
+      if (confirmationIndex < 0) continue;
+
+      const direction = bullishSweep ? 'long' : 'short';
+      const id = generateMarkerId(symbol, timeframe, 'cisd', referenceOpen, candles[confirmationIndex].ts.toISOString());
+      if (seen.has(id)) break;
+      seen.add(id);
+      markers.push({
+        id,
+        kind: 'cisd',
+        timeframe,
+        direction,
+        priceRange: { top: referenceOpen, bottom: referenceOpen, mid: referenceOpen },
+        timeRange: { start: candles[runStart].ts.toISOString(), end: null },
+        status: 'fresh',
+        confirmedAt: candles[confirmationIndex].ts.toISOString(),
+        reason: `${direction === 'long' ? 'Bullish' : 'Bearish'} CISD: candle closed through the delivery-run open after a liquidity sweep`,
+        htfTrend,
+      });
+      break;
+    }
+  }
+
+  return markers;
+}
+
+/**
  * Extract dealing range markers (premium/discount/equilibrium).
  */
 function extractDealingRangeMarkers(
@@ -556,6 +701,12 @@ function rankMarkers(
   return markers
     .filter((m) => m.status !== 'mitigated' && m.status !== 'invalidated')
     .sort((a, b) => {
+      // CISD is an explicit delivery-shift event and should remain visible.
+      const aDeliveryShift = a.kind === 'cisd' || a.kind === 'mss';
+      const bDeliveryShift = b.kind === 'cisd' || b.kind === 'mss';
+      if (aDeliveryShift && !bDeliveryShift) return -1;
+      if (bDeliveryShift && !aDeliveryShift) return 1;
+
       // 1. HTF aligned first
       const aAligned = computeHtfAlignment(a, a.htfTrend ?? 'range');
       const bAligned = computeHtfAlignment(b, b.htfTrend ?? 'range');
@@ -596,7 +747,7 @@ export function extractMarkers(
   const currentPrice = candles[candles.length - 1]?.close ?? 0;
 
   // Timeframe priority: 15m > 1h > 4h > 1d (lower number = higher priority)
-  const timeframePriority: Record<string, number> = { '15m': 1, '1h': 2, '4h': 3, '1d': 4 };
+  const timeframePriority: Record<string, number> = { '1m': 0, '15m': 1, '1h': 2, '4h': 3, '1d': 4 };
 
   // Extract all marker types
   const dealingRange = output.levels.find((l) => l.type === 'equilibrium')?.price ?? null;
@@ -612,6 +763,8 @@ export function extractMarkers(
     ...(timeframe !== '15m' ? extractStructureMarkers(symbol, timeframe, output, candles) : []),
     ...extractZoneMarkers(symbol, timeframe, output, candles),
     ...extractLiquidityMarkers(symbol, timeframe, output, candles),
+    ...extractCisdMarkers(symbol, timeframe, candles, output.htfTrend ?? 'range'),
+    ...extractMssMarkers(symbol, timeframe, output, candles),
     ...extractDealingRangeMarkers(symbol, timeframe, output, candles),
     ...extractBreakerMarkers(symbol, timeframe, output, candles),
   ];
@@ -641,12 +794,13 @@ export function extractAllMarkers(
   outputs: Map<string, EngineOutput>,
   candlesMap: Map<string, EngineCandle[]>,
   topDownResult?: { liquidityPools: LiquidityPool[]; contexts: Map<string, any> },
+  maxMarkers = 8,
 ): Map<string, EngineMarker[]> {
   const result = new Map<string, EngineMarker[]>();
   for (const [tf, output] of outputs) {
     const tfCandles = candlesMap.get(tf);
     if (tfCandles && tfCandles.length > 0) {
-      result.set(tf, extractMarkers(symbol, tf, output, tfCandles, 8, {
+      result.set(tf, extractMarkers(symbol, tf, output, tfCandles, maxMarkers, {
         liquidityPools: topDownResult?.liquidityPools,
         htfContexts: topDownResult?.contexts,
       }));
