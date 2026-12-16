@@ -222,12 +222,12 @@ export function MarketChart({
         mouseWheel: true,
         pressedMouseMove: true,
         horzTouchDrag: true,
-        vertTouchDrag: false,
+        vertTouchDrag: true,
       },
       handleScale: {
         mouseWheel: true,
         pinch: true,
-        axisPressedMouseMove: { time: true, price: false },
+        axisPressedMouseMove: { time: true, price: true },
         axisDoubleClickReset: true,
       },
       localization: {
@@ -699,7 +699,7 @@ export function MarketChart({
       <div className="relative">
         <div
           ref={chartRef}
-          style={{ width: '100%', height: `${height}px` }}
+          style={{ width: '100%', height: `${height}px`, touchAction: 'none', overscrollBehavior: 'contain' }}
           className="rounded-lg bg-dark-surface-container-lowest border border-dark-outline-variant"
         />
         {loading && (

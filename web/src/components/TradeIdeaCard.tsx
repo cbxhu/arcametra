@@ -48,7 +48,8 @@ export function TradeIdeaCard({
 }: TradeIdeaCardProps) {
   const isNewsBlocked = news?.blocked ?? false;
   const newsEvent = news?.eventTitle ? ` (${news.eventTitle})` : '';
-  const updatedTime = format(new Date(updatedAt), 'HH:mm');
+  const updatedDate = new Date(updatedAt);
+  const updatedTime = Number.isFinite(updatedDate.getTime()) ? format(updatedDate, 'HH:mm') : '—';
 
   // Format price with appropriate decimals
   const fmt = (price: number | null) => price === null ? '—' : price.toFixed(price >= 1000 ? 2 : price >= 100 ? 2 : price >= 10 ? 3 : 4);
@@ -177,8 +178,7 @@ export function TradeIdeaCard({
                 <strong>Cost:</strong> 1 analysis from your quota (Free: 3/day, Pro: 350/month, Max: Unlimited).
               </p>
               <p className="font-body text-body-sm text-dark-on-surface-variant">
-                The deep analysis includes multi-timeframe bias, market structure, liquidity mapping, order flow (OB/FVG),
-                premium/discount entry zones, stop placement, targets at opposing liquidity, and R:R filtering (≥ 1.5).
+                Deep analysis provides an expanded market assessment and scenario details.
               </p>
               <p className="font-body text-body-sm text-dark-on-surface-variant italic">
                 This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
