@@ -22,7 +22,8 @@ interface TradeIdeaCardProps {
     minutesUntil?: number | null;
   } | null;
   onDeepAnalysis?: () => void;
-  showDeepAnalysisButton?: boolean;
+  showDeepAnalysisAction?: boolean;
+  deepAnalysisLoading?: boolean;
 }
 
 /**
@@ -36,7 +37,7 @@ export function TradeIdeaCard({
   direction,
   entry,
   stop,
-  targets = [],
+  targets,
   rr,
   confidence,
   bias,
@@ -46,8 +47,10 @@ export function TradeIdeaCard({
   unavailableReason,
   news,
   onDeepAnalysis,
-  showDeepAnalysisButton = true,
+  showDeepAnalysisAction = true,
+  deepAnalysisLoading = false,
 }: TradeIdeaCardProps) {
+  const safeTargets = Array.isArray(targets) ? targets.filter((target) => typeof target === 'number' && Number.isFinite(target)) : [];
   const isNewsBlocked = news?.blocked ?? false;
   const newsEvent = news?.eventTitle ? ` (${news.eventTitle})` : '';
   const updatedDate = new Date(updatedAt);
@@ -131,7 +134,7 @@ export function TradeIdeaCard({
           </div>
           <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
             <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">Target 1</p>
-            <p className="font-display text-headline-md text-dark-primary mt-gutter-xs tabular-nums">{fmt(targets[0] ?? null)}</p>
+            <p className="font-display text-headline-md text-dark-primary mt-gutter-xs tabular-nums">{fmt(safeTargets[0] ?? null)}</p>
           </div>
           <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
             <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider">R:R</p>
@@ -146,11 +149,11 @@ export function TradeIdeaCard({
         </div>
       )}
 
-      {targets.length > 1 && direction && (
+      {safeTargets.length > 1 && direction && (
         <div className="p-4 bg-dark-surface-container rounded-lg border border-dark-outline-variant">
           <p className="font-label text-label-sm text-dark-on-surface-variant uppercase tracking-wider mb-gutter-sm">Additional Targets</p>
           <div className="flex flex-wrap gap-gutter-sm">
-            {targets.slice(1).map((t, i) => (
+            {safeTargets.slice(1).map((t, i) => (
               <Chip key={i} variant="market">
                 TP{i + 2}: {fmt(t)}
               </Chip>
@@ -161,43 +164,41 @@ export function TradeIdeaCard({
 
       <div className="flex items-center justify-between pt-gutter-md border-t border-dark-outline-variant">
         <span className="font-mono text-label-sm text-dark-on-surface-variant tabular-nums">Updated {updatedTime}</span>
-        {showDeepAnalysisButton && (
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button variant="secondary-accent" size="sm" disabled={!direction}>
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
-                Deep analysis (uses 1 more analysis)
+        {showDeepAnalysisAction && <Dialog>
+          <DialogTrigger asChild>
+            <Button variant="secondary-accent" size="sm" disabled={!direction || deepAnalysisLoading}>
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">psychology</span>
+              Deep analysis (uses 1 more analysis)
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md" onClose={() => setConfirmOpen(false)}>
+            <DialogHeader>
+              <DialogTitle>Confirm Deep Analysis</DialogTitle>
+              <DialogDescription>
+                This will run a full multi-timeframe ICT/SMC analysis for <strong>{market}</strong> and save it to your history.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="p-4 space-y-4">
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
+                <strong>Cost:</strong> 1 analysis from your quota (Free: 3/day, Pro: 350/month, Max: Unlimited).
+              </p>
+              <p className="font-body text-body-sm text-dark-on-surface-variant">
+                Deep analysis provides an expanded market assessment and scenario details.
+              </p>
+              <p className="font-body text-body-sm text-dark-on-surface-variant italic">
+                This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
+              </p>
+            </div>
+            <DialogFooter>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
+                Cancel
               </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-md" onClose={() => setConfirmOpen(false)}>
-              <DialogHeader>
-                <DialogTitle>Confirm Deep Analysis</DialogTitle>
-                <DialogDescription>
-                  This will run a full multi-timeframe ICT/SMC analysis for <strong>{market}</strong> and save it to your history.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="p-4 space-y-4">
-                <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  <strong>Cost:</strong> 1 analysis from your quota (Free: 3/day, Pro: 350/month, Max: Unlimited).
-                </p>
-                <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  Deep analysis provides an expanded market assessment and scenario details.
-                </p>
-                <p className="font-body text-body-sm text-dark-on-surface-variant italic">
-                  This is a scenario outlook, not a prediction or financial advice. Markets can move either way.
-                </p>
-              </div>
-              <DialogFooter>
-                <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
-                  Cancel
-                </Button>
-                <Button variant="secondary-accent" size="sm" onClick={handleConfirmDeepAnalysis}>
-                  Run Deep Analysis
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        )}
+              <Button variant="secondary-accent" size="sm" onClick={handleConfirmDeepAnalysis}>
+                Run Deep Analysis
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>}
       </div>
     </div>
   );
