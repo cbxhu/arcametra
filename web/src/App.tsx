@@ -44,6 +44,8 @@ interface AuthContextType {
   session: Session | null;
   me: MeResponse | null;
   authReady: boolean;
+  meError: string | null;
+  retryAccountLoad: () => void;
   isResettingPassword: boolean;
   setIsResettingPassword: (v: boolean) => void;
   handleSignOut: () => Promise<void>;
@@ -65,7 +67,7 @@ function PrivateRoute({
   children: React.ReactElement;
   requireSuperAdmin?: boolean;
 }) {
-  const { session, me, authReady } = useAuthContext();
+  const { session, me, authReady, meError, retryAccountLoad } = useAuthContext();
 
   if (!authReady) {
     return null;
@@ -74,7 +76,28 @@ function PrivateRoute({
     return <Navigate to="/login" replace />;
   }
   if (!me) {
-    return <Navigate to="/login" replace />;
+    if (meError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-slate-950 px-5 py-10 text-slate-100">
+          <div className="w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-xl">
+            <h1 className="text-lg font-semibold">Unable to load your account</h1>
+            <p className="mt-2 text-sm text-slate-400">{meError}</p>
+            <button
+              type="button"
+              onClick={retryAccountLoad}
+              className="mt-5 w-full rounded-xl bg-cyan-500 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-sm text-slate-400">
+        Loading your account…
+      </div>
+    );
   }
   if (requireSuperAdmin && !me.plan.isSuperAdmin) {
     return <Navigate to="/analysis" replace />;
@@ -136,39 +159,9 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
         } else {
           setMeError(baseMsg);
         }
-        // Fail closed while /api/me is unavailable. Never fabricate fresh
-        // quota, because that makes a depleted account appear replenished.
-        // The next successful auth/session refresh will load the real DB usage.
-        setMe({
-          profile: {
-            id: sess?.user.id ?? '',
-            email: sess?.user.email ?? '',
-            telegramUserId: null,
-            createdAt: '',
-          },
-          plan: {
-            stored: 'free',
-            effective: 'free',
-            planExpiresAt: null,
-            quotaConfig: { period: 'day' as const, limit: 3 },
-            isSuperAdmin: false,
-          },
-          quota: {
-            period: new Date().toISOString().slice(0, 10),
-            periodType: 'day' as const,
-            limit: 3,
-            used: 3,
-            remaining: 0,
-            unlimited: false,
-          },
-          liveSessionQuota: {
-            windowMinutes: 60,
-            limit: 3,
-            used: 3,
-            remaining: 0,
-            unlimited: false,
-          },
-        });
+        // Do not invent account or quota data when the server is unavailable.
+        // Keep the authenticated session and let the user retry the server fetch.
+        setMe(null);
         return;
       }
     }
@@ -199,9 +192,16 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
   }, []);
 
   useEffect(() => {
+    setMe(null);
+    setMeError(null);
     if (session?.access_token) {
       void loadMe(session.access_token, session);
     }
+  }, [session, loadMe]);
+
+  const retryAccountLoad = useCallback(() => {
+    if (!session?.access_token) return;
+    void loadMe(session.access_token, session);
   }, [session, loadMe]);
 
   const handleSignOut = async () => {
@@ -213,7 +213,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     setMe(null);
   };
 
-  const value = { session, me, authReady, isResettingPassword, setIsResettingPassword, handleSignOut };
+  const value = { session, me, authReady, meError, retryAccountLoad, isResettingPassword, setIsResettingPassword, handleSignOut };
   return (
     <AuthContext.Provider value={value}>
       {children}
