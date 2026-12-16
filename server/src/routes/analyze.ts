@@ -179,7 +179,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Pre-check live session quota (in-memory, no Supabase call). Gives
       // early feedback before we spend time fetching candles and running the
       // engine.
-      const liveSessionInfo = getLiveSessionQuota(user.id, planInfo.effectivePlan);
+      const liveSessionInfo = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
       if (!liveSessionInfo.unlimited && liveSessionInfo.remaining !== null && liveSessionInfo.remaining <= 0) {
         res.status(403).json({
           error: 'session_quota_exceeded',
@@ -297,7 +297,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Consume live session quota (in-memory, no Supabase call).
-      const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.effectivePlan);
+      const liveSessionResult = consumeLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
       if (!liveSessionResult.allowed) {
         res.status(403).json({
           error: 'session_quota_exceeded',

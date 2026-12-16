@@ -74,11 +74,11 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
 
     try {
       let profile: ProfileRow;
-      let used: number;
+      let getUsage: (() => Promise<number>) | undefined;
 
       if (deps.getProfile && deps.getUsage) {
         profile = await deps.getProfile(user);
-        used = await deps.getUsage(user.id, getCurrentPeriodKey(new Date(), 'month'));
+        getUsage = () => deps.getUsage!(user.id, getCurrentPeriodKey(new Date(), 'month'));
       } else {
         const supabase = getSupabaseAdmin();
         if (!supabase) {
@@ -86,14 +86,17 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           return;
         }
         profile = await ensureProfile(supabase, user);
-        used = await getPeriodUsage(supabase, user.id, getCurrentPeriodKey(new Date(), 'month'));
+        getUsage = () => getPeriodUsage(supabase, user.id, getCurrentPeriodKey(new Date(), 'month'));
       }
 
       const planInfo = resolveEffectivePlan(profile);
+      // Super admins have no quota. Avoid reading historical usage so their
+      // dashboard always reports zero consumed rather than a misleading count.
+      const used = planInfo.isSuperAdmin ? 0 : await getUsage!();
       const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
       const periodType = planInfo.quotaConfig.period ?? 'month';
       const quota: QuotaSummary = buildQuotaSummary(period, periodType, planInfo.quotaConfig.limit, used);
-      const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.effectivePlan);
+      const liveSessionQuota = getLiveSessionQuota(user.id, planInfo.isSuperAdmin ? 'max' : planInfo.effectivePlan);
 
       const payload = {
         profile: {
