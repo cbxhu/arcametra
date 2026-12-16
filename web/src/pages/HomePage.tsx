@@ -36,11 +36,6 @@ export function HomePage() {
       <header className="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-gutter-sm">
-            <span className="neon-border-wrap rounded-DEFAULT">
-              <span className="inline-flex items-center justify-center w-9 h-9 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-              </span>
-            </span>
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
           <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden md:flex">
@@ -52,7 +47,7 @@ export function HomePage() {
           </nav>
           <div className="md:hidden">
             <button className="p-2 text-dark-on-surface-variant hover:text-dark-primary transition-colors" aria-label="Menu">
-              <span className="material-symbols-outlined text-title-md">menu</span>
+              <span className="font-display text-title-md">☰</span>
             </button>
           </div>
         </div>
@@ -66,14 +61,7 @@ export function HomePage() {
           </div>
 
           <div className="max-w-5xl mx-auto w-full text-center">
-            <div className="flex items-center justify-center gap-gutter-sm mb-gutter-md">
-              <span className="neon-border-wrap rounded-DEFAULT">
-                <span className="inline-flex items-center justify-center w-12 h-12 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                  <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-                </span>
-              </span>
-              <h1 className="font-display text-display-lg text-dark-on-surface tracking-[-1px]">Arcametra</h1>
-            </div>
+            <h1 className="font-display text-display-lg text-dark-on-surface tracking-[-1px] mb-gutter-md">Arcametra</h1>
             <p className="font-label text-label-lg text-dark-primary mb-gutter-md uppercase tracking-wider">
               Rule-based ICT/SMC chart analysis
             </p>
@@ -84,11 +72,9 @@ export function HomePage() {
             </p>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-gutter-md">
               <Button size="lg" className="w-full sm:w-auto" onClick={goToLogin}>
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">play_arrow</span>
                 Get started
               </Button>
               <Button variant="secondary" size="lg" className="w-full sm:w-auto" onClick={goToLogin}>
-                <span className="material-symbols-outlined text-title-md" aria-hidden="true">bar_chart</span>
                 Sign in
               </Button>
             </div>
@@ -102,14 +88,7 @@ export function HomePage() {
         <section id="markets" className="px-gutter-md md:px-page-margin py-section">
           <div className="max-w-7xl mx-auto">
             <div className="flex items-center justify-between gap-gutter-md mb-gutter-lg">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="neon-border-wrap rounded-DEFAULT">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">trending_up</span>
-                  </span>
-                </span>
-                <h2 className="font-headline text-headline-lg text-dark-on-surface">Live market preview</h2>
-              </div>
+              <h2 className="font-headline text-headline-lg text-dark-on-surface">Live market preview</h2>
               <span className="font-mono text-label-sm text-dark-primary">LIVE</span>
             </div>
 
@@ -118,16 +97,9 @@ export function HomePage() {
                 <Card key={market.symbol} variant="elevated" className="neon-card-glow-sm overflow-hidden">
                   <div className="p-5">
                     <div className="flex items-center justify-between gap-gutter-md mb-gutter-md">
-                      <div className="flex items-center gap-gutter-sm">
-                        <span className="neon-border-wrap rounded-DEFAULT">
-                          <span className="inline-flex items-center justify-center w-8 h-8 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                            <span className="material-symbols-outlined text-title-md" aria-hidden="true">candlestick_chart</span>
-                          </span>
-                        </span>
-                        <div>
-                          <h3 className="font-headline text-title-md text-dark-on-surface">{market.name}</h3>
-                          <p className="font-mono text-label-sm text-dark-primary">{market.symbol}</p>
-                        </div>
+                      <div>
+                        <h3 className="font-headline text-title-md text-dark-on-surface">{market.name}</h3>
+                        <p className="font-mono text-label-sm text-dark-primary">{market.symbol}</p>
                       </div>
                       <Badge variant="status-active">Live</Badge>
                     </div>
@@ -153,7 +125,6 @@ export function HomePage() {
                   </div>
                   <div className="px-5 pb-5">
                     <Button variant="secondary" fullWidth size="sm">
-                      <span className="material-symbols-outlined text-title-md" aria-hidden="true">analytics</span>
                       Analyse {market.symbol}
                     </Button>
                   </div>
@@ -167,24 +138,14 @@ export function HomePage() {
         <section className="px-gutter-md md:px-page-margin py-section bg-dark-surface-container-lowest/50">
           <div className="max-w-7xl mx-auto">
             <div className="flex items-center justify-between gap-gutter-md mb-gutter-lg">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="neon-border-wrap rounded-DEFAULT">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">verified</span>
-                  </span>
-                </span>
-                <h2 className="font-headline text-headline-lg text-dark-on-surface">What you get</h2>
-              </div>
+              <h2 className="font-headline text-headline-lg text-dark-on-surface">What you get</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
               {FEATURES.map((feature, i) => (
                 <Card key={i} variant="elevated" className="neon-card-glow-sm">
                   <div className="p-6">
-                    <div className="flex items-center gap-gutter-sm mb-gutter-sm">
-                      <span className="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">{i === 0 ? 'show_chart' : i === 1 ? 'psychology' : 'newspaper'}</span>
-                      <h3 className="font-headline text-title-md text-dark-on-surface">{feature.label}</h3>
-                    </div>
+                    <h3 className="font-headline text-title-md text-dark-on-surface mb-gutter-sm">{feature.label}</h3>
                     <p className="font-body text-body-md text-dark-on-surface-variant">{feature.text}</p>
                   </div>
                 </Card>
@@ -197,14 +158,7 @@ export function HomePage() {
         <section id="how-it-works" className="px-gutter-md md:px-page-margin py-section">
           <div className="max-w-7xl mx-auto">
             <div className="flex items-center justify-between gap-gutter-md mb-gutter-lg">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="neon-border-wrap rounded-DEFAULT">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">steps</span>
-                  </span>
-                </span>
-                <h2 className="font-headline text-headline-lg text-dark-on-surface">How it works</h2>
-              </div>
+              <h2 className="font-headline text-headline-lg text-dark-on-surface">How it works</h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
@@ -227,14 +181,7 @@ export function HomePage() {
         <section id="plans" className="px-gutter-md md:px-page-margin py-section bg-dark-surface-container-lowest/50">
           <div className="max-w-7xl mx-auto">
             <div className="flex items-center justify-between gap-gutter-md mb-gutter-lg">
-              <div className="flex items-center gap-gutter-sm">
-                <span className="neon-border-wrap rounded-DEFAULT">
-                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-DEFAULT bg-dark-surface-container-low text-dark-primary">
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">workspace_premium</span>
-                  </span>
-                </span>
-                <h2 className="font-headline text-headline-lg text-dark-on-surface">Plans</h2>
-              </div>
+              <h2 className="font-headline text-headline-lg text-dark-on-surface">Plans</h2>
               <p className="font-body text-body-sm text-dark-on-surface-variant">Payment integration (Razorpay) in progress</p>
             </div>
 
@@ -256,8 +203,7 @@ export function HomePage() {
                       '3 analyses per day',
                       '10 AI chat messages per day',
                     ].map((feature) => (
-                      <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
-                        <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
+                      <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant">
                         {feature}
                       </li>
                     ))}
@@ -286,14 +232,12 @@ export function HomePage() {
                       '20 AI chat messages per day',
                       'Telegram support bot',
                     ].map((feature) => (
-                      <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
-                        <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
+                      <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant">
                         {feature}
                       </li>
                     ))}
                   </ul>
                   <Button fullWidth size="sm" onClick={goToPlans}>
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_upward</span>
                     Upgrade to Pro
                   </Button>
                 </div>
@@ -314,14 +258,12 @@ export function HomePage() {
                       '40 AI chat messages per day',
                       'Premium Telegram channel',
                     ].map((feature) => (
-                      <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">
-                        <span className="material-symbols-outlined text-title-sm text-dark-secondary" aria-hidden="true">check</span>
+                      <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant">
                         {feature}
                       </li>
                     ))}
                   </ul>
                   <Button variant="secondary-accent" fullWidth size="sm" onClick={goToPlans}>
-                    <span className="material-symbols-outlined text-title-md" aria-hidden="true">diamond</span>
                     Upgrade to Max
                   </Button>
                 </div>
@@ -335,10 +277,7 @@ export function HomePage() {
           <div className="max-w-3xl mx-auto">
             <Card variant="elevated-accent" className="neon-card-glow text-center">
               <div className="p-8">
-                <div className="flex items-center justify-center gap-gutter-sm mb-gutter-md">
-                  <span className="material-symbols-outlined text-title-md text-dark-accent" aria-hidden="true">gavel</span>
-                  <h2 className="font-headline text-headline-md text-dark-on-surface">Honest limits</h2>
-                </div>
+                <h2 className="font-headline text-headline-md text-dark-on-surface mb-gutter-md text-center">Honest limits</h2>
                 <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-sm text-left max-w-md mx-auto list-disc list-inside">
                   <li>Analysis is rule-based code and informational only — it is not financial advice, a buy/sell signal, or a promise of profit.</li>
                   <li>Trading involves substantial risk of loss. Past results do not predict future results; you decide at your own risk.</li>
@@ -358,7 +297,6 @@ export function HomePage() {
               Sign in — your session restores automatically and you start on Free with 3 analyses per day.
             </p>
             <Button size="lg" className="w-full sm:w-auto mx-auto" onClick={goToLogin}>
-              <span className="material-symbols-outlined text-title-md" aria-hidden="true">bar_chart</span>
               Open the app
             </Button>
           </div>

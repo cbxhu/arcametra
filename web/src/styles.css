@@ -56,6 +56,12 @@
     white-space: nowrap;
     direction: ltr;
     vertical-align: middle;
+    font-family: 'Material Symbols Outlined' !important;
+    font-weight: normal;
+    font-style: normal;
+    text-transform: none;
+    letter-spacing: normal;
+    font-feature-settings: 'liga';
   }
 
   /* Neon mesh background */
