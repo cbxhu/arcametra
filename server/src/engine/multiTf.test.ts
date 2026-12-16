@@ -207,6 +207,20 @@ describe('multiTf cache', () => {
     assert.strictEqual(cached, null, 'cache miss on different lastCandleTime');
   });
 
+  it('keeps cache entries separate for different primary analysis timeframes', () => {
+    clearMultiTfCache();
+    const candles = createCandles15m(300);
+    const result15m = runMultiTfAnalysis('BTCUSDT', candles, { primaryTimeframe: '15m' });
+    const result1h = runMultiTfAnalysis('BTCUSDT', candles, { primaryTimeframe: '1h' });
+    const lastTime = candles[candles.length - 1].ts.toISOString();
+
+    setCachedMultiTfAnalysis('BTCUSDT', lastTime, result15m, undefined, undefined, '15m');
+    setCachedMultiTfAnalysis('BTCUSDT', lastTime, result1h, undefined, undefined, '1h');
+
+    assert.equal(getCachedMultiTfAnalysis('BTCUSDT', lastTime, undefined, '15m')?.fractal.primaryTimeframe, '15m');
+    assert.equal(getCachedMultiTfAnalysis('BTCUSDT', lastTime, undefined, '1h')?.fractal.primaryTimeframe, '1h');
+  });
+
   it('cache size tracked', () => {
     const candles15m = createCandles15m(100);
     const result = runMultiTfAnalysis('BTCUSDT', candles15m);
