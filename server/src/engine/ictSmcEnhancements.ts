@@ -13,6 +13,7 @@ import { analyzeIctSmc, averageTrueRange } from './ictSmc.js';
  * Lower timeframe setups are filtered by the next higher timeframe's trend.
  */
 const HTF_MAP: Record<string, string> = {
+  '1m': '15m',
   '15m': '1h',
   '1h': '4h',
   '4h': '1d',
