@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - seo/technical-seo-prerender
+      - fix/deep-analysis-response-contract
     paths:
       - "web/**"
       - "server/**"
