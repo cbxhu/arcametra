@@ -33,6 +33,7 @@ import {
   type ProfileRow,
 } from '../services/plans.js';
 import { deterministicExplanation, generateLlmExplanation } from '../services/explanations.js';
+import { fetchBiquoteOhlc } from '../services/marketData.js';
 import { llmFriendlyError } from '../lib/llm.js';
 import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 import {
@@ -83,6 +84,7 @@ interface AnalyzeResponse {
     markers: Record<string, EngineMarker[]>;
     meta: MultiTfResult['meta'];
     // Top-down liquidity model
+    fractal: MultiTfResult['fractal'];
     liquidity: {
       pools: LiquidityPool[];
       contexts: Record<string, {
@@ -241,6 +243,20 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       const lastCandleTime15m = sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString();
+      let sourceCandles1m: EngineCandle[] | undefined;
+      if (rawTimeframe === '1m') {
+        if (deps.getCandles) {
+          sourceCandles1m = await deps.getCandles(rawSymbol, '1m', 500);
+        } else {
+          const oneMinute = await fetchBiquoteOhlc(rawSymbol, '1m', 500);
+          sourceCandles1m = oneMinute.candles.map((candle) => ({ ...candle }));
+        }
+        if (!sourceCandles1m?.length) {
+          res.status(404).json({ error: 'no_data', message: 'No closed 1m candles are available for this symbol' });
+          return;
+        }
+      }
+      const lastCandleTime1m = sourceCandles1m?.[sourceCandles1m.length - 1].ts.toISOString();
 
       // Fetch calendar events from in-memory snapshot (no new fetch, no Supabase on warm reads).
       let calendarEvents: CalendarEvent[] = [];
@@ -253,16 +269,18 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Use multi-TF cache keyed by symbol|lastCandleTime15m
-      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m);
+      const cachedMultiTf = getCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, lastCandleTime1m);
       let multiTfResult: MultiTfResult;
       if (cachedMultiTf) {
         multiTfResult = cachedMultiTf;
       } else {
         multiTfResult = runMultiTfAnalysis(rawSymbol, sourceCandles15m, {
           newsEvents: calendarEvents,
-          now: lastCandleTime15m,
+          now: sourceCandles1m?.[sourceCandles1m.length - 1].ts ?? lastCandleTime15m,
+          sourceCandles1m,
+          primaryTimeframe: rawTimeframe,
         });
-        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult);
+        setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTime1m);
       }
 
       // Get the specific timeframe output for the requested analysis
@@ -363,6 +381,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           timeframes: Object.fromEntries(multiTfResult.timeframes),
           markers: Object.fromEntries(multiTfResult.markers),
           meta: multiTfResult.meta,
+          fractal: multiTfResult.fractal,
           liquidity: {
             pools: multiTfResult.liquidity.liquidityPools,
             contexts: Object.fromEntries(
