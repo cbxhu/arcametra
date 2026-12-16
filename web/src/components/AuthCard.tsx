@@ -6,8 +6,10 @@ import { Button, Input } from '../components/ui';
 
 type AuthMode = 'signin' | 'signup' | 'forgot-password' | 'verify-reset-code' | 'reset-password';
 
+const RESET_STORAGE_KEY = 'arcametra:pw-reset';
+
 export function AuthCard() {
-  const { isResettingPassword, setIsResettingPassword } = useAuthContext();
+  const { isResettingPassword, setIsResettingPassword, session } = useAuthContext();
   const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -18,6 +20,45 @@ export function AuthCard() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Persist reset flow state across remounts
+  useEffect(() => {
+    try {
+      const stored = sessionStorage.getItem(RESET_STORAGE_KEY);
+      if (stored) {
+        const { mode: storedMode, email: storedEmail } = JSON.parse(stored);
+        if (storedMode && ['verify-reset-code', 'reset-password'].includes(storedMode) && storedEmail) {
+          setMode(storedMode);
+          setEmail(storedEmail);
+        }
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }, []);
+
+  // Also initialize reset step if isResettingPassword is true and a session exists
+  useEffect(() => {
+    if (isResettingPassword && session && mode === 'signin') {
+      setMode('reset-password');
+    }
+  }, [isResettingPassword, session, mode]);
+
+  const saveResetState = useCallback((m: AuthMode, e: string) => {
+    try {
+      sessionStorage.setItem(RESET_STORAGE_KEY, JSON.stringify({ mode: m, email: e }));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const clearResetState = useCallback(() => {
+    try {
+      sessionStorage.removeItem(RESET_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   if (!isSupabaseConfigured || !supabase) {
     return (
@@ -43,10 +84,12 @@ export function AuthCard() {
     setConfirmPassword('');
     setMessage(null);
     setError(null);
-    // Leaving the reset-password flow: clear the suppress-redirect flag
-    // and sign out the session that verifyOtp may have created.
+    // Leaving the reset-password flow: clear the suppress-redirect flag,
+    // clear persisted reset state, and sign out the session that verifyOtp
+    // may have created.
     if (nextMode !== 'reset-password' && nextMode !== 'verify-reset-code') {
       setIsResettingPassword(false);
+      clearResetState();
       void supabase?.auth.signOut().catch(() => {
         // ignore signout errors during cleanup
       });
@@ -185,6 +228,7 @@ export function AuthCard() {
 
     setOtpSent(true);
     setMode('verify-reset-code');
+    saveResetState('verify-reset-code', trimmedEmail);
     setMessage(
       `We sent a 6-digit verification code to ${trimmedEmail}. Enter it below to reset your password.`,
     );
@@ -193,14 +237,14 @@ export function AuthCard() {
   /*──────────────────────────────────────────────
    * OTP (email code) — alternative login method
    *─────────────────────────────────────────────*/
-  const sendOtpCode = async (targetEmail: string) => {
+  const sendOtpCode = async (targetEmail: string, options?: { shouldCreateUser?: boolean }) => {
     setBusy(true);
     clearMessages();
 
     const { error: otpError } = await client.auth.signInWithOtp({
       email: targetEmail,
       options: {
-        shouldCreateUser: true,
+        shouldCreateUser: options?.shouldCreateUser ?? true,
         emailRedirectTo: `${window.location.origin}/login`,
       },
     });
@@ -263,6 +307,7 @@ export function AuthCard() {
       setOtpCode('');
       setOtpSent(false);
       setMode('reset-password');
+      saveResetState('reset-password', email.trim());
       setMessage('Code verified. Please enter your new password below.');
     }
   };
@@ -304,13 +349,13 @@ export function AuthCard() {
       return;
     }
 
-    setMessage('Password updated successfully. You are now signed in.');
+    // Success: clear persisted reset state, clear suppress-redirect flag,
+    // let LoginPage redirect to /workspace via onAuthStateChange.
+    clearResetState();
+    setIsResettingPassword(false);
     setNewPassword('');
     setConfirmPassword('');
-    setIsResettingPassword(false);
-
-    // Session is propagated via onAuthStateChange in AuthProvider.
-    // LoginPage auto-redirects to /workspace once session && me are ready.
+    setMessage('Password updated successfully. You are now signed in.');
   };
 
   /*──────────────────────────────────────────────
@@ -324,18 +369,19 @@ export function AuthCard() {
     if (type === 'recovery') {
       const tokenHash = params.get('token_hash');
       if (tokenHash) {
-        void client.auth.verifyOtp({ token_hash: tokenHash, type: type as any }).then(() => {
+        void client.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' }).then(() => {
           window.history.replaceState({}, document.title, window.location.pathname);
-          setMessage(
-            'Recovery link verified. You are now signed in.',
-          );
+          setIsResettingPassword(true);
+          setMode('reset-password');
+          setMessage('Recovery link verified. Please enter your new password below.');
+          saveResetState('reset-password', '');
         });
       } else {
         window.history.replaceState({}, document.title, window.location.pathname);
         setMode('forgot-password');
       }
     }
-  }, [supabase]);
+  }, [supabase, saveResetState]);
 
   /*──────────────────────────────────────────────
    * Render
@@ -614,7 +660,7 @@ export function AuthCard() {
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
               const trimmed = email.trim();
-              if (trimmed) void sendOtpCode(trimmed);
+              if (trimmed) void sendOtpCode(trimmed, { shouldCreateUser: false });
             }}>
               Resend code
             </Button>

@@ -32,7 +32,9 @@ export function LoginPage() {
   // Session exists but profile still loading (or failed) — show a spinner,
   // not the login form, so the user isn't stuck staring at a sign-in page
   // they can't use.
-  if (session && !me) {
+  // Skip the spinner during password reset so AuthCard stays mounted and
+  // shows the "Set a new password" form.
+  if (session && !me && !isResettingPassword) {
     return (
       <div className="min-h-screen flex flex-col neon-mesh-bg-auth">
         <Head title="Sign In" description="Sign in to Arcametra for ICT/SMC market analysis" path="/login" noIndex />
