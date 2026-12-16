@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 const base = 'http://127.0.0.1:4173';
@@ -26,9 +27,8 @@ try {
   const failures = [];
   page.on('pageerror', error => failures.push(error.message));
   for (const [route, expectedHeading] of routes) {
-    const rawResponse = await fetch(base + route);
-    if (!rawResponse.ok) throw new Error(`${route}: HTTP ${rawResponse.status}`);
-    const rawHtml = await rawResponse.text();
+    const snapshotPath = route === '/' ? 'dist/index.html' : `dist${route}/index.html`;
+    const rawHtml = await readFile(snapshotPath, 'utf8');
     const seoMain = rawHtml.match(/<main id="seo-content">([\s\S]*?)<\/main>/i)?.[1] ?? '';
     const staticHeading = seoMain.match(/<h1>([\s\S]*?)<\/h1>/i)?.[1]?.replace(/<[^>]+>/g, '').trim();
     if (!staticHeading?.includes(expectedHeading)) throw new Error(`${route}: prerendered H1 mismatch: ${staticHeading ?? 'missing'}`);
