@@ -62,7 +62,7 @@ describe('public pages exist, route correctly, and make no network calls', () =>
     assert.ok(app.includes('<Route path="/" element={<HomePage />}'), 'root route is HomePage');
     assert.ok(app.includes('<Route path="/privacy" element={<PrivacyPage />}'), 'privacy route present');
     assert.ok(app.includes('<Route path="/terms" element={<TermsPage />}'), 'terms route present');
-    assert.ok(app.includes('<Route path="*" element={<Navigate to="/" replace />}'), 'fallback goes to home');
+    assert.ok(app.includes('<Route path="*" element={<NotFoundPage />}'), 'fallback goes to NotFoundPage');
   });
 
   test('public page modules make no fetch/supabase/api calls', () => {

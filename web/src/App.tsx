@@ -23,6 +23,7 @@ import { AdminPage } from './pages/AdminPage';
 import { AIChatPage } from './pages/AIChatPage';
 import { LearnIctSmcBasicsPage } from './pages/LearnIctSmcBasicsPage';
 import { LearnHowArcametraAnalysesPage } from './pages/LearnHowArcametraAnalysesPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { webEnv } from './config/env';
 import {
   ApiError,
@@ -205,38 +206,57 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
   );
 }
 
+function AppRoutes() {
+  return (
+    <Routes>
+      {/* Public routes (prerendered) */}
+      <Route path="/" element={<HomePage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
+      <Route path="/refund-policy" element={<RefundPolicyPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/about" element={<AboutPage />} />
+      <Route path="/contact" element={<ContactPage />} />
+      <Route path="/learn/ict-smc-basics" element={<LearnIctSmcBasicsPage />} />
+      <Route path="/learn/how-arcametra-analyses" element={<LearnHowArcametraAnalysesPage />} />
+
+      {/* Protected routes (client-only) */}
+      <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
+      <Route path="/workspace" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
+      <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
+      <Route path="/analysis/deep" element={<PrivateRoute><DeepAnalysisPage /></PrivateRoute>} />
+      <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
+      <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
+      <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />
+      <Route path="/admin" element={<PrivateRoute requireSuperAdmin><AdminPage /></PrivateRoute>} />
+
+      {/* 404 Not Found */}
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}
+
 export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
         <div className="min-h-screen neon-mesh-bg">
-          <Routes>
-            {/* Public routes */}
-            <Route path="/" element={<HomePage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
-            <Route path="/terms" element={<TermsPage />} />
-            <Route path="/refund-policy" element={<RefundPolicyPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/contact" element={<ContactPage />} />
-            <Route path="/learn/ict-smc-basics" element={<LearnIctSmcBasicsPage />} />
-            <Route path="/learn/how-arcametra-analyses" element={<LearnHowArcametraAnalysesPage />} />
-
-            <Route path="/ai-chat" element={<PrivateRoute><AIChatPage /></PrivateRoute>} />
-            {/* Protected routes */}
-            <Route path="/workspace" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
-            <Route path="/analysis" element={<PrivateRoute><AnalysisPage /></PrivateRoute>} />
-            <Route path="/analysis/deep" element={<PrivateRoute><DeepAnalysisPage /></PrivateRoute>} />
-            <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
-            <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
-            <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />
-            <Route path="/admin" element={<PrivateRoute requireSuperAdmin><AdminPage /></PrivateRoute>} />
-
-            {/* Redirects */}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <AppRoutes />
         </div>
       </AuthProvider>
     </BrowserRouter>
   );
 }
+
+// vite-react-ssg route configuration for prerendering
+export const routes = [
+  { path: '/', exact: true },
+  { path: '/privacy', exact: true },
+  { path: '/terms', exact: true },
+  { path: '/refund-policy', exact: true },
+  { path: '/login', exact: true },
+  { path: '/about', exact: true },
+  { path: '/contact', exact: true },
+  { path: '/learn/ict-smc-basics', exact: true },
+  { path: '/learn/how-arcametra-analyses', exact: true },
+];

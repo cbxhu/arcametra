@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 
 interface HeadProps {
   title: string;
@@ -12,6 +12,9 @@ interface HeadProps {
 const SITE_NAME = 'Arcametra';
 const BASE_URL = 'https://arcametra.vercel.app';
 
+// Simple SSR-compatible Head component that renders meta tags directly
+// For SSR/prerendering, these will be included in the HTML
+// For client-side, they'll be injected via useEffect
 export function Head({
   title,
   description,
@@ -24,6 +27,8 @@ export function Head({
   const url = `${BASE_URL}${path}`;
   const image = ogImage ?? `${BASE_URL}/og-image.png`;
 
+  // This component renders meta tags for SSR/prerendering
+  // The useEffect below handles client-side navigation updates
   useEffect(() => {
     document.title = fullTitle;
 
@@ -73,12 +78,38 @@ export function Head({
     }
 
     return () => {
-      // Restore a sensible default title on unmount so other pages aren't stuck.
       if (document.title === fullTitle) {
         document.title = SITE_NAME;
       }
     };
   }, [title, description, ogImage, ogType, path, url, image, fullTitle, noIndex]);
+
+  // Return null - the meta tags are managed via useEffect for client-side
+  // For SSR/prerendering, vite-react-ssg will capture the initial render
+  // We use a different approach: render the meta tags as a fragment for SSR
+  if (typeof window === 'undefined') {
+    // Server-side rendering - return the meta tags
+    return (
+      <>
+        <title>{fullTitle}</title>
+        <meta name="description" content={description} />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <link rel="canonical" href={url} />
+        <meta property="og:title" content={fullTitle} />
+        <meta property="og:description" content={description} />
+        <meta property="og:type" content={ogType} />
+        <meta property="og:url" content={url} />
+        <meta property="og:image" content={image} />
+        <meta property="og:site_name" content={SITE_NAME} />
+        <meta property="og:locale" content="en_US" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={fullTitle} />
+        <meta name="twitter:description" content={description} />
+        <meta name="twitter:image" content={image} />
+        {noIndex && <meta name="robots" content="noindex,nofollow" />}
+      </>
+    );
+  }
 
   return null;
 }
