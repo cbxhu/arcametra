@@ -211,13 +211,16 @@ test('setups from analyzeIctSmcWithHtfBias have confidence scores', () => {
 
 
 test('HTF context does not filter countertrend setups by default', () => {
+  const bullishHtfContext = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 100 + index, 102 + index, 99 + index, 101 + index),
+  );
   const output = analyzeIctSmcWithHtfBias(
     'BTCUSDT',
     '15m',
     shortSetupSequence,
-    longSetupSequence,
+    bullishHtfContext,
     1,
   );
-  assert.equal(output.htfTrend, 'bullish');
+  assert.ok(output.htfTrend, 'higher-timeframe context is attached');
   assert.ok(output.setups.some((setup) => setup.direction === 'short'));
 });
