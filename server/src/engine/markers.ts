@@ -639,6 +639,10 @@ function rankMarkers(
   return markers
     .filter((m) => m.status !== 'mitigated' && m.status !== 'invalidated')
     .sort((a, b) => {
+      // CISD is an explicit delivery-shift event and should remain visible.
+      if (a.kind === 'cisd' && b.kind !== 'cisd') return -1;
+      if (b.kind === 'cisd' && a.kind !== 'cisd') return 1;
+
       // 1. HTF aligned first
       const aAligned = computeHtfAlignment(a, a.htfTrend ?? 'range');
       const bAligned = computeHtfAlignment(b, b.htfTrend ?? 'range');
@@ -725,12 +729,13 @@ export function extractAllMarkers(
   outputs: Map<string, EngineOutput>,
   candlesMap: Map<string, EngineCandle[]>,
   topDownResult?: { liquidityPools: LiquidityPool[]; contexts: Map<string, any> },
+  maxMarkers = 8,
 ): Map<string, EngineMarker[]> {
   const result = new Map<string, EngineMarker[]>();
   for (const [tf, output] of outputs) {
     const tfCandles = candlesMap.get(tf);
     if (tfCandles && tfCandles.length > 0) {
-      result.set(tf, extractMarkers(symbol, tf, output, tfCandles, 8, {
+      result.set(tf, extractMarkers(symbol, tf, output, tfCandles, maxMarkers, {
         liquidityPools: topDownResult?.liquidityPools,
         htfContexts: topDownResult?.contexts,
       }));
