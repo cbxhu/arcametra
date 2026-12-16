@@ -12,5 +12,6 @@
 - [Terms](https://arcametra.vercel.app/terms)
 - [Privacy](https://arcametra.vercel.app/privacy)
 - [Contact](https://arcametra.vercel.app/contact)
+- [Refund Policy](https://arcametra.vercel.app/refund-policy)
 - [ICT/SMC Basics](https://arcametra.vercel.app/learn/ict-smc-basics)
 - [How Arcametra Analyses](https://arcametra.vercel.app/learn/how-arcametra-analyses)

@@ -1,7 +1,19 @@
 import { Link } from 'react-router-dom';
 import { Head } from '../components/Head';
 import { Card } from '../components/ui';
-import { Footer } from '../components/Footer';
+
+const articleJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: 'How Arcametra Analyses Work',
+  description: 'Deep dive into the Arcametra ICT/SMC engine pipeline: data ingestion, multi-timeframe aggregation, structure detection, liquidity mapping, and entry model generation.',
+  url: 'https://arcametra.vercel.app/learn/how-arcametra-analyses',
+  author: { '@type': 'Organization', name: 'Arcametra' },
+  publisher: { '@type': 'Organization', name: 'Arcametra', logo: { '@type': 'ImageObject', url: 'https://arcametra.vercel.app/favicon.ico' } },
+  datePublished: '2026-12-16',
+  dateModified: '2026-12-16',
+  mainEntityOfPage: { '@type': 'WebPage', '@id': 'https://arcametra.vercel.app/learn/how-arcametra-analyses' },
+};
 
 export function LearnHowArcametraAnalysesPage() {
   return (
@@ -10,6 +22,7 @@ export function LearnHowArcametraAnalysesPage() {
         title="How Arcametra Analyses Work"
         description="Deep dive into the Arcametra ICT/SMC engine pipeline: data ingestion, multi-timeframe aggregation, structure detection, liquidity mapping, and entry model generation."
         path="/learn/how-arcametra-analyses"
+        jsonLd={articleJsonLd}
       />
 
       <header className="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90">
@@ -51,8 +64,8 @@ export function LearnHowArcametraAnalysesPage() {
           <div className="p-6 flex flex-col gap-gutter-md">
             <h2 className="font-headline text-title-md text-dark-on-surface">1. Data Ingestion</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant leading-relaxed">
-              Market data comes from <strong className="text-dark-on-surface">biquote.io</strong> — a free, no-API-key feed
-              sourced from MetaTrader 5. It provides OHLCV candles for all 7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY)
+              Market data comes from <strong className="text-dark-on-surface">third-party market data providers</strong> —
+              free, no-API-key feeds sourced from MetaTrader 5. They provide OHLCV candles for all 7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY)
               across timeframes 1m, 15m, 1h, 4h, 1d. The server fetches candles via REST and streams real-time updates via SignalR.
             </p>
           </div>
@@ -157,8 +170,7 @@ export function LearnHowArcametraAnalysesPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">Important Limitations</h2>
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
               <li>Analysis is deterministic code — not a person forecasting markets</li>
-              <li>Data from biquote.io can be delayed, missing, or wrong</li>
-              <li>Free-tier hosting may sleep or be briefly unavailable</li>
+              <li>Data from third-party market data providers can be delayed, missing, or wrong</li>
               <li>No guarantees about accuracy, availability, or any trading outcome</li>
               <li>This is informational only — not financial advice</li>
             </ul>

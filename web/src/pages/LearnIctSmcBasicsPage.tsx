@@ -1,7 +1,19 @@
 import { Link } from 'react-router-dom';
 import { Head } from '../components/Head';
 import { Card } from '../components/ui';
-import { Footer } from '../components/Footer';
+
+const articleJsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'Article',
+  headline: 'ICT/SMC Basics',
+  description: 'Learn the fundamentals of ICT (Inner Circle Trader) and SMC (Smart Money Concepts) market structure analysis: FVG, OB, liquidity, BOS/CHoCH.',
+  url: 'https://arcametra.vercel.app/learn/ict-smc-basics',
+  author: { '@type': 'Organization', name: 'Arcametra' },
+  publisher: { '@type': 'Organization', name: 'Arcametra', logo: { '@type': 'ImageObject', url: 'https://arcametra.vercel.app/favicon.ico' } },
+  datePublished: '2026-12-16',
+  dateModified: '2026-12-16',
+  mainEntityOfPage: { '@type': 'WebPage', '@id': 'https://arcametra.vercel.app/learn/ict-smc-basics' },
+};
 
 export function LearnIctSmcBasicsPage() {
   return (
@@ -10,6 +22,7 @@ export function LearnIctSmcBasicsPage() {
         title="ICT/SMC Basics"
         description="Learn the fundamentals of ICT (Inner Circle Trader) and SMC (Smart Money Concepts) market structure analysis: FVG, OB, liquidity, BOS/CHoCH."
         path="/learn/ict-smc-basics"
+        jsonLd={articleJsonLd}
       />
 
       <header className="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90">
@@ -87,7 +100,7 @@ export function LearnIctSmcBasicsPage() {
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
               <li>Multi-timeframe aggregation (15m, 1h, 4h, 1d) to determine higher-timeframe bias</li>
               <li>Algorithmic swing detection (confirmed highs/lows) on each timeframe</li>
-              <li>BOS/CHoCH detection with validation (displacement, volume confirmation)</li>
+              <li>BOS/CHoCH detection with validation (displacement)</li>
               <li>Order Block and Fair Value Gap identification with mitigation tracking</li>
               <li>Liquidity pool mapping (buy-side and sell-side) with status tracking (untouched, swept, taken)</li>
               <li>Entry model generation: entry zone (discount/premium), stop loss (beyond invalidation), targets (opposing liquidity)</li>
@@ -101,8 +114,7 @@ export function LearnIctSmcBasicsPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">Important Limitations</h2>
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
               <li>Analysis is deterministic code applied to candlestick data — not a person forecasting markets</li>
-              <li>Data comes from biquote.io (free, no API key) and can be delayed, missing, or wrong</li>
-              <li>Free-tier hosting (Render, Vercel) may sleep or be briefly unavailable</li>
+              <li>Data comes from third-party market data providers and can be delayed, missing, or wrong</li>
               <li>No guarantees about accuracy, availability, or any trading outcome</li>
               <li>This is informational only — not financial advice</li>
             </ul>

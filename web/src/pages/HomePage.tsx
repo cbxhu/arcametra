@@ -398,6 +398,24 @@ export function HomePage() {
           </div>
         </section>
 
+        {/* Learn More */}
+        <section className="px-gutter-md md:px-page-margin py-section bg-dark-surface-container-lowest/50">
+          <div className="max-w-3xl mx-auto text-center">
+            <h2 className="font-headline text-headline-lg text-dark-on-surface mb-gutter-md">Want to learn more?</h2>
+            <p className="font-body text-body-md text-dark-on-surface-variant mb-gutter-xl">
+              Deepen your understanding of ICT/SMC concepts and how Arcametra applies them.
+            </p>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-gutter-md">
+              <Link to="/learn/ict-smc-basics" className="neon-gradient-btn px-6 py-3 rounded-full text-dark-on-primary font-label text-label-lg w-full sm:w-auto">
+                ICT/SMC Basics
+              </Link>
+              <Link to="/learn/how-arcametra-analyses" className="bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary rounded-full px-6 py-3 font-label text-label-lg w-full sm:w-auto transition-colors duration-state-change ease-state-change">
+                How Analyses Work
+              </Link>
+            </div>
+          </div>
+        </section>
+
         {/* Final CTA */}
         <section className="px-gutter-md md:px-page-margin py-section">
           <div className="max-w-2xl mx-auto text-center">

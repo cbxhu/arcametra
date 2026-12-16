@@ -6,6 +6,8 @@ const FOOTER_LINKS = [
   { path: '/terms', label: 'Terms of Service' },
   { path: '/refund-policy', label: 'Refund Policy' },
   { path: '/contact', label: 'Contact' },
+  { path: '/learn/ict-smc-basics', label: 'ICT/SMC Basics' },
+  { path: '/learn/how-arcametra-analyses', label: 'How Analyses Work' },
 ];
 
 export function Footer() {
@@ -15,7 +17,7 @@ export function Footer() {
         <p className="font-body text-body-sm text-dark-on-surface-variant">
           Charting by TradingView Lightweight Charts · Not financial advice.
         </p>
-        <div className="flex items-center gap-gutter-md font-body text-body-sm text-dark-on-surface-variant">
+        <div className="flex flex-wrap items-center gap-gutter-md font-body text-body-sm text-dark-on-surface-variant">
           {FOOTER_LINKS.map((link, i) => (
             <React.Fragment key={link.path}>
               {i > 0 && <span className="text-dark-outline-variant">·</span>}

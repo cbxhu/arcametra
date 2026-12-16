@@ -7,6 +7,7 @@ interface HeadProps {
   ogType?: 'website' | 'article';
   path?: string;
   noIndex?: boolean;
+  jsonLd?: Record<string, unknown>;
 }
 
 const SITE_NAME = 'Arcametra';
@@ -22,6 +23,7 @@ export function Head({
   ogType = 'website',
   path = '/',
   noIndex = false,
+  jsonLd,
 }: HeadProps) {
   const fullTitle = title === SITE_NAME ? SITE_NAME : `${title} | ${SITE_NAME}`;
   const url = `${BASE_URL}${path}`;
@@ -77,12 +79,29 @@ export function Head({
       robotsMeta.remove();
     }
 
+    // JSON-LD
+    if (jsonLd) {
+      let jsonLdScript = document.querySelector('script[type="application/ld+json"][data-page]');
+      if (!jsonLdScript) {
+        jsonLdScript = document.createElement('script');
+        jsonLdScript.setAttribute('type', 'application/ld+json');
+        jsonLdScript.setAttribute('data-page', 'true');
+        document.head.appendChild(jsonLdScript);
+      }
+      jsonLdScript.textContent = JSON.stringify(jsonLd);
+    } else {
+      const existingJsonLd = document.querySelector('script[type="application/ld+json"][data-page]');
+      if (existingJsonLd) {
+        existingJsonLd.remove();
+      }
+    }
+
     return () => {
       if (document.title === fullTitle) {
         document.title = SITE_NAME;
       }
     };
-  }, [title, description, ogImage, ogType, path, url, image, fullTitle, noIndex]);
+  }, [title, description, ogImage, ogType, path, url, image, fullTitle, noIndex, jsonLd]);
 
   // Return null - the meta tags are managed via useEffect for client-side
   // For SSR/prerendering, vite-react-ssg will capture the initial render
@@ -107,6 +126,9 @@ export function Head({
         <meta name="twitter:description" content={description} />
         <meta name="twitter:image" content={image} />
         {noIndex && <meta name="robots" content="noindex,nofollow" />}
+        {jsonLd && (
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+        )}
       </>
     );
   }
