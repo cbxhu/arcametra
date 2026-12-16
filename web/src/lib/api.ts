@@ -237,7 +237,7 @@ export interface MultiTfLiquidity {
 
 export interface MultiTfFractalConcept {
   id: string;
-  kind: 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level' | 'breaker' | 'premium' | 'discount' | 'equilibrium' | 'session_level' | 'internal_trigger' | 'cisd' | 'swing' | 'equal_level' | 'pd_array';
+  kind: 'structure' | 'order_block' | 'fair_value_gap' | 'liquidity' | 'level' | 'breaker' | 'premium' | 'discount' | 'equilibrium' | 'session_level' | 'internal_trigger' | 'cisd' | 'mss' | 'swing' | 'equal_level' | 'pd_array';
   timeframe: string;
   priceHigh: number;
   priceLow: number;
