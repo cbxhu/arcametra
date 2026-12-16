@@ -218,8 +218,9 @@ export function makeMultiTfCacheKey(
   symbol: string,
   lastCandleTime15m: string,
   lastCandleTime1m?: string,
+  primaryTimeframe = '15m',
 ): string {
-  return `mtf:${symbol}:${lastCandleTime15m}:${lastCandleTime1m ?? 'no-1m'}`;
+  return `mtf:${symbol}:${primaryTimeframe}:${lastCandleTime15m}:${lastCandleTime1m ?? 'no-1m'}`;
 }
 
 /**
@@ -239,8 +240,9 @@ export function getCachedMultiTfAnalysis(
   symbol: string,
   lastCandleTime15m: string,
   lastCandleTime1m?: string,
+  primaryTimeframe = '15m',
 ): MultiTfResult | null {
-  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m, lastCandleTime1m);
+  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m, lastCandleTime1m, primaryTimeframe);
   const entry = multiTfCache.get(key);
   if (!entry || Date.now() >= entry.expiry) {
     multiTfCache.delete(key);
@@ -255,8 +257,9 @@ export function setCachedMultiTfAnalysis(
   result: MultiTfResult,
   ttlMs = DEFAULT_TTL_MS,
   lastCandleTime1m?: string,
+  primaryTimeframe = result.fractal.primaryTimeframe,
 ): void {
-  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m, lastCandleTime1m);
+  const key = makeMultiTfCacheKey(symbol, lastCandleTime15m, lastCandleTime1m, primaryTimeframe);
   multiTfCache.set(key, { result, expiry: Date.now() + ttlMs });
 }
 
