@@ -7,7 +7,7 @@ Paste this into any new Claude conversation to get up to speed instantly.
 ## 1. Project Identity
 
 **Arcametra** — an ICT/SMC (Inner Circle Trader / Smart Money Concepts) trading signal web app.
-Users view live charts for 7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY), get AI-driven analysis with entry/stop/target/RR, real-time streaming charts, news/calendar, and admin panel.
+Users view live charts for 7 markets (XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY), get AI-driven analysis with entry/stop/target/RR, real-time streaming charts, news/calendar, AI chat, and admin panel.
 
 **Deploy:** Render (server) + Vercel (web) + Supabase (auth + DB).
 
@@ -32,7 +32,7 @@ docs/         knowledge/
 - Email + password sign-up/sign-in (primary — no verification code needed each login)
 - OTP email code as alternative login method
 - Google OAuth
-- Forgot password → reset link → new password
+- **Forgot password → email code → verify → new password screen** (`reset-password` mode in AuthCard.tsx)
 - Session persistence: cached Supabase session auto-redirects logged-in users from `/login` to `/analysis`
 - User profiles with `plan`, `is_super_admin`, `is_banned`, `banned_at`, `banned_reason`
 - Banned users rejected from all `/api` routes
@@ -84,6 +84,7 @@ docs/         knowledge/
 ### Admin (Phase 1)
 - Admin dashboard: Overview tab (users by plan, signups 24h/7d, active trials, trials ending 7d, analyses used this month, pending payment reviews, last /tick time, last payments-cron run), Users tab (search by email, filter by plan/banned/trial, paginated 20, detail view with plan/trial end/plan expiry/quota used/ban state/created/last seen/last 10 payments/admin notes 500 chars, actions: change plan, extend N days, reset quota, ban/unban, revoke sessions, add note — all with reason + audit), Audit tab (filter by admin/action/date, paginated, CSV export)
 - Granular permissions: users.read, users.plan, users.ban, users.quota, payments.review, config.write, health.read, audit.read, admins.manage (super only). `requirePermission(x)` middleware on every route, default deny.
+- **Blanket super-admin middleware** on all `/api/admin` routes (applied in `app.ts`)
 - Every write needs a reason (min 5 chars) and writes audit_log (who, action, target, before/after, reason, time, ip).
 - Dangerous actions need confirm step in UI. Plan grants capped at 365 days unless super admin. Rate-limited admin writes.
 - No impersonation. Super admin = verified email equals `SUPER_ADMIN_EMAIL`. Nobody can edit, ban, demote, or delete super admin.
@@ -129,8 +130,9 @@ docs/         knowledge/
 - Trade Idea card: direction, entry, stop, targets, RR, confidence, bias, updated time (local)
 - Explanation card: template-generated from engine fields only (max 6 sentences, no free-form AI)
 - Deep Analysis page: `/analysis/deep` with full-screen chart + collapsible sections (Market Structure, Liquidity, Order Flow, Risk Management)
-- Footer disclaimer: "Not financial advice. Chart powered by biquote.io data. Trade ideas use separate market data and can differ slightly from the chart prices. This is a scenario outlook, not a prediction or financial advice. Markets can move either way."
+- Footer disclaimer: "Not financial advice. Chart powered by market data providers. Trade ideas use separate market data and can differ slightly from the chart prices. This is a scenario outlook, not a prediction or financial advice. Markets can move either way."
 - **Server:** `GET /api/market-overview?market=XAUUSD` — NOT quota-gated, auth required, ETag/304, gzip
+- **`POST /api/market-overview/analyze-chart`** — auth required, quota-gated, returns `{ overview, quota, liveSessionQuota }`
 - Recompute only on 15m candle close via existing cron tick (`/api/cron/tick`)
 - All markets use biquote.io (free, no API key, 15,000 req/min per IP, CORS open)
 - Rate limiting protection: single SignalR connection per symbol/timeframe on server (max 35 connections for 7 markets × 5 timeframes), clients multiplexed via WebSocket
@@ -155,14 +157,27 @@ docs/         knowledge/
 - **Terms of Service** (`/terms`) — updated tier structure, Razorpay instead of crypto
 - **Refund Policy** (`/refund-policy`) — no refunds on any payments; all Pro/Max payments final
 
-### Telegram
+### Telegram (by plan)
+- **Free:** separate Telegram bot link for agent requests + channel access
+- **Pro:** Telegram support bot (`t.me/detritech_connectsbot`) + channel access
+- **Max:** Premium Telegram channel (`t.me/ARCAMETRA`) + channel access
+- **Telegram linking:** single-use code via `/api/me/telegram/link-code`, redeem via `/api/telegram/link` (bot secret), entitlement via `/api/telegram/entitlement` (bot secret)
+- Bot routers mounted before auth middleware; user routers mounted after auth middleware
+- Rate limits: link-code 3/hr per user; bot endpoints 60/min per IP
 - Contact form → Telegram bot (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CONTACT_CHAT_ID`)
-- **Free tier:** separate Telegram bot link for agent requests
-- **Pro tier:** `t.me/detritech_connectsbot`
-- **Max tier:** `t.me/ARCAMETRA`
 
 ### Pages (React Router)
 `/login`, `/analysis`, `/analysis/deep`, `/news`, `/profile`, `/plans`, `/ai-chat`, `/about`, `/contact`, `/admin` (super admin only), `/` (home), `/privacy`, `/terms`, `/refund-policy`
+
+### SEO / AI SEO
+- Canonical domain: `https://arcametra.vercel.app`
+- `sitemap.xml` — 8 public pages (`/`, `/about`, `/contact`, `/privacy`, `/terms`, `/refund-policy`, `/learn/ict-smc-basics`, `/learn/how-arcametra-analyses`)
+- `robots.txt` — AI bot allow rules, Disallow for private routes
+- `llms.txt` — AI-friendly description + page links + Refund Policy
+- JSON-LD: Organization, WebSite, SoftwareApplication, FAQPage, Article (learn pages)
+- Per-page metadata via `Head` component (title, description, canonical, OG, Twitter; noindex for private routes)
+- Learn pages: `/learn/ict-smc-basics`, `/learn/how-arcametra-analyses`
+- Home page FAQ section (5 Q&As matching FAQ JSON-LD)
 
 ---
 
@@ -173,6 +188,7 @@ docs/         knowledge/
 - `POST /api/contact` (Telegram forward)
 - `GET /api/cron/tick`, `GET /api/cron/payments`, `GET /api/cron/news`, `GET /api/cron/downgrade` (x-cron-secret)
 - `GET /api/calendar` (economic calendar, no auth required)
+- `GET /api/telegram/entitlement?telegramUserId=` (bot secret header)
 
 **Auth required:**
 - `GET /api/me`
@@ -186,9 +202,16 @@ docs/         knowledge/
 - `GET /api/signal-outcomes`, `GET /api/signal-outcomes/stats`, `POST /api/signal-outcomes/:id/check`
 - `POST /api/chat` (tier-based daily caps: Free 10, Pro 20, Max 40)
 - `GET /api/market-overview` (7-market overview, NOT quota-gated)
+- `POST /api/market-overview/analyze-chart` (quota-gated analyze-chart)
+- `POST /api/me/telegram/link-code` (create single-use link code)
+- `DELETE /api/me/telegram` (unlink Telegram)
 - `GET /api/realtime` (WebSocket for real-time candle streaming)
 
-**Admin (permission-gated):**
+**Bot secret protected (x-bot-secret):**
+- `POST /api/telegram/link` (redeem code, link Telegram user ID)
+- `GET /api/telegram/entitlement` (plan + entitlement for Telegram user ID)
+
+**Admin (permission-gated, super-admin required on all routes):**
 - `GET /api/admin/admins`, `POST /api/admin/admins` (admins.manage)
 - `GET /api/admin/users`, `GET /api/admin/users/:id` (users.read)
 - `PUT /api/admin/users/:id/plan` (users.plan)
@@ -220,6 +243,7 @@ docs/         knowledge/
 | `FRED_API_KEY` | No | Economic calendar actuals (optional) |
 | `TELEGRAM_BOT_TOKEN` | No | Contact form |
 | `TELEGRAM_CONTACT_CHAT_ID` | No | Contact form |
+| `TELEGRAM_BOT_SECRET` | Yes | Bot secret for Telegram link/entitlement endpoints |
 | `SUPER_ADMIN_EMAIL` | No | Super admin email |
 | `NEWS_API_KEY` | No | News API |
 | `ALLOWED_ORIGIN` | No | CORS origins |
@@ -231,7 +255,12 @@ docs/         knowledge/
 - `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20` (crypto payments removed)
 - `PRICE_PRO_USD`, `PRICE_MAX_USD` (Razorpay pricing TBD)
 
-**Web (Vercel):** none required beyond build
+**Web (Vercel):**
+| Var | Required | Description |
+|-----|----------|-------------|
+| `VITE_TELEGRAM_CHANNEL_URL` | No | Telegram channel link (must start with https://t.me/) |
+| `VITE_TELEGRAM_FREE_BOT_URL` | No | Free bot link (must start with https://t.me/) |
+| `VITE_TELEGRAM_PRO_BOT_URL` | No | Pro bot link (must start with https://t.me/) |
 
 ---
 
@@ -246,7 +275,8 @@ docs/         knowledge/
 - `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls calendar refresh + market overview compute
 - `server/src/routes/signalOutcomes.ts` — signal outcome API
 - `server/src/routes/backtest.ts` — backtester endpoint (with `useNewsLayer` flag)
-- `server/src/routes/marketOverview.ts` — 7-market overview endpoint (not quota-gated)
+- `server/src/routes/marketOverview.ts` — 7-market overview endpoint (not quota-gated) + POST analyze-chart
+- `server/src/routes/telegram.ts` — Telegram bot link + entitlement endpoints
 - `server/src/routes/candles.ts` — candle endpoints (1m, 15m, 1h, 4h, 1d)
 - `server/src/services/marketOverview.ts` — trade idea computation per market, caching
 - `server/src/services/biquote.ts` — biquote.io REST client (candles, live ticks, calendar)
@@ -270,24 +300,30 @@ docs/         knowledge/
 - `server/src/engine/news.ts` — pure `newsState()` function
 - `server/lib/adminPermissions.ts` — permission list, role→permission map
 - `server/lib/adminPermission.ts` — `requirePermission(x)` middleware
+- `server/lib/liveSessionQuota.ts` — hourly caps aligned with plan quotas
 
 **Web:**
-- `web/src/components/MarketChart.tsx` — Lightweight Charts v5 with real-time WebSocket updates, overlays
+- `web/src/config/telegram.ts` — Telegram URLs from env, `getBotUrlForPlan(plan)`
+- `web/src/components/MarketChart.tsx` — Lightweight Charts v5 with real-time WebSocket updates, overlays, normalizeSymbol helper, autoScale reset on switch
 - `web/src/components/MarketChips.tsx` — horizontal scrollable market selector
 - `web/src/components/TradeIdeaCard.tsx` — trade idea display
 - `web/src/components/ExplanationCard.tsx` — template-generated explanation
+- `web/src/components/AuthCard.tsx` — auth: sign in, sign up, forgot password, verify-reset-code, reset-password (new password screen)
 - `web/src/components/ErrorBoundary.tsx` — React error boundary + global error handlers
 - `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs
 - `web/src/components/CalendarPanel.tsx` — economic calendar UI
 - `web/src/components/AIChat.tsx` — Groq/NVIDIA AI chat with tier caps
 - `web/src/components/ui/collapsible.tsx` — collapsible sections for Deep Analysis
+- `web/src/components/BottomNav.tsx` — mobile bottom navigation (lg:hidden)
 - `web/src/pages/NewsPage.tsx` — news + calendar tab (Calendar default)
-- `web/src/pages/AnalysisPage.tsx` — 7-market overview with custom chart, trade idea, explanation
+- `web/src/pages/AnalysisPage.tsx` — 7-market overview with custom chart, trade idea, explanation, analyze-chart button
 - `web/src/pages/DeepAnalysisPage.tsx` — full-screen chart + deep dive sections
 - `web/src/pages/AIChatPage.tsx` — AI chat page
+- `web/src/pages/ProfilePage.tsx` — profile, Telegram card with link/unlink
 - `web/src/workers/engineWorker.ts` — Web Worker for live engine
 - `web/src/lib/api.ts` — all API client functions with transforms
 - `web/src/lib/useWebLLMChat.ts` — cloud chat with Bearer auth
+- `web/src/components/Head.tsx` — per-page metadata (title, description, canonical, OG, Twitter, JSON-LD, noindex)
 - `web/src/config/markets.ts` / `web/src/config/marketOverview.ts` — 7-market config & biquote symbols
 - `web/src/types/engine.ts` — engine types for web
 
@@ -299,10 +335,10 @@ docs/         knowledge/
 
 ---
 
-## 6. Current State (HEAD = `a9e606b`)
+## 6. Current State (HEAD = `166c1f0`)
 
-- **Server:** typecheck ✅, build ✅, **261/261 tests pass**
-- **Web:** typecheck ✅, build ✅, **60/61 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue)
+- **Server:** typecheck ✅, build ✅, **265/265 tests pass**
+- **Web:** typecheck ✅, build ✅, **67/68 tests pass** (1 pre-existing `livePrice.test.ts` isolation issue)
 - **Deploy:** on `main`; Render + Vercel auto-deploy from `main`
 - **Working tree:** clean
 
@@ -321,6 +357,10 @@ docs/         knowledge/
 | `007_delete_crypto_candles.sql` | Delete crypto candles from Supabase |
 | `008_signal_outcomes.sql` | Signal outcomes table |
 | `009_admin_phase1.sql` | admins + audit_log tables with RLS |
+| `010_downgrade_analysis_usage_period.sql` | Downgrade analysis_usage to period column |
+| `011_cleanup_deprecated.sql` | Remove trial_ends_at/admin_notes columns; drop invoices/payments (crypto); add `1m` timeframe constraints; add Razorpay tables |
+| `012_fix_admin_security.sql` | Protect is_super_admin, admin_notes, is_banned, banned_reason in profile trigger |
+| `013_telegram_linking.sql` | telegram_link_codes table (user_id, code_hash, expires_at, unique user_id), RLS service_role only, cleanup function |
 
 ---
 
@@ -385,5 +425,3 @@ The flow is: biquote SignalR (`biquote.io/hubs/tick`) → Server (`biquoteSignal
 **biquote.io docs reference:** https://biquote.io/docs/
 
 ---
-
-(End of file)

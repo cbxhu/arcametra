@@ -6,7 +6,7 @@ import { Button, Card } from '../components/ui';
 import { Head } from '../components/Head';
 
 export function LoginPage() {
-  const { session, me, authReady } = useAuthContext();
+  const { session, me, authReady, isResettingPassword } = useAuthContext();
 
   // Still loading the cached session from Supabase — show a spinner, not the login form.
   if (!authReady) {
@@ -24,7 +24,8 @@ export function LoginPage() {
   }
 
   // Already logged in — skip the login page and go straight to the analysis dashboard.
-  if (session && me) {
+  // Suppress redirect while the user is in the middle of a password-reset flow.
+  if (session && me && !isResettingPassword) {
     return <Navigate to="/workspace" replace />;
   }
 

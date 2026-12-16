@@ -44,6 +44,8 @@ interface AuthContextType {
   session: Session | null;
   me: MeResponse | null;
   authReady: boolean;
+  isResettingPassword: boolean;
+  setIsResettingPassword: (v: boolean) => void;
   handleSignOut: () => Promise<void>;
 }
 
@@ -93,6 +95,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
   const [authReady, setAuthReady] = useState(!supabase);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [meError, setMeError] = useState<string | null>(null);
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -209,7 +212,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     setMe(null);
   };
 
-  const value = { session, me, authReady, handleSignOut };
+  const value = { session, me, authReady, isResettingPassword, setIsResettingPassword, handleSignOut };
   return (
     <AuthContext.Provider value={value}>
       {children}
