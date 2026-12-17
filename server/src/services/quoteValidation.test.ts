@@ -16,13 +16,23 @@ test('mocked Biquote latest API maps XAUUSD response into the internal symbol', 
   let requestedUrl = '';
   globalThis.fetch = (async (input: string | URL | Request) => {
     requestedUrl = String(input);
-    return new Response(JSON.stringify([{
-      symbol: 'XAUUSD',
-      bid: 4320.10,
-      ask: 4320.20,
-      mid: 4320.15,
-      timestamp: '2026-12-17T10:00:00.000Z',
-    }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({
+      XAUUSD: {
+        symbol: 'XAUUSD',
+        bid: 4320.10,
+        ask: 4320.20,
+        last: 0,
+        volume: 0,
+        timestamp: '2026-12-17T10:00:00.000Z',
+        source: 'ScoreCM.com',
+        exchange: 'OTC',
+        spread: 0.10,
+        mid: 4320.15,
+        stale: false,
+        quoteAgeSeconds: 1,
+        marketState: 'open',
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }) as typeof fetch;
 
   try {
@@ -34,6 +44,23 @@ test('mocked Biquote latest API maps XAUUSD response into the internal symbol', 
       mid: 4320.15,
       timestamp: '2026-12-17T10:00:00.000Z',
     });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('mocked Biquote latest API remains compatible with array payloads', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify([{
+    symbol: 'XAUUSD',
+    bid: 4320.10,
+    ask: 4320.20,
+    mid: 4320.15,
+    timestamp: '2026-12-17T10:00:00.000Z',
+  }]), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+  try {
+    const result = await fetchBiquoteLatest(['XAUUSD']);
+    assert.equal(result.XAUUSD?.mid, 4320.15);
   } finally {
     globalThis.fetch = originalFetch;
   }
