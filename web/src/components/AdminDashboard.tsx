@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
+  CreditCard,
   FileText,
   Search,
   RotateCcw,
@@ -1166,7 +1167,7 @@ export function AdminDashboard({
                       try {
                         const basePerms: string[] = ['users.read', 'health.read', 'audit.read'];
                         const perms = role === 'super_admin'
-                          ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'payments.review', 'config.write', 'admins.manage']
+                          ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'config.write', 'admins.manage']
                           : basePerms;
                         await upsertAdmin(accessToken, { email, role, permissions: perms, reason: reason.trim() });
                         (document.getElementById('new-admin-email') as HTMLInputElement).value = '';
@@ -1419,44 +1420,6 @@ function AdminUserDetailDrawer({
             </div>
           </Card>
 
-          {/* Recent Payments */}
-          {user.recentPayments.length > 0 && (
-            <Card variant="elevated" className="neon-card-glow-sm">
-              <div className="p-5 space-y-gutter-md">
-                <h4 className="font-headline text-title-md text-dark-on-surface">Recent Payments (Last 10)</h4>
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-dark-outline-variant">
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Date</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Plan</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Amount</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Network</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Status</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Tx Hash</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {user.recentPayments.map((p) => (
-                        <tr key={p.id} className="border-b border-dark-outline-variant/50 hover:bg-dark-surface-container-high/50 transition-colors duration-state-change">
-                          <td className="p-3 font-body text-body-sm text-dark-on-surface-variant">{formatDate(p.created_at)}</td>
-                          <td className="p-3">{PLAN_LABELS[p.plan] || p.plan}</td>
-                          <td className="p-3 font-mono text-mono-md tabular-nums text-dark-on-surface">{p.amount_usdt} USDT</td>
-                          <td className="p-3 font-body text-body-sm capitalize text-dark-on-surface-variant">{p.network}</td>
-                          <td className="p-3">
-                            <Badge variant={p.status === 'paid' ? 'success' : p.status === 'review' ? 'usage-accent' : 'usage'}>
-                              {p.status}
-                            </Badge>
-                          </td>
-                          <td className="p-3 font-mono text-label-sm max-w-[120px] overflow-hidden text-ellipsis text-dark-on-surface-variant">{p.tx_hash ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </Card>
-          )}
 
           {/* Actions */}
           <Card variant="elevated-tertiary" className="neon-card-glow-sm">
