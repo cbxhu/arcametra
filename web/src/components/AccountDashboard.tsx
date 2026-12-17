@@ -10,7 +10,6 @@ import {
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
 import { NewsPanel } from './NewsPanel';
-import { UpgradeCheckout } from './UpgradeCheckout';
 import { MARKET_OVERVIEW_SYMBOLS, DEFAULT_SYMBOL } from '../config/symbols';
 
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
@@ -18,7 +17,6 @@ const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
 interface AccountDashboardProps {
   accessToken: string;
   me: MeResponse;
-  onMeUpdated: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }
 
@@ -37,7 +35,6 @@ function formatDate(iso: string | null): string {
 export function AccountDashboard({
   accessToken,
   me,
-  onMeUpdated,
   onSignOut,
 }: AccountDashboardProps) {
   const [symbol, setSymbol] = useState<string>(DEFAULT_SYMBOL);
@@ -217,11 +214,6 @@ export function AccountDashboard({
 
       <NewsPanel accessToken={accessToken} />
 
-      <UpgradeCheckout
-        accessToken={accessToken}
-        currentEffectivePlan={me.plan.effective}
-        onPlanActivated={onMeUpdated}
-      />
     </section>
   );
 }
