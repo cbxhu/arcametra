@@ -156,7 +156,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
 
   /**
    * GET /api/admin/users/:id
-   * Get a single user's full details including recent payments and admin notes.
+   * Get a single user's full details including usage and admin notes.
    * Requires: users.read
    */
   router.get(
