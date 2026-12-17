@@ -263,7 +263,7 @@ export async function listAdminUsers(
 }
 
 /**
- * Gets a single user's full details including ban status, usage, recent payments, and admin notes.
+ * Gets a single user's full details including ban status, usage, and admin notes.
  * Super admins can VIEW (not modify) the super admin profile.
  */
 export async function getAdminUser(
@@ -315,31 +315,6 @@ export async function getAdminUser(
   }
 
   const limits: Record<PlanTier, number | null> = { free: 5, pro: 15, max: null };
-
-  const recent_payments: AdminPaymentRow[] = (paymentRows ?? []).map((p: unknown) => {
-    const pp = p as {
-      id: string;
-      invoice_id: string;
-      tx_hash: string;
-      network: string;
-      amount: number;
-      confirmations: number;
-      detected_at: string;
-      invoices: { plan: string; amount_usdt: number; status: string }[];
-    };
-    return {
-      id: pp.id,
-      invoice_id: pp.invoice_id,
-      tx_hash: pp.tx_hash,
-      network: pp.network,
-      amount: pp.amount,
-      confirmations: pp.confirmations,
-      detected_at: pp.detected_at,
-      invoice_plan: pp.invoices[0]?.plan ?? '',
-      invoice_amount_usdt: pp.invoices[0]?.amount_usdt ?? 0,
-      invoice_status: pp.invoices[0]?.status ?? '',
-    };
-  });
 
   return {
     id: data.id,
