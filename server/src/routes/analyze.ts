@@ -7,7 +7,7 @@ import {
   SUPPORTED_TIMEFRAMES,
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -34,6 +34,7 @@ import {
 } from '../services/plans.js';
 import { deterministicExplanation, generateDeepLlmExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { fetchBiquoteOhlc } from '../services/marketData.js';
+import { fetchBiquoteLatest } from '../services/biquote.js';
 import { llmFriendlyError } from '../lib/llm.js';
 import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 import {
@@ -299,6 +300,41 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
+      // Add a fresh top-of-book quote snapshot as execution-quality context.
+      // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
+      try {
+        const quote = (await fetchBiquoteLatest([rawSymbol]))[rawSymbol];
+        if (quote && Number.isFinite(quote.bid) && Number.isFinite(quote.ask) &&
+          quote.ask >= quote.bid && Number.isFinite(quote.mid) && quote.mid > 0) {
+          const quoteTime = new Date(quote.timestamp).getTime();
+          const ageMs = Number.isFinite(quoteTime) ? Math.max(0, Date.now() - quoteTime) : Number.MAX_SAFE_INTEGER;
+          const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
+          const spread = quote.ask - quote.bid;
+          const spreadAtrRatio = atr > 0 ? spread / atr : null;
+          const freshnessLimit = rawTimeframe === '1m' ? 90_000 : 300_000;
+          const status = ageMs > freshnessLimit ? 'stale'
+            : spreadAtrRatio !== null && spreadAtrRatio > 0.15 ? 'wide' : 'normal';
+          requestedOutput.marketQuote = {
+            bid: quote.bid,
+            ask: quote.ask,
+            mid: quote.mid,
+            spread: Number(spread.toFixed(8)),
+            spreadAtrRatio: spreadAtrRatio === null ? null : Number(spreadAtrRatio.toFixed(4)),
+            timestamp: quote.timestamp,
+            ageMs,
+            status,
+          };
+          // Widening spreads are an execution warning, not an ICT invalidation.
+          if (status === 'wide') {
+            for (const setup of requestedOutput.setups) {
+              setup.confidence = Math.max(0, setup.confidence - 8);
+            }
+          }
+        }
+      } catch (quoteError) {
+        console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
+      }
+
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
 
@@ -318,6 +354,8 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           Array.from(multiTfResult.markers.entries()).map(([tf, markers]) => [tf, markers.slice(-40)]),
         ),
         fractal: multiTfResult.fractal,
+        marketQuote: requestedOutput.marketQuote ?? null,
+        volumeAnalysis: requestedOutput.volumeAnalysis ?? null,
         liquidity: {
           pools: multiTfResult.liquidity.liquidityPools.slice(0, 40),
           contexts: Object.fromEntries(
