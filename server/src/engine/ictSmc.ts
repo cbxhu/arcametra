@@ -72,7 +72,7 @@ export interface EngineMarketQuote {
   spreadAtrRatio: number | null;
   timestamp: string;
   ageMs: number;
-  status: 'normal' | 'wide' | 'stale' | 'unavailable';
+  status: 'normal' | 'wide' | 'stale' | 'closed' | 'unavailable';
 }
 
 export interface EngineOutput {
