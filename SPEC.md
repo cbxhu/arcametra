@@ -9,13 +9,13 @@ You are building Arcametra from this spec. Several different models may work on 
 3. Work on ONE build step at a time. Do not start the next step until the current step's "done" check passes.
 4. The owner works from a phone and can only do things in web dashboards. So:
    - Put the full database schema in supabase/migrations/001_init.sql, ready to paste into the Supabase SQL editor.
-   - Create SETUP.md listing, in plain numbered steps, every account, key and dashboard setting the owner must do by hand (Supabase, Render, Vercel, Google sign-in, Gmail App Password in Supabase SMTP, Twelve Data, Etherscan, TronGrid, Telegram bot and group, LLM key, wallet addresses). Keep it updated as steps are added.
+   - Create SETUP.md listing, in plain numbered steps, every account, key and dashboard setting the owner must do by hand (Supabase, Render, Vercel, Google sign-in, Gmail App Password in Supabase SMTP, Twelve Data, Telegram bot and group, LLM key). Keep it updated as steps are added.
    - Provide .env.example files for server/ and web/ with every variable and no real values.
 5. Commit in small pieces to the main branch. Render and Vercel auto-deploy from GitHub.
 6. Free tiers only. Stop and ask before adding anything that costs money.
 7. If something in this spec is unclear or impossible, ask the owner one short question instead of guessing.
 
-Human-only tasks (the model cannot do these, so list them in SETUP.md and tell the owner when one blocks progress): creating accounts, getting API keys, running the SQL, setting env vars, connecting the repo to Render and Vercel, creating the Telegram bot, setting wallet addresses.
+Human-only tasks (the model cannot do these, so list them in SETUP.md and tell the owner when one blocks progress): creating accounts, getting API keys, running the SQL, setting env vars, connecting the repo to Render and Vercel, creating the Telegram bot.
 
 ## 1. What Arcametra is
 
@@ -53,9 +53,6 @@ arcametra/
 - ALLOWED_ORIGIN (the Vercel frontend URL, for CORS)
 - CRON_SECRET (required header on /tick and other cron endpoints)
 - TWELVEDATA_API_KEY
-- ETHERSCAN_API_KEY (Etherscan API V2 key; covers Ethereum and BNB Chain)
-- TRONGRID_API_KEY
-- WALLET_BEP20, WALLET_TRC20, WALLET_ERC20 (receiving wallet addresses)
 - PRICE_PRO_USD=10, PRICE_MAX_USD=50
 - TELEGRAM_BOT_TOKEN
 - TELEGRAM_MAX_CHAT_ID (the private group)
@@ -85,8 +82,6 @@ Enable Row Level Security on every table. The server uses the service role; brow
 - analysis_usage: user_id, month ('YYYY-MM'), count. Unique (user_id, month).
 - signals: id, symbol, timeframe, direction, entry, stop_loss, take_profit, rr, status, created_at
 - news_items: id, source, title, url, summary, markets (text[]), lean ('bullish'|'bearish'|'neutral'), importance (1-3), published_at, event_time (nullable)
-- invoices: id, user_id, plan, network ('bep20'|'trc20'|'erc20'), amount_usdt (numeric, unique among pending), wallet, status ('pending'|'paid'|'expired'|'review'), expires_at, tx_hash (unique, nullable), created_at
-- payments: id, invoice_id, tx_hash (unique), network, amount, confirmations, detected_at
 - admins: user_id, role ('super_admin'|'admin'), permissions (jsonb), created_by, created_at
 - audit_log: id, admin_id, action, target, details (jsonb), created_at
 
@@ -139,24 +134,17 @@ Pure functions: candles in, JSON out. Must be unit tested.
 - Add an "Arcametra" watermark and a "not financial advice" footer on exported images.
 - Mobile first. Keep labels inside the chart area, away from the edges.
 
-## 9. Crypto payments (non-custodial)
+## 9. Payments
 
-- No private keys on the server, ever. Only public receiving addresses.
-- Flow: user picks plan and network (BEP20, TRC20, ERC20). The server creates an invoice with a UNIQUE amount, for example 10.0137 USDT, valid for 30 minutes. The UI shows address, network and exact amount.
-- Watcher (cron-driven or webhook): look for incoming USDT transfers to the wallet.
-  - ERC20: Etherscan API V2 token-transfer endpoint (chain id 1 for Ethereum).
-  - BEP20: BNB Smart Chain public JSON-RPC (`eth_getLogs` on `Transfer` events, $0 free tier without paid Etherscan BSC plan).
-  - TRC20: TronGrid TRC20 transfers.
-- Match when ALL are true: correct token contract, destination = our wallet, amount equals a pending invoice exactly, transfer time inside the invoice window, enough confirmations. Then set the invoice to paid, activate the plan for 30 days, and save tx_hash (unique, so one transaction never pays twice).
-- Token contracts (USDT, verify against official sources before use): BEP20 0x55d398326f99059fF775485246999027B3197955 (18 decimals); ERC20 0xdAC17F958D2ee523a2206206994597C13D831ec7 (6 decimals); TRC20 TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t (6 decimals).
-- Late payment, wrong amount or ambiguous match: set invoice status to 'review' and show it in the admin dashboard. Never auto-grant on doubt.
-- ERC20 gas is expensive: show a fee warning and recommend TRC20 or BEP20.
+- Razorpay is the only supported subscription payment provider.
+- Cryptocurrency payments, wallet transfers, and on-chain payment verification are not supported.
+- Implement Razorpay checkout and verified server-side webhooks before enabling paid subscriptions.
 
 ## 10. Admin dashboard
 
-- Roles: one super_admin (from SUPER_ADMIN_EMAIL) and admins with a permissions jsonb (for example manage_users, manage_payments, manage_news, manage_admins).
+- Roles: one super_admin (from SUPER_ADMIN_EMAIL) and admins with a permissions jsonb (for example manage_users, manage_news, manage_admins).
 - Super admin can add, edit and remove admins and change their permissions. The super admin cannot be edited or removed by anyone else.
-- Admin sections: users and plans (manual grant/revoke), invoices and payments review queue, news moderation, signals, audit log.
+- Admin sections: users and plans (manual grant/revoke), news moderation, signals, audit log.
 - Every admin action is written to audit_log.
 - Admin login requires 2FA.
 - Admin checks are enforced on the server for every admin route.
@@ -197,8 +185,6 @@ Server API routes (all except /health, /tick and webhooks require a Supabase aut
 - GET /api/signals
 - GET /api/news
 - GET /api/me (profile, plan, quota left)
-- POST /api/invoices (create crypto invoice), GET /api/invoices/:id (status)
-- GET /api/cron/payments (x-cron-secret, runs payment watcher)
 - POST /api/telegram/invite (Max only)
 - /api/admin/* (admin only, permission-checked, audit-logged)
 
@@ -209,7 +195,7 @@ Server API routes (all except /health, /tick and webhooks require a Supabase aut
 3. Candle fetch, /tick, caching, /api/candles.
 4. ICT/SMC engine with unit tests.
 5. Frontend canvas chart, overlays, PNG export.
-6. Crypto invoices and payment watcher.
+6. Razorpay subscription checkout and verified webhook handling.
 7. Admin dashboard.
 8. Telegram bot for Max.
 9. News feeds and tagging.
@@ -221,7 +207,7 @@ Server API routes (all except /health, /tick and webhooks require a Supabase aut
 3. After /tick runs, candles for XAUUSD and one crypto pair are stored with no duplicates, and /api/candles returns them quickly from cache.
 4. Engine unit tests pass on sample candle data for swings, BOS/CHoCH, FVG, OB, liquidity sweeps and setups with RR >= 2.
 5. The browser draws candles with all overlays and exports a PNG that includes the watermark and disclaimer.
-6. A test invoice with a unique amount is detected from a real small USDT transfer on TRC20 or BEP20 and activates the plan once only. Wrong or late payments land in the review queue.
+6. A Razorpay sandbox payment is verified server-side and activates the correct plan once only; failed, cancelled, or invalid payments never grant access.
 7. A super admin can add, edit and remove admins and permissions, cannot be removed by others, and every action appears in the audit log.
 8. Subscribing to Max gives a single-use Telegram invite link; expiry removes the user from the group.
 9. News items are fetched, tagged and shown; high-impact events show a warning on signals.
@@ -232,7 +218,6 @@ Server API routes (all except /health, /tick and webhooks require a Supabase aut
 - Free tiers only. Warn me before adding anything that costs money.
 - Keep Supabase egress low: select only needed columns, paginate, cache.
 - Validate every input. Never trust the client for plan or quota.
-- No private keys, no custody of funds.
 - Show "Not financial advice" on signals, analysis and exported images.
 - Selling paid trading signals may fall under financial-advice regulation. Flag this for legal review before charging users.
 - Ask me before changing anything in this spec.
