@@ -76,6 +76,14 @@ export function computeSetupConfidence(
   // 5) RR >= 3 (+5): strong risk/reward
   if (setup.rr >= 3) score += 5;
 
+  // Volume is a confirmation layer, never a standalone entry trigger.
+  const volume = output.volumeAnalysis;
+  const directionMatches = volume?.candleDirection ===
+    (setup.direction === 'long' ? 'bullish' : 'bearish');
+  if (volume?.confirmsDisplacement && directionMatches) score += 8;
+  else if (volume?.relativeVolume !== null && volume?.relativeVolume !== undefined &&
+    volume.relativeVolume >= 1.5 && directionMatches) score += 4;
+
   return Math.min(100, Math.max(0, score));
 }
 
