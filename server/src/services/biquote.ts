@@ -141,18 +141,28 @@ export async function fetchBiquoteLatest(symbols: string[]): Promise<Record<stri
       return {};
     }
 
-    const data = (await res.json()) as Array<{
-      symbol: string;
+    type BiquoteLatestTick = {
+      symbol?: string;
       bid: number;
       ask: number;
       mid: number;
       timestamp: string;
-    }>;
+    };
+    // The live endpoint currently returns an object keyed by symbol
+    // (e.g. { XAUUSD: { symbol: 'XAUUSD', ... } }). Keep array support
+    // for older/provider-compatible payloads.
+    const data = (await res.json()) as
+      | Record<string, BiquoteLatestTick>
+      | BiquoteLatestTick[];
+    const ticks: Array<{ key?: string; tick: BiquoteLatestTick }> = Array.isArray(data)
+      ? data.map((tick) => ({ tick }))
+      : Object.entries(data).map(([key, tick]) => ({ key, tick }));
 
     const result: Record<string, { bid: number; ask: number; mid: number; timestamp: string }> = {};
-    for (const tick of data) {
-      // Map back to our internal symbol
-      const internalSymbol = Object.entries(BIQUOTE_SYMBOL_MAP).find(([, v]) => v === tick.symbol)?.[0];
+    for (const { key, tick } of ticks) {
+      // Prefer the provider's symbol field; use the object key as fallback.
+      const providerSymbol = tick.symbol ?? key;
+      const internalSymbol = Object.entries(BIQUOTE_SYMBOL_MAP).find(([, v]) => v === providerSymbol)?.[0];
       if (internalSymbol) {
         result[internalSymbol] = {
           bid: tick.bid,
