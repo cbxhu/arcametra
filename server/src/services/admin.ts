@@ -26,8 +26,7 @@ export interface AdminUserRow {
   admin_notes: string | null;
 }
 
-export interface AdminUserDetail extends AdminUserRow {
-}
+export type AdminUserDetail = AdminUserRow;
 
 export interface AdminListOptions {
   page?: number;
