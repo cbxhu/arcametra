@@ -395,7 +395,6 @@ export async function fetchCandles(
   return data;
 }
 
-export type PaidPlanTier = 'pro' | 'max';
 export async function runAnalysis(
   accessToken: string,
   symbol: string,
