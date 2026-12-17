@@ -542,15 +542,6 @@ test('GET /api/admin/users returns user list for super admin', async () => {
           }),
         };
       }
-      if (table === 'invoices') {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({ data: null, error: null }),
-            }),
-          }),
-        };
-      }
       if (table === 'analysis_usage') {
         return {
           select: () => ({
