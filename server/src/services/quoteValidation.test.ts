@@ -39,10 +39,9 @@ test('mocked Biquote latest API maps XAUUSD response into the internal symbol', 
     const result = await fetchBiquoteLatest(['XAUUSD']);
     assert.match(requestedUrl, /\/latest\?symbols=XAUUSD/);
     assert.deepEqual(result.XAUUSD, {
-      bid: 4320.10,
-      ask: 4320.20,
-      mid: 4320.15,
+      bid: 4320.10, ask: 4320.20, mid: 4320.15,
       timestamp: '2026-12-17T10:00:00.000Z',
+      last: null, volume: null, stale: false, quoteAgeSeconds: 1, marketState: 'open',
     });
   } finally {
     globalThis.fetch = originalFetch;
@@ -82,6 +81,8 @@ test('live quote validation accepts a fresh, narrow XAUUSD spread', () => {
   assert.equal(result?.ageMs, 5_000);
   assert.equal(result?.spread, 0.1);
   assert.equal(result?.spreadAtrRatio, 0.05);
+  assert.equal(result?.last, null);
+  assert.equal(result?.volume, null);
 });
 
 test('live quote validation marks a quote stale using the selected timeframe threshold', () => {
@@ -118,4 +119,25 @@ test('missing ATR does not reject a valid quote or invent a spread ratio', () =>
   const result = assessMarketQuote(freshQuote, '1m', 0, now);
   assert.equal(result?.status, 'normal');
   assert.equal(result?.spreadAtrRatio, null);
+});
+
+
+test('provider stale flag overrides a recent timestamp', () => {
+  assert.equal(assessMarketQuote({ ...freshQuote, stale: true }, '1m', 2, now)?.status, 'stale');
+});
+test('provider quoteAgeSeconds is enforced even when timestamp appears fresh', () => {
+  assert.equal(assessMarketQuote({ ...freshQuote, quoteAgeSeconds: 91 }, '1m', 2, now)?.status, 'stale');
+});
+test('provider marketState is preserved and closed quotes are not executable', () => {
+  const result = assessMarketQuote({ ...freshQuote, marketState: 'closed', last: 0, volume: 0 }, '15m', 2, now);
+  assert.equal(result?.status, 'closed');
+  assert.equal(result?.marketState, 'closed');
+  assert.equal(result?.last, null);
+  assert.equal(result?.volume, null);
+});
+test('positive provider last and volume values are retained', () => {
+  const result = assessMarketQuote({ ...freshQuote, last: 4320.15, volume: 123, marketState: 'open' }, '15m', 2, now);
+  assert.equal(result?.last, 4320.15);
+  assert.equal(result?.volume, 123);
+  assert.equal(result?.marketState, 'open');
 });
