@@ -294,11 +294,17 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Get the specific timeframe output for the requested analysis
-      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe);
-      if (!requestedOutput) {
+      const cachedRequestedOutput = multiTfResult.timeframes.get(rawTimeframe);
+      if (!cachedRequestedOutput) {
         res.status(500).json({ error: 'analysis_failed', message: `No analysis output for requested timeframe: ${rawTimeframe}` });
         return;
       }
+      // Never mutate cached engine output: quote-based confidence adjustments
+      // must be recalculated from the original setup score on every request.
+      const requestedOutput: EngineOutput = {
+        ...cachedRequestedOutput,
+        setups: cachedRequestedOutput.setups.map((setup) => ({ ...setup })),
+      };
 
       // Add a fresh top-of-book quote snapshot as execution-quality context.
       // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
@@ -346,7 +352,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             zones: output.zones.slice(0, 20),
             liquidity: output.liquidity.slice(0, 20),
             structure: output.structure.slice(-20),
-            setups: output.setups.slice(0, 8),
+            setups: (tf === rawTimeframe ? requestedOutput : output).setups.slice(0, 8),
             news: output.news,
           }]),
         ),
@@ -457,7 +463,12 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         liveSessionQuota: liveSessionResult.quota,
         disclaimer: 'Not financial advice.',
         multiTf: {
-          timeframes: Object.fromEntries(multiTfResult.timeframes),
+          timeframes: Object.fromEntries(
+            Array.from(multiTfResult.timeframes.entries()).map(([tf, output]) => [
+              tf,
+              tf === rawTimeframe ? requestedOutput : output,
+            ]),
+          ),
           markers: Object.fromEntries(multiTfResult.markers),
           meta: multiTfResult.meta,
           fractal: multiTfResult.fractal,
