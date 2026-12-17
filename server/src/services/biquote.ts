@@ -121,7 +121,13 @@ function parseBiquoteOhlc(data: BiquoteOhlcResponse, limit: number): FetchResult
 /**
  * Fetches latest tick prices for multiple symbols (for live price cache)
  */
-export async function fetchBiquoteLatest(symbols: string[]): Promise<Record<string, { bid: number; ask: number; mid: number; timestamp: string }>> {
+export interface BiquoteLatestQuote {
+  bid: number; ask: number; mid: number; timestamp: string;
+  last: number | null; volume: number | null;
+  stale?: boolean; quoteAgeSeconds?: number; marketState?: string;
+}
+
+export async function fetchBiquoteLatest(symbols: string[]): Promise<Record<string, BiquoteLatestQuote>> {
   if (symbols.length === 0) return {};
 
   // biquote /api/latest accepts repeated symbols parameter
@@ -147,6 +153,8 @@ export async function fetchBiquoteLatest(symbols: string[]): Promise<Record<stri
       ask: number;
       mid: number;
       timestamp: string;
+      last?: number; volume?: number; stale?: boolean;
+      quoteAgeSeconds?: number; marketState?: string;
     };
     // The live endpoint currently returns an object keyed by symbol
     // (e.g. { XAUUSD: { symbol: 'XAUUSD', ... } }). Keep array support
@@ -158,7 +166,7 @@ export async function fetchBiquoteLatest(symbols: string[]): Promise<Record<stri
       ? data.map((tick) => ({ tick }))
       : Object.entries(data).map(([key, tick]) => ({ key, tick }));
 
-    const result: Record<string, { bid: number; ask: number; mid: number; timestamp: string }> = {};
+    const result: Record<string, BiquoteLatestQuote> = {};
     for (const { key, tick } of ticks) {
       // Prefer the provider's symbol field; use the object key as fallback.
       const providerSymbol = tick.symbol ?? key;
@@ -169,6 +177,12 @@ export async function fetchBiquoteLatest(symbols: string[]): Promise<Record<stri
           ask: tick.ask,
           mid: tick.mid,
           timestamp: tick.timestamp,
+          // Biquote uses zero as an unavailable sentinel for these fields.
+          last: Number.isFinite(tick.last) && (tick.last ?? 0) > 0 ? tick.last! : null,
+          volume: Number.isFinite(tick.volume) && (tick.volume ?? 0) > 0 ? tick.volume! : null,
+          stale: typeof tick.stale === 'boolean' ? tick.stale : undefined,
+          quoteAgeSeconds: Number.isFinite(tick.quoteAgeSeconds) && (tick.quoteAgeSeconds ?? -1) >= 0 ? tick.quoteAgeSeconds : undefined,
+          marketState: typeof tick.marketState === 'string' ? tick.marketState : undefined,
         };
       }
     }
