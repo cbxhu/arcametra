@@ -27,20 +27,6 @@ export interface AdminUserRow {
 }
 
 export interface AdminUserDetail extends AdminUserRow {
-  recent_payments: AdminPaymentRow[];
-}
-
-export interface AdminPaymentRow {
-  id: string;
-  invoice_id: string;
-  tx_hash: string;
-  network: string;
-  amount: number;
-  confirmations: number;
-  detected_at: string;
-  invoice_plan: string;
-  invoice_amount_usdt: number;
-  invoice_status: string;
 }
 
 export interface AdminListOptions {
@@ -90,9 +76,7 @@ export interface AdminOverview {
   active_trials: number;
   trials_ending_7d: number;
   analyses_this_month: number;
-  pending_payment_reviews: number;
   last_tick_at: string | null;
-  last_payments_cron_at: string | null;
 }
 
 export interface AdminServiceDeps {
@@ -319,36 +303,6 @@ export async function getAdminUser(
     .eq('month', month)
     .maybeSingle<{ count: number }>();
 
-  // Fetch last 10 payments: look up invoices by user_id, then payments by invoice_id.
-  const { data: invoiceRows } = await deps.supabase
-    .from('invoices')
-    .select('id')
-    .eq('user_id', targetUserId)
-    .order('created_at', { ascending: false })
-    .limit(10);
-
-  const invoiceIds = (invoiceRows ?? []).map((r: { id: string }) => r.id);
-
-  let paymentRows: unknown[] = [];
-  if (invoiceIds.length > 0) {
-    const { data: pr } = await deps.supabase
-      .from('payments')
-      .select(`
-        id,
-        invoice_id,
-        tx_hash,
-        network,
-        amount,
-        confirmations,
-        detected_at,
-        invoices!inner(plan, amount_usdt, status)
-      `)
-      .in('invoice_id', invoiceIds)
-      .order('detected_at', { ascending: false })
-      .limit(10);
-    paymentRows = pr ?? [];
-  }
-
   const planExpiresMs = data.plan_expires_at ? Date.parse(data.plan_expires_at) : null;
   const nowMs = Date.now();
   const isPaidActive =
@@ -402,7 +356,6 @@ export async function getAdminUser(
     monthly_usage: usageRow?.count ?? 0,
     monthly_limit: limits[effectivePlan],
     admin_notes: null,
-    recent_payments,
   };
 }
 
@@ -998,7 +951,6 @@ export async function getAdminOverview(
     { count: active_trials },
     { count: trials_ending_7d },
     { data: usageSum },
-    { count: pending_payment_reviews },
   ] = await Promise.all([
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('plan', 'free'),
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('plan', 'pro'),
@@ -1008,13 +960,11 @@ export async function getAdminOverview(
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).not('trial_ends_at', 'is', null).gt('trial_ends_at', now.toISOString()),
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).not('trial_ends_at', 'is', null).gt('trial_ends_at', now.toISOString()).lte('trial_ends_at', new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()),
     deps.supabase.from('analysis_usage').select('count').eq('month', month),
-    deps.supabase.from('invoices').select('id', { count: 'exact', head: true }).eq('status', 'review'),
   ]);
 
   // Get last tick time from marketData (would need to be passed in or we use a simple approach)
   // For now, return null - the frontend can call /api/admin/data-health for tick info
   const last_tick_at = null;
-  const last_payments_cron_at = null;
 
   return {
     users_by_plan: {
@@ -1027,9 +977,7 @@ export async function getAdminOverview(
     active_trials: active_trials ?? 0,
     trials_ending_7d: trials_ending_7d ?? 0,
     analyses_this_month: usageSum?.reduce((sum, row) => sum + (row.count ?? 0), 0) ?? 0,
-    pending_payment_reviews: pending_payment_reviews ?? 0,
     last_tick_at,
-    last_payments_cron_at,
   };
 }
 
@@ -1339,61 +1287,3 @@ export async function getServerConfig(
   };
 }
 
-/**
- * Lists pending payment reviews.
- * Requires: payments.review
- */
-export async function listPendingPayments(
-  deps: AdminServiceDeps,
-  callerId: string,
-  options: { page?: number; pageSize?: number } = {},
-): Promise<{ payments: unknown[]; total: number }> {
-  const auth = await requireAdminPermission(deps, callerId, 'payments.review');
-  if (!auth) {
-    throw new Error('permission_denied: payments.review');
-  }
-
-  const page = Math.max(1, options.page ?? 1);
-  const pageSize = Math.min(50, Math.max(1, options.pageSize ?? 20));
-  const offset = (page - 1) * pageSize;
-
-  const { data, error, count } = await deps.supabase
-    .from('invoices')
-    .select('id, user_id, plan, network, amount_usdt, wallet, status, expires_at, created_at', { count: 'exact' })
-    .eq('status', 'review')
-    .order('created_at', { ascending: false })
-    .range(offset, offset + pageSize - 1);
-
-  if (error) {
-    throw new Error(`Failed to list pending payments: ${error.message}`);
-  }
-
-  // invoices.user_id references auth.users, not profiles. Fetch emails separately.
-  const userIds = (data ?? []).map((r) => r.user_id).filter(Boolean);
-  let userEmailMap: Record<string, string> = {};
-  if (userIds.length > 0) {
-    const { data: profiles } = await deps.supabase
-      .from('profiles')
-      .select('id, email')
-      .in('id', userIds);
-    userEmailMap = Object.fromEntries((profiles ?? []).map((p: { id: string; email: string }) => [p.id, p.email]));
-  }
-
-  const payments = (data ?? []).map((row: unknown) => {
-    const r = row as { id: string; user_id: string; plan: string; network: string; amount_usdt: number; wallet: string; status: string; expires_at: string; created_at: string };
-    return {
-      id: r.id,
-      user_id: r.user_id,
-      user_email: userEmailMap[r.user_id] ?? '',
-      plan: r.plan,
-      network: r.network,
-      amount_usdt: r.amount_usdt,
-      wallet: r.wallet,
-      status: r.status,
-      expires_at: r.expires_at,
-      created_at: r.created_at,
-    };
-  });
-
-  return { payments, total: count ?? 0 };
-}
