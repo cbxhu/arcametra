@@ -78,7 +78,7 @@
 - Added weekend skipping for XAUUSD, timestamp based aggregation from 15m into 1h, 4h, and 1d candles, and unique-key upserts for duplicate safety.
 - Added `/tick` protected by `x-cron-secret`; `/api/cron/tick` remains available for grouped cron jobs.
 - Added stored candle fallback with `delayed` flags after provider failures, plus the `candles.delayed` migration column.
-- Added an authenticated first-request bootstrap: if the selected market/timeframe has no stored rows yet, `/api/candles` fetches and stores that series once so the chart can start before the first scheduled `/tick`. XAUUSD still requires `TWELVEDATA_API_KEY`; crypto candles require no wallet or paid API key.
+- Added an authenticated first-request bootstrap: if the selected market/timeframe has no stored rows yet, `/api/candles` fetches and stores that series once so the chart can start before the first scheduled `/tick`. XAUUSD still requires `TWELVEDATA_API_KEY`; crypto candles require no paid market-data API key.
 - **`GET /api/candles` now returns raw OHLCV candles only** — no `engineOutput`. Chart viewing is free and uncapped; ICT/SMC analysis is deliberately **not** included here to prevent free bypass of quota.
 - Added `GET /api/candles` validation, last 300 candle default, five minute in-memory caching, cache headers, and latest signal output.
 - Added unit coverage for provider parsing, aggregation, partial buckets, and weekend market handling.
@@ -136,7 +136,6 @@
   - `GET /api/me` — per-user cache, 60s TTL, `Cache-Control: private, max-age=60, stale-while-revalidate=30`
   - `GET /health` — 30s TTL cache, avoids Supabase probe hits from uptime monitors
   - `GET /api/admin/users` — per-query cache, 60s TTL, invalidated on plan/ban changes
-  - `GET /api/invoices` / `GET /api/invoices/:id` — 30s TTL + `Cache-Control` headers
   - `GET /api/admin/audit-log` — 60s TTL + `Cache-Control` headers
   - `GET /api/candles` — already had 5-min in-memory cache + `Cache-Control: public, max-age=300`
 - **Frontend client-side caching:**
