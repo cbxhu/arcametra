@@ -183,7 +183,6 @@ export const requireUsersRead = createRequirePermission('users.read');
 export const requireUsersPlan = createRequirePermission('users.plan');
 export const requireUsersBan = createRequirePermission('users.ban');
 export const requireUsersQuota = createRequirePermission('users.quota');
-export const requirePaymentsReview = createRequirePermission('payments.review');
 export const requireConfigWrite = createRequirePermission('config.write');
 export const requireHealthRead = createRequirePermission('health.read');
 export const requireAuditRead = createRequirePermission('audit.read');
