@@ -17,6 +17,7 @@ const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
 interface AccountDashboardProps {
   accessToken: string;
   me: MeResponse;
+  onMeUpdated: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }
 
@@ -35,6 +36,7 @@ function formatDate(iso: string | null): string {
 export function AccountDashboard({
   accessToken,
   me,
+  onMeUpdated,
   onSignOut,
 }: AccountDashboardProps) {
   const [symbol, setSymbol] = useState<string>(DEFAULT_SYMBOL);
