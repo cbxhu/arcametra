@@ -62,12 +62,6 @@ export const env = {
 
   cronSecret: normalizeSecret(process.env.CRON_SECRET, 'CRON_SECRET'),
 
-  etherscanApiKey: process.env.ETHERSCAN_API_KEY?.trim() ?? '',
-  trongridApiKey: process.env.TRONGRID_API_KEY?.trim() ?? '',
-  walletBep20: process.env.WALLET_BEP20?.trim() ?? '',
-  walletTrc20: process.env.WALLET_TRC20?.trim() ?? '',
-  walletErc20: process.env.WALLET_ERC20?.trim() ?? '',
-
   priceProUsd: parsePositiveNumber(process.env.PRICE_PRO_USD, 10),
   priceMaxUsd: parsePositiveNumber(process.env.PRICE_MAX_USD, 50),
 
