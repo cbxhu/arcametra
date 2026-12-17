@@ -396,34 +396,6 @@ export async function fetchCandles(
 }
 
 export type PaidPlanTier = 'pro' | 'max';
-export type PaymentNetwork = 'bep20' | 'trc20' | 'erc20';
-export type InvoiceStatus = 'pending' | 'paid' | 'expired' | 'review';
-
-export interface CryptoInvoice {
-  id: string;
-  plan: PaidPlanTier;
-  network: PaymentNetwork;
-  amountUsdt: number;
-  amountUsdtFormatted: string;
-  wallet: string;
-  status: InvoiceStatus;
-  isExpired: boolean;
-  expiresAt: string;
-  txHash: string | null;
-  createdAt: string;
-}
-
-export interface InvoiceResponse {
-  invoice: CryptoInvoice;
-  warning: string | null;
-  disclaimer: string;
-}
-
-export interface InvoiceListResponse {
-  invoices: CryptoInvoice[];
-  disclaimer: string;
-}
-
 export async function runAnalysis(
   accessToken: string,
   symbol: string,
@@ -439,55 +411,6 @@ export async function runAnalysis(
     body: JSON.stringify({ symbol, timeframe, ...(analysisMode === 'deep' ? { analysisMode: 'deep' } : {}) }),
   });
   const data = (await res.json()) as AnalyzeSuccessResponse & ApiErrorPayload;
-  if (!res.ok) {
-    throw new ApiError(res.status, data);
-  }
-  return data;
-}
-
-export async function createInvoice(
-  accessToken: string,
-  plan: PaidPlanTier,
-  network: PaymentNetwork,
-): Promise<InvoiceResponse> {
-  const res = await fetch(`${webEnv.apiUrl}/api/invoices`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ plan, network }),
-  });
-  const data = (await res.json()) as InvoiceResponse & ApiErrorPayload;
-  if (!res.ok) {
-    throw new ApiError(res.status, data);
-  }
-  return data;
-}
-
-export async function fetchInvoice(
-  accessToken: string,
-  invoiceId: string,
-): Promise<InvoiceResponse> {
-  const res = await fetch(`${webEnv.apiUrl}/api/invoices/${encodeURIComponent(invoiceId)}`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-  const data = (await res.json()) as InvoiceResponse & ApiErrorPayload;
-  if (!res.ok) {
-    throw new ApiError(res.status, data);
-  }
-  return data;
-}
-
-export async function fetchInvoices(accessToken: string): Promise<InvoiceListResponse> {
-  const res = await fetch(`${webEnv.apiUrl}/api/invoices`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-  const data = (await res.json()) as InvoiceListResponse & ApiErrorPayload;
   if (!res.ok) {
     throw new ApiError(res.status, data);
   }
@@ -512,15 +435,6 @@ export interface AdminUser {
 
 export interface AdminUserDetail extends AdminUser {
   admin_note: string | null;
-  recentPayments: Array<{
-    id: string;
-    plan: string;
-    network: string;
-    amount_usdt: number;
-    status: string;
-    created_at: string;
-    tx_hash: string | null;
-  }>;
 }
 
 export interface AdminListResponse {
@@ -886,7 +800,6 @@ export async function fetchExportMe(accessToken: string): Promise<{
   profile: { id: string; email: string; plan: string; created_at: string; is_super_admin: boolean } | null;
   analyses: Array<{ id: string; symbol: string; timeframe: string; explanation: string | null; created_at: string }>;
   usage: Array<{ month: string; count: number }>;
-  invoices: Array<{ id: string; plan: string; network: string; amount_usdt: number; status: string; created_at: string }>;
   exportedAt: string;
 }> {
   const res = await fetch(`${webEnv.apiUrl}/api/me/export`, {
@@ -988,9 +901,7 @@ export interface AdminOverview {
   activeTrials: number;
   trialsEndingIn7Days: number;
   analysesThisMonth: number;
-  pendingPaymentReviews: number;
   lastTickTime: string | null;
-  lastPaymentsCronTime: string | null;
 }
 
 export interface AuditLogEntry {
@@ -1014,25 +925,6 @@ export interface AuditLogResponse {
   pageSize: number;
 }
 
-export interface PendingPayment {
-  id: string;
-  user_id: string;
-  user_email: string;
-  plan: 'pro' | 'max';
-  network: string;
-  amount_usdt: number;
-  tx_hash: string | null;
-  status: string;
-  created_at: string;
-}
-
-export interface PendingPaymentsResponse {
-  items: PendingPayment[];
-  total: number;
-  page: number;
-  pageSize: number;
-}
-
 function transformAdminOverview(data: Record<string, unknown>): AdminOverview {
   const camel = toCamelCase(data);
   return {
@@ -1046,9 +938,7 @@ function transformAdminOverview(data: Record<string, unknown>): AdminOverview {
     activeTrials: (camel.activeTrials as number) ?? 0,
     trialsEndingIn7Days: (camel.trialsEndingIn7Days as number) ?? 0,
     analysesThisMonth: (camel.analysesThisMonth as number) ?? 0,
-    pendingPaymentReviews: (camel.pendingPaymentReviews as number) ?? 0,
     lastTickTime: (camel.lastTickTime as string | null) ?? null,
-    lastPaymentsCronTime: (camel.lastPaymentsCronTime as string | null) ?? null,
   };
 }
 
@@ -1174,46 +1064,6 @@ export async function fetchServerConfig(
   return data;
 }
 
-function transformPendingPayment(data: Record<string, unknown>): PendingPayment {
-  const camel = toCamelCase(data);
-  return {
-    id: (camel.id as string) ?? '',
-    user_id: (camel.userId as string) ?? '',
-    user_email: (camel.userEmail as string) ?? '',
-    plan: ((camel.plan as string) ?? 'pro') as 'pro' | 'max',
-    network: (camel.network as string) ?? '',
-    amount_usdt: (camel.amountUsdt as number) ?? 0,
-    tx_hash: (camel.txHash as string | null) ?? null,
-    status: (camel.status as string) ?? '',
-    created_at: (camel.createdAt as string) ?? '',
-  };
-}
-
-export async function fetchPendingPayments(
-  accessToken: string,
-  params?: { page?: number; pageSize?: number },
-): Promise<PendingPaymentsResponse> {
-  const searchParams = new URLSearchParams();
-  if (params?.page) searchParams.set('page', String(params.page));
-  if (params?.pageSize) searchParams.set('pageSize', String(params.pageSize));
-
-  const res = await fetch(`${webEnv.apiUrl}/api/admin/payments/pending?${searchParams.toString()}`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
-  });
-  const data = (await res.json()) as { payments: Record<string, unknown>[]; total: number } & ApiErrorPayload;
-  if (!res.ok) {
-    throw new ApiError(res.status, data);
-  }
-  return {
-    items: (data.payments || []).map(transformPendingPayment),
-    total: (data.total as number) ?? 0,
-    page: 1,
-    pageSize: 20,
-  };
-}
-
 function transformAdminUserDetail(data: Record<string, unknown>): AdminUserDetail {
   const camel = toCamelCase(data);
   return {
@@ -1231,18 +1081,6 @@ function transformAdminUserDetail(data: Record<string, unknown>): AdminUserDetai
     monthly_limit: (camel.monthlyLimit as number | null) ?? null,
     trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
     admin_note: (camel.adminNotes as string | null) ?? null,
-    recentPayments: ((camel.recentPayments as Record<string, unknown>[]) ?? []).map(p => {
-      const cp = toCamelCase(p);
-      return {
-        id: (cp.id as string) ?? '',
-        plan: (cp.invoicePlan as string) ?? '',
-        network: (cp.network as string) ?? '',
-        amount_usdt: (cp.invoiceAmountUsdt as number) ?? 0,
-        status: (cp.invoiceStatus as string) ?? '',
-        created_at: (cp.detectedAt as string) ?? '',
-        tx_hash: (cp.txHash as string | null) ?? null,
-      };
-    }),
   };
 }
 
