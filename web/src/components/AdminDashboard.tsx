@@ -583,24 +583,12 @@ export function AdminDashboard({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
                     <AdminStatCard
-                      title="Pending Payment Reviews"
-                      value={overview.pendingPaymentReviews}
-                      subtitle="Requires manual review"
-                      icon={AlertTriangle}
-                      variant={overview.pendingPaymentReviews > 0 ? 'warning' : 'default'}
-                    />
-                    <AdminStatCard
                       title="Last /tick Run"
                       value={overview.lastTickTime ? formatDateShort(overview.lastTickTime) : '—'}
                       subtitle={overview.lastTickTime ? formatDate(overview.lastTickTime) : 'No data'}
                       icon={Clock}
                     />
-                    <AdminStatCard
-                      title="Last Payments Cron"
-                      value={overview.lastPaymentsCronTime ? formatDateShort(overview.lastPaymentsCronTime) : '—'}
-                      subtitle={overview.lastPaymentsCronTime ? formatDate(overview.lastPaymentsCronTime) : 'No data'}
-                      icon={CreditCard}
-                    />
+
                   </div>
 
                   <Card variant="elevated" className="neon-card-glow-sm">
