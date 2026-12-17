@@ -35,6 +35,7 @@ import {
 import { deterministicExplanation, generateDeepLlmExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { fetchBiquoteOhlc } from '../services/marketData.js';
 import { fetchBiquoteLatest } from '../services/biquote.js';
+import { assessMarketQuote, type MarketQuoteInput } from '../services/quoteValidation.js';
 import { llmFriendlyError } from '../lib/llm.js';
 import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 import {
@@ -57,6 +58,8 @@ export interface AnalyzeRouteDeps {
   /** Explicit admin-table membership check; admins and super admins receive unlimited analysis. */
   isAdmin?: (userId: string) => Promise<boolean>;
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<EngineCandle[]>;
+  /** Injectable latest-quote source for deterministic route tests. */
+  getLatestQuote?: (symbols: string[]) => Promise<Record<string, MarketQuoteInput>>;
   runEngine?: (symbol: string, timeframe: string, candles: EngineCandle[]) => EngineOutput;
   consumeQuota?: (
     userId: string,
@@ -309,29 +312,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Add a fresh top-of-book quote snapshot as execution-quality context.
       // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
       try {
-        const quote = (await fetchBiquoteLatest([rawSymbol]))[rawSymbol];
-        if (quote && Number.isFinite(quote.bid) && Number.isFinite(quote.ask) &&
-          quote.ask >= quote.bid && Number.isFinite(quote.mid) && quote.mid > 0) {
-          const quoteTime = new Date(quote.timestamp).getTime();
-          const ageMs = Number.isFinite(quoteTime) ? Math.max(0, Date.now() - quoteTime) : Number.MAX_SAFE_INTEGER;
-          const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
-          const spread = quote.ask - quote.bid;
-          const spreadAtrRatio = atr > 0 ? spread / atr : null;
-          const freshnessLimit = rawTimeframe === '1m' ? 90_000 : 300_000;
-          const status = ageMs > freshnessLimit ? 'stale'
-            : spreadAtrRatio !== null && spreadAtrRatio > 0.15 ? 'wide' : 'normal';
-          requestedOutput.marketQuote = {
-            bid: quote.bid,
-            ask: quote.ask,
-            mid: quote.mid,
-            spread: Number(spread.toFixed(8)),
-            spreadAtrRatio: spreadAtrRatio === null ? null : Number(spreadAtrRatio.toFixed(4)),
-            timestamp: quote.timestamp,
-            ageMs,
-            status,
-          };
+        const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
+        const quote = (await quoteSource([rawSymbol]))[rawSymbol];
+        const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
+        const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
+        if (marketQuote) {
+          requestedOutput.marketQuote = marketQuote;
           // Widening spreads are an execution warning, not an ICT invalidation.
-          if (status === 'wide') {
+          if (marketQuote.status === 'wide') {
             for (const setup of requestedOutput.setups) {
               setup.confidence = Math.max(0, setup.confidence - 8);
             }
