@@ -88,29 +88,19 @@ Add these to **Render → Environment Variables** as we reach each build step:
 
 1. **Twelve Data (Step 3 — XAUUSD candles)**
    - Sign up at [twelvedata.com](https://twelvedata.com) (Free plan: 8 req/min, 800/day). Copy API key → `TWELVEDATA_API_KEY`.
-   - Crypto candles (`BTCUSDT` and `ETHUSDT`) use public Binance data with Coinbase fallback and do not need a wallet address or market-data API key.
+   - Crypto candles (`BTCUSDT` and `ETHUSDT`) use public Binance data with Coinbase fallback and do not need a market-data API key.
    - If the database has no candles yet, the first authenticated crypto chart request bootstraps that selected series; cron `/tick` should still be configured to keep all markets fresh.
    - Note: Verify Twelve Data's commercial-use terms before launching paid plans.
 2. **cron-job.org (Steps 3 & 6 — Keep-alive & polling)**
    - Create a free account at [cron-job.org](https://cron-job.org).
    - Add a job every **15 minutes** calling `GET https://<your-render-url>/tick` with header `x-cron-secret: <CRON_SECRET>`.
-   - (In Step 6) Add a job every **5–15 minutes** calling `GET https://<your-render-url>/api/cron/payments` with header `x-cron-secret: <CRON_SECRET>`.
-3. **Crypto Payments (Step 6 — Non-custodial USDT)**
-   - **Etherscan API V2**: Register at [etherscan.io](https://etherscan.io/apis) (free tier covers Ethereum chain `1` / ERC20) → `ETHERSCAN_API_KEY`.
-   - **BEP20 (BNB Smart Chain)**: Uses free public BNB Chain JSON-RPC automatically (no paid Etherscan chain add-on or extra key needed).
-   - **TronGrid**: Register at [trongrid.io](https://www.trongrid.io) (free tier) → `TRONGRID_API_KEY`.
-   - **Receiving Wallets**: Set your own public receiving addresses (never put private keys on the server):
-     - `WALLET_BEP20` (BSC USDT address)
-     - `WALLET_TRC20` (TRON USDT address)
-     - `WALLET_ERC20` (Ethereum USDT address)
-   - `PRICE_PRO_USD` = `10`, `PRICE_MAX_USD` = `50`
-4. **Super Admin (Step 7)**
+3. **Super Admin (Step 7)**
    - `SUPER_ADMIN_EMAIL` = your admin login email address.
    - Enable 2FA (TOTP) on your admin account in Supabase Auth when Step 7 is ready.
-5. **Telegram Bot & Max Group (Step 8)**
+4. **Telegram Bot & Max Group (Step 8)**
    - Message `@BotFather` on Telegram, run `/newbot`, and copy the token → `TELEGRAM_BOT_TOKEN`.
    - Create a **private Telegram Group** (not a channel), add your bot as an **Administrator** (with permission to invite and ban users), obtain the group chat ID (starts with `-100...`), and set → `TELEGRAM_MAX_CHAT_ID`.
-6. **LLM configuration (WebLLM primary, NVIDIA NIM secondary)
+5. **LLM configuration (WebLLM primary, NVIDIA NIM secondary)
    - In **Render → your server service → Environment**, add:
      - \`NVIDIA_API_KEY\` = your NVIDIA NIM API key
      - \`NVIDIA_BASE_URL\` = https://integrate.api.nvidia.com/v1 (optional; this is the default)
@@ -122,5 +112,5 @@ Add these to **Render → Environment Variables** as we reach each build step:
    - WebLLM (~500 MB, \`Llama-3.2-1B-Instruct\`) is the browser-side primary for AI chat and chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
    - NVIDIA NIM is the server-side fallback for AI chat (/api/chat), screenshot vision, chart explanation fallback, and news tagging. Chat rate limits: per-user cooldown 3s, per-user daily cap (Free 20 / Pro 60 / Max 120), shared LLM_DAILY_CAP. Super admins bypass chat caps.
    - Knowledge base: \`knowledge/arcametra.md\` is loaded once at server startup and used as the system prompt for /api/chat. Edit it to update what the assistant knows about Arcametra. See the file for editing instructions.
-7. **News API (Step 9 — Optional)**
+6. **News API (Step 9 — Optional)**
    - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.
