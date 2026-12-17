@@ -1,25 +1,26 @@
-name: SEO branch CI
+name: Arcametra CI
 
 on:
   push:
-    branches:
-      - seo/technical-seo-prerender
-      - fix/deep-analysis-final
     paths:
       - "web/**"
       - "server/**"
-      - ".github/workflows/seo-branch-ci.yml"
+      - ".github/workflows/**"
   pull_request:
     branches:
       - main
     paths:
       - "web/**"
       - "server/**"
-      - ".github/workflows/seo-branch-ci.yml"
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: arcametra-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-smoke-test:
