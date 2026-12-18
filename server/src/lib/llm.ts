@@ -533,7 +533,7 @@ const rejectedNvidiaKeySlots = new Set<number>();
 
 export interface NvidiaKeyCandidate { slot: number; apiKey: string; }
 
-export function getNvidiaKeyCandidates(keys: string[], rejectedSlots: Iterable<number> = []): NvidiaKeyCandidate[] {
+export function getNvidiaKeyCandidates(keys: readonly string[], rejectedSlots: Iterable<number> = []): NvidiaKeyCandidate[] {
   const rejected = new Set(rejectedSlots);
   return keys.map((apiKey, index) => ({ slot: index + 1, apiKey: apiKey.trim() }))
     .filter((candidate) => candidate.apiKey.length > 0 && !rejected.has(candidate.slot));
