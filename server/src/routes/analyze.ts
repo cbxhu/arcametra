@@ -364,6 +364,21 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
         if (marketQuote) {
           requestedOutput.marketQuote = marketQuote;
+          // Do not present a setup as actionable after its first target or stop
+          // has already been traded by the live market.
+          const expired = requestedOutput.setups.filter((setup) => {
+            const firstTarget = setup.targets[0];
+            if (!Number.isFinite(firstTarget)) return false;
+            return setup.direction === 'long'
+              ? quote.mid >= firstTarget || quote.mid <= setup.stop
+              : quote.mid <= firstTarget || quote.mid >= setup.stop;
+          });
+          if (expired.length > 0) {
+            requestedOutput.setups = requestedOutput.setups.filter((setup) => !expired.includes(setup));
+            console.info(
+              `[analyze] removed expired setups symbol=${rawSymbol} timeframe=${rawTimeframe} count=${expired.length} livePrice=${quote.mid}`,
+            );
+          }
           // Widening spreads are an execution warning, not an ICT invalidation.
           if (marketQuote.status === 'wide') {
             for (const setup of requestedOutput.setups) {
@@ -421,10 +436,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         },
       } as unknown as Record<string, unknown>;
 
-      const explanation = isDeepAnalysis
+      const baseExplanation = isDeepAnalysis
         ? await generateDeepLlmExplanation(requestedOutput, rawSymbol, rawTimeframe, deepAnalysisContext)
         : (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
           deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
+      const explanation = requestedOutput.setups.length === 0 && requestedOutput.marketQuote
+        ? `${baseExplanation} Any previously detected setup that had already reached its first target or stop at the latest quote has been excluded as no longer actionable.`
+        : baseExplanation;
 
       // Consume quota only after the analysis succeeded.
       let quotaResult: ConsumeQuotaResult;
