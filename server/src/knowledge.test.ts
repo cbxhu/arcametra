@@ -6,7 +6,7 @@ import {
   type PlanTier,
 } from './services/plans.js';
 import { env } from './config/env.js';
-import { CHAT_DAILY_CAPS } from './routes/chat.js';
+import { buildSystemPrompt, CHAT_DAILY_CAPS } from './routes/chat.js';
 import {
   SUPPORTED_SYMBOLS,
   SUPPORTED_TIMEFRAMES,
@@ -103,4 +103,12 @@ it('knowledge file covers the ICT/SMC terms used by the assistant', () => {
 it('knowledge file contains no retired AI provider or crypto payment claims', () => {
   assert.ok(!/groq/i.test(kb), 'knowledge file must not mention Groq');
   assert.ok(!/crypto payments|non-custodial crypto payments/i.test(kb), 'crypto payments are not supported');
+});
+
+it('AI Chat system prompt is loaded from the full knowledge file', () => {
+  const prompt = buildSystemPrompt(false);
+  for (const term of ['Arcametra', 'MSS', 'CISD', 'internal range liquidity', 'external range liquidity']) {
+    assert.ok(prompt.toLowerCase().includes(term.toLowerCase()), `AI Chat prompt should include ${term}`);
+  }
+  assert.ok(!/5 analyses\/month|BTCUSDT|crypto payments/i.test(prompt), 'AI Chat must not use the obsolete fallback knowledge');
 });
