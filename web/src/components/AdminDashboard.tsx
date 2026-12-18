@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -68,14 +68,14 @@ export function AdminDashboard({
   onSignOut: () => void;
 }) {
   // Tabs
-  const availableTabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; permission: string }[] = [
+  const availableTabs = useMemo(() => ([
     { id: 'overview', label: 'Overview', icon: LayoutDashboard, permission: 'health.read' },
     { id: 'users', label: 'Users', icon: Users, permission: 'users.read' },
     { id: 'audit', label: 'Audit Log', icon: FileText, permission: 'audit.read' },
     { id: 'health', label: 'Data Health', icon: Activity, permission: 'health.read' },
     { id: 'admins', label: 'Admins', icon: ShieldCheck, permission: 'admins.manage' },
     { id: 'config', label: 'Config', icon: Settings, permission: 'config.write' },
-  ].filter((tab) => permissions.includes(tab.permission));
+  ].filter((tab) => permissions.includes(tab.permission)) as { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; permission: string }[]), [permissions]);
   const [activeTab, setActiveTab] = useState<Tab>(() => availableTabs[0]?.id ?? 'overview');
 
   // Overview
@@ -1423,13 +1423,13 @@ function AdminUserDetailDrawer({
             <div className="p-5 space-y-gutter-md">
               <h4 className="font-headline text-title-md text-dark-error">Dangerous Actions</h4>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
-                {!user.is_super_admin && !user.is_banned && (
+                {permissions.includes('users.ban') && !user.is_super_admin && !user.is_banned && (
                   <Button variant="icon-error" size="sm" onClick={() => onBanChange(user, true)} disabled={isSaving}>
                     <Ban className="w-4 h-4" aria-hidden="true" />
                     Ban User
                   </Button>
                 )}
-                {!user.is_super_admin && user.is_banned && (
+                {permissions.includes('users.ban') && !user.is_super_admin && user.is_banned && (
                   <Button variant="icon-accent" size="sm" onClick={() => onBanChange(user, false)} disabled={isSaving}>
                     <Unlock className="w-4 h-4" aria-hidden="true" />
                     Unban User
