@@ -87,7 +87,7 @@ export async function fetchBiquoteOhlc(
     }
 
     const data = (await res.json()) as BiquoteOhlcResponse;
-    return parseBiquoteOhlc(data, limit);
+    return parseBiquoteOhlc(data, limit, timeframe);
   } catch (err) {
     return { candles: [], delayed: true, error: err instanceof Error ? err.message : 'Unknown error' };
   }
@@ -132,7 +132,7 @@ function parseBiquoteOhlc(data: BiquoteOhlcResponse, limit: number, timeframe: s
     .filter((bar) => !isBiquoteBarOpen(bar, timeframe))
     .filter((bar) => {
       const ts = Date.parse(bar.openTime);
-      const values = [bar.open, bar.high, bar.low, bar.close, bar.tickVolume];
+      const values = [bar.open, bar.high, bar.low, bar.close];
       return Number.isFinite(ts) && values.every((value) => Number.isFinite(Number(value))) &&
         Number(bar.high) >= Number(bar.low) &&
         Number(bar.open) >= Number(bar.low) && Number(bar.open) <= Number(bar.high) &&
