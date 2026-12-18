@@ -424,9 +424,7 @@ async function callGenerateContent(
         // ignore
       }
       // Do not log provider bodies: they can contain account details.
-      const keyRejected =
-        response.status === 401 ||
-        (response.status === 403 && /invalid.{0,20}api.?key|api.?key.{0,20}(invalid|expired)|unauthori[sz]ed|authentication failed/i.test(detail));
+      const keyRejected = shouldRotateNvidiaKey(response.status, detail);
       let friendlyMessage: string;
       let isRetryable = false;
       if (response.status === 429) {
@@ -554,8 +552,9 @@ export async function generateContent(options: LLMGenerateOptions): Promise<LLMG
     throw new LLMProviderError('LLM daily cap reached, try again tomorrow.', { statusCode: 429, friendly: true });
   }
 
-  const configuredKeys = env.nvidiaApiKeys.length > 0 ? env.nvidiaApiKeys : [''];
-  const candidates = env.nvidiaApiKeys.length > 0
+  const hasConfiguredKeys = env.nvidiaApiKeys.some(Boolean);
+  const configuredKeys = hasConfiguredKeys ? env.nvidiaApiKeys : [''];
+  const candidates = hasConfiguredKeys
     ? getNvidiaKeyCandidates(configuredKeys, rejectedNvidiaKeySlots)
     : [{ slot: 1, apiKey: '' }];
   if (candidates.length === 0) {
