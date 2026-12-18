@@ -69,12 +69,12 @@ test('1m candles with string isOpen flags retain completed bars', async () => {
     interval: '1m',
     bars: [
       {
-        openTime: '2026-12-18T03:10:00.000Z',
+        openTime: new Date(Math.floor(Date.now() / 60_000) * 60_000 - 60_000).toISOString(),
         open: 4300, high: 4302, low: 4299, close: 4301,
         volume: 0, tickVolume: 12, isOpen: 'false',
       },
       {
-        openTime: '2026-12-18T03:11:00.000Z',
+        openTime: new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString(),
         open: 4301, high: 4304, low: 4300, close: 4303,
         volume: 0, tickVolume: 8, isOpen: 'true',
       },
@@ -126,6 +126,34 @@ test('empty 1m provider response returns a diagnostic instead of a silent empty 
     const result = await fetchBiquoteOhlc('XAUUSD', '1m', 500);
     assert.equal(result.candles.length, 0);
     assert.match(result.error ?? '', /returned no 1m bars/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test('stale isOpen=true flags do not discard candles after their timeframe boundary', async () => {
+  const originalFetch = globalThis.fetch;
+  const intervals: Record<string, number> = {
+    '1m': 60_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
+  };
+
+  try {
+    for (const [timeframe, duration] of Object.entries(intervals)) {
+      const openTime = new Date(Date.now() - duration * 3).toISOString();
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        symbol: 'XAUUSD',
+        interval: timeframe,
+        bars: [{
+          openTime, open: 4300, high: 4305, low: 4298, close: 4303,
+          volume: 10, tickVolume: 10, isOpen: true,
+        }],
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+
+      const result = await fetchBiquoteOhlc('XAUUSD', timeframe, 500);
+      assert.equal(result.candles.length, 1, `${timeframe} stale open flag should be closed by its time boundary`);
+      assert.equal(result.candles[0].ts.toISOString(), openTime);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
