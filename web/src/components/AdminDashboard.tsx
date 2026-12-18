@@ -1007,7 +1007,7 @@ export function AdminDashboard({
             <div className="flex flex-col gap-gutter-lg" role="tabpanel">
               <div>
                 <h2 className="font-headline text-title-lg text-dark-on-surface">Users Audit Log</h2>
-                <p className="font-body text-body-sm text-dark-on-surface-variant">Account registrations and subscription payment events, with timestamps, plan, amount and user IP.</p>
+                <p className="font-body text-body-sm text-dark-on-surface-variant">Subscription purchases and payment events, with timestamps, plan, amount and user IP.</p>
               </div>
               {userAuditError && <div className="rounded-lg border border-dark-error/40 bg-dark-error/10 p-4 text-dark-error">{userAuditError}</div>}
               {userAuditLoading && userAuditEntries.length === 0 && <div className="flex justify-center py-gutter-xl"><div className="h-8 w-8 animate-spin rounded-full border-4 border-dark-primary border-t-transparent" /></div>}
@@ -1036,7 +1036,7 @@ export function AdminDashboard({
                             <td className="p-4 font-mono text-mono-xs text-dark-on-surface-variant">{entry.payment_id ?? entry.subscription_id ?? '—'}</td>
                           </tr>
                         ))}
-                        {userAuditEntries.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-dark-on-surface-variant">No user events recorded yet. Subscription purchase events will appear after Razorpay checkout and webhook integration are enabled.</td></tr>}
+                        {userAuditEntries.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-dark-on-surface-variant">No subscription payments recorded yet. Purchase events will appear after Razorpay checkout and webhook integration are enabled.</td></tr>}
                       </tbody>
                     </table>
                   </div>
