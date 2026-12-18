@@ -1,6 +1,8 @@
 import { Router, type Response } from 'express';
+import { isIP } from 'node:net';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
+import { getClientIp } from '../middleware/adminPermission.js';
 import {
   buildQuotaSummary,
   consumeAnalysisQuota,
@@ -66,6 +68,19 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
         }
         profile = await ensureProfile(supabase, user);
         getUsage = (period: string) => getPeriodUsage(supabase!, user.id, period);
+
+        // Capture the registration IP once, on the first authenticated request
+        // shortly after profile creation. Older accounts cannot be backfilled.
+        const createdAtMs = Date.parse(profile.created_at);
+        const signupAgeMs = Date.now() - createdAtMs;
+        const signupIp = getClientIp(req);
+        if (Number.isFinite(createdAtMs) && signupAgeMs >= 0 && signupAgeMs <= 30 * 60 * 1000 && isIP(signupIp)) {
+          await supabase
+            .from('profiles')
+            .update({ signup_ip: signupIp })
+            .eq('id', user.id)
+            .is('signup_ip', null);
+        }
       }
 
       const planInfo = resolveEffectivePlan(profile);

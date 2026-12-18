@@ -434,6 +434,7 @@ export interface AdminUser {
   monthly_usage: number;
   monthly_limit: number | null;
   trial_ends_at: string | null;
+  signup_ip: string | null;
 }
 
 export interface AdminUserDetail extends AdminUser {
@@ -491,6 +492,7 @@ function transformAdminUser(data: Record<string, unknown>): AdminUser {
     monthly_usage: (camel.monthlyUsage as number) ?? 0,
     monthly_limit: (camel.monthlyLimit as number | null) ?? null,
     trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
+    signup_ip: (camel.signupIp as string | null) ?? null,
   };
 }
 
@@ -914,10 +916,10 @@ export interface AuditLogEntry {
   action: string;
   target_type: string;
   target_id: string;
+  details: Record<string, unknown>;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   reason: string;
-  ip: string | null;
   created_at: string;
 }
 
@@ -1083,6 +1085,7 @@ function transformAdminUserDetail(data: Record<string, unknown>): AdminUserDetai
     monthly_usage: (camel.monthlyUsage as number) ?? 0,
     monthly_limit: (camel.monthlyLimit as number | null) ?? null,
     trial_ends_at: (camel.trialEndsAt as string | null) ?? null,
+    signup_ip: (camel.signupIp as string | null) ?? null,
     admin_note: (camel.adminNotes as string | null) ?? null,
   };
 }
@@ -1185,17 +1188,19 @@ export async function setAdminUserNote(
 
 function transformAuditLogEntry(data: Record<string, unknown>): AuditLogEntry {
   const camel = toCamelCase(data);
+  const details = (camel.details as Record<string, unknown> | null) ?? {};
+  const target = (camel.target as string | null) ?? '';
   return {
     id: (camel.id as string) ?? '',
     admin_id: (camel.adminId as string) ?? '',
     admin_email: (camel.adminEmail as string) ?? '',
     action: (camel.action as string) ?? '',
-    target_type: (camel.targetType as string) ?? '',
-    target_id: (camel.targetId as string) ?? '',
-    before: (camel.before as Record<string, unknown> | null) ?? null,
-    after: (camel.after as Record<string, unknown> | null) ?? null,
-    reason: (camel.reason as string) ?? '',
-    ip: (camel.ip as string | null) ?? null,
+    target_type: target ? 'user' : '',
+    target_id: target,
+    details,
+    before: (details.before as Record<string, unknown> | null) ?? null,
+    after: (details.after as Record<string, unknown> | null) ?? null,
+    reason: ((camel.reason as string | null) ?? (details.reason as string | null) ?? '') as string,
     created_at: (camel.createdAt as string) ?? '',
   };
 }
@@ -1266,6 +1271,60 @@ export async function exportAuditLog(
     throw new ApiError(res.status, data);
   }
   return res.text();
+}
+
+export interface UserAuditLogEntry {
+  id: string;
+  user_id: string | null;
+  user_email: string;
+  event_type: string;
+  plan: string | null;
+  amount_minor: number | null;
+  currency: string | null;
+  payment_id: string | null;
+  subscription_id: string | null;
+  status: string | null;
+  ip_address: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export async function fetchUserAuditLog(
+  accessToken: string,
+  params?: { page?: number; pageSize?: number },
+): Promise<{ entries: UserAuditLogEntry[]; total: number; page: number; pageSize: number }> {
+  const query = new URLSearchParams();
+  if (params?.page) query.set('page', String(params.page));
+  if (params?.pageSize) query.set('pageSize', String(params.pageSize));
+  const res = await fetch(`${webEnv.apiUrl}/api/admin/user-audit-log?${query.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: 'no-store',
+  });
+  const data = await res.json() as Record<string, unknown> & ApiErrorPayload;
+  if (!res.ok) throw new ApiError(res.status, data);
+  return {
+    entries: ((data.entries as Record<string, unknown>[]) ?? []).map((row) => {
+      const camel = toCamelCase(row);
+      return {
+        id: (camel.id as string) ?? '',
+        user_id: (camel.userId as string | null) ?? null,
+        user_email: (camel.userEmail as string) ?? '',
+        event_type: (camel.eventType as string) ?? '',
+        plan: (camel.plan as string | null) ?? null,
+        amount_minor: camel.amountMinor == null ? null : Number(camel.amountMinor),
+        currency: (camel.currency as string | null) ?? null,
+        payment_id: (camel.paymentId as string | null) ?? null,
+        subscription_id: (camel.subscriptionId as string | null) ?? null,
+        status: (camel.status as string | null) ?? null,
+        ip_address: (camel.ipAddress as string | null) ?? null,
+        metadata: (camel.metadata as Record<string, unknown>) ?? {},
+        created_at: (camel.createdAt as string) ?? '',
+      };
+    }),
+    total: Number(data.total ?? 0),
+    page: Number(data.page ?? 1),
+    pageSize: Number(data.pageSize ?? 20),
+  };
 }
 
 export interface ChatRequest {

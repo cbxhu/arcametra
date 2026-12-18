@@ -24,6 +24,7 @@ export interface AdminUserRow {
   monthly_usage: number;
   monthly_limit: number | null;
   admin_notes: string | null;
+  signup_ip: string | null;
 }
 
 export type AdminUserDetail = AdminUserRow;
@@ -54,7 +55,6 @@ export interface AuditLogEntry {
   action: string;
   target: string | null;
   details: Record<string, unknown>;
-  ip_address: string | null;
   reason: string | null;
   created_at: string;
 }
@@ -176,7 +176,7 @@ export async function listAdminUsers(
   let query = deps.supabase
     .from('profiles')
     .select(
-      'id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at',
+      'id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at, signup_ip',
       { count: 'exact' },
     )
     .order('created_at', { ascending: false })
@@ -215,6 +215,7 @@ export async function listAdminUsers(
   }
 
   const users: AdminUserRow[] = (data ?? []).map((row) => {
+    const signupIp = (row as typeof row & { signup_ip?: string | null }).signup_ip ?? null;
     const planExpiresMs = row.plan_expires_at ? Date.parse(row.plan_expires_at) : null;
     const nowMs = Date.now();
     const isPaidActive =
@@ -240,6 +241,7 @@ export async function listAdminUsers(
       banned_reason: row.banned_reason,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      signup_ip: signupIp,
       monthly_usage: usageByUser[row.id] ?? 0,
       monthly_limit: limits[effectivePlan],
       admin_notes: null,
@@ -308,6 +310,8 @@ export async function getAdminUser(
 
   const limits: Record<PlanTier, number | null> = { free: 5, pro: 15, max: null };
 
+  const signupIp = (data as typeof data & { signup_ip?: string | null }).signup_ip ?? null;
+
   return {
     id: data.id,
     email: data.email,
@@ -320,6 +324,7 @@ export async function getAdminUser(
     banned_reason: data.banned_reason,
     created_at: data.created_at,
     updated_at: data.updated_at,
+    signup_ip: signupIp,
     monthly_usage: usageRow?.count ?? 0,
     monthly_limit: limits[effectivePlan],
     admin_notes: null,
@@ -832,7 +837,7 @@ export async function listAuditLog(
 
   let query = deps.supabase
     .from('audit_log')
-    .select('id, admin_id, action, target, details, ip_address, reason, created_at', { count: 'exact' })
+    .select('id, admin_id, action, target, details, reason, created_at', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
 
@@ -873,19 +878,18 @@ export async function listAuditLog(
       action: string;
       target: string | null;
       details: unknown;
-      ip_address: string | null;
       reason: string | null;
       created_at: string;
     };
+    const details = (r.details as Record<string, unknown>) ?? {};
     return {
       id: r.id,
       admin_id: r.admin_id,
       admin_email: adminEmailMap[r.admin_id] ?? '',
       action: r.action,
       target: r.target,
-      details: (r.details as Record<string, unknown>) ?? {},
-      ip_address: r.ip_address,
-      reason: r.reason,
+      details,
+      reason: r.reason ?? (details.reason as string | null) ?? null,
       created_at: r.created_at,
     };
   });
