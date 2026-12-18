@@ -1,12 +1,11 @@
 import { Link } from 'react-router-dom';
-import { Shield, ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { AdminDashboard } from '../components/AdminDashboard';
 import { Button } from '../components/ui';
 import { Head } from '../components/Head';
 
 export function AdminPage() {
-  const { session, me, handleSignOut } = useAuthContext();
+  const { session, me, handleSignOut, refreshAccount } = useAuthContext();
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('AdminPage requires authenticated user');
 
@@ -14,7 +13,7 @@ export function AdminPage() {
     <div className="min-h-screen flex flex-col neon-mesh-bg-workspace">
       <Head
         title="Admin Dashboard"
-        description="Arcametra admin dashboard for super admins: user management, audit logs, data health, payments, and configuration."
+        description="Arcametra admin dashboard with permission-controlled user management and system tools."
         path="/admin"
         noIndex
       />
@@ -32,8 +31,7 @@ export function AdminPage() {
             <Link to="/ai-chat" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">AI Chat</Link>
             <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
             <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
-            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
-            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+             <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
           </nav>
 
           <div className="flex items-center gap-gutter-md">
@@ -51,9 +49,8 @@ export function AdminPage() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg">
         <AdminDashboard
           accessToken={accessToken}
-          onMeUpdated={async () => {
-            // Refresh handled by Supabase auth listener re-fetching me
-          }}
+          permissions={me.plan.adminPermissions}
+          onMeUpdated={refreshAccount}
           onSignOut={handleSignOut}
         />
       </main>

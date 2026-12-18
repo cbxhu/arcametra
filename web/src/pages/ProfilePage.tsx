@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { User, Mail, CreditCard, ShieldCheck, BarChart3, LogOut, ArrowLeft, ExternalLink, Copy, Trash2, Download, Shield, Calendar, Send, RefreshCw } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
@@ -35,12 +35,16 @@ function getBotLabel(plan: string): string {
 }
 
 export function ProfilePage() {
-  const { me, session, handleSignOut } = useAuthContext();
+  const { me, session, handleSignOut, refreshAccount } = useAuthContext();
   const navigate = useNavigate();
   if (!me) throw new Error('ProfilePage requires authenticated user');
 
   const accessToken = session?.access_token ?? '';
   const { profile, plan, quota } = me;
+
+  useEffect(() => {
+    refreshAccount();
+  }, [refreshAccount]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -179,10 +183,7 @@ export function ProfilePage() {
             <Link to="/ai-chat" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">AI Chat</Link>
             <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
             <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
-            {me?.plan?.isSuperAdmin && (
-              <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
-            )}
-            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
+             <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
           </nav>
 
           <div className="flex items-center gap-gutter-md">
@@ -216,6 +217,16 @@ export function ProfilePage() {
             Workspace
           </Link>
         </div>
+
+        {plan.isAdmin && (
+          <Link
+            to="/admin"
+            className="inline-flex w-fit items-center gap-gutter-sm rounded-full border border-dark-primary/50 bg-dark-primary/10 px-5 py-3 font-label text-label-md text-dark-primary hover:bg-dark-primary/20 transition-colors"
+          >
+            <Shield className="w-5 h-5" aria-hidden="true" />
+            Open Admin Dashboard
+          </Link>
+        )}
 
         {/* Account Card */}
         <Card variant="elevated" className="neon-card-glow-sm">

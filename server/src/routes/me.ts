@@ -14,6 +14,7 @@ import {
   type QuotaSummary,
 } from '../services/plans.js';
 import { getLiveSessionQuota, type LiveSessionQuotaInfo } from '../lib/liveSessionQuota.js';
+import { ALL_ADMIN_PERMISSIONS, DEFAULT_ADMIN_PERMISSIONS } from '../config/adminPermissions.js';
 
 export interface MeRouteDeps {
   getProfile?: (user: { id: string; email: string }) => Promise<ProfileRow>;
@@ -69,17 +70,26 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
 
       const planInfo = resolveEffectivePlan(profile);
       let isAdmin = planInfo.isSuperAdmin;
+      let adminPermissions: string[] = planInfo.isSuperAdmin ? [...ALL_ADMIN_PERMISSIONS] : [];
       if (!isAdmin) {
         if (deps.isAdmin) {
           isAdmin = await deps.isAdmin(user.id);
+          if (isAdmin) adminPermissions = [...DEFAULT_ADMIN_PERMISSIONS];
         } else if (supabase) {
           const { data, error } = await supabase
             .from('admins')
-            .select('user_id')
+            .select('user_id, permissions')
             .eq('user_id', user.id)
-            .maybeSingle<{ user_id: string }>();
+            .maybeSingle<{ user_id: string; permissions: string[] | null }>();
           if (error) throw new Error(`Failed to verify admin status: ${error.message}`);
           isAdmin = Boolean(data);
+          if (data) {
+            adminPermissions = Array.isArray(data.permissions)
+              ? data.permissions.filter((permission): permission is typeof ALL_ADMIN_PERMISSIONS[number] =>
+                  permission !== 'admins.manage' &&
+                  ALL_ADMIN_PERMISSIONS.includes(permission as typeof ALL_ADMIN_PERMISSIONS[number]))
+              : [...DEFAULT_ADMIN_PERMISSIONS];
+          }
         }
       }
       // Read usage for the effective plan's actual quota period. Free plans
@@ -111,6 +121,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           quotaConfig,
           isSuperAdmin: planInfo.isSuperAdmin,
           isAdmin,
+          adminPermissions,
         },
         quota,
         liveSessionQuota,

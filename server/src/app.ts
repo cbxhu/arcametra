@@ -10,10 +10,7 @@ import {
   createRequireCronSecret,
   type TokenVerifier,
 } from './middleware/auth.js';
-import {
-  createRequireNotBanned,
-  createRequireSuperAdmin,
-} from './middleware/adminAuth.js';
+import { createRequireNotBanned } from './middleware/adminAuth.js';
 import { createAnalyzeRouter, type AnalyzeRouteDeps } from './routes/analyze.js';
 import { createCalendarRouter } from './routes/calendar.js';
 import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js';
@@ -161,12 +158,7 @@ export function createApp(options: AppOptions = {}) {
 
   const authMiddleware = createRequireAuth(options.verifyToken);
   const notBannedMiddleware = createRequireNotBanned(options.notBannedDeps);
-  const requireSuperAdminMiddleware =
-    options.adminDeps?.requireSuperAdmin ??
-    createRequireSuperAdmin({
-      supabase: getSupabaseAdmin() ?? undefined,
-    });
-  // Ban check applies to every authenticated API route.
+   // Ban check applies to every authenticated API route.
   app.use('/api', authMiddleware, notBannedMiddleware);
   app.use('/api', authMiddleware, createCalendarRouter());
   app.use('/api', authMiddleware, createMeRouter(options.meDeps));
@@ -187,7 +179,8 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, createBacktestRouter(options.backtestDeps));
   app.use('/api', authMiddleware, createCandlesRouter(options.candlesDeps));
 
-  app.use('/api/admin', authMiddleware, requireSuperAdminMiddleware, createAdminRouter(options.adminDeps));
+  // Admin endpoints enforce their own permissions, allowing explicitly assigned admins.
+  app.use('/api/admin', authMiddleware, createAdminRouter(options.adminDeps));
 
   app.use('/api', authMiddleware, createNewsRouter(options.newsDeps));
 
