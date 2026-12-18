@@ -143,7 +143,7 @@ export function AnalysisPage() {
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
     bos: 'Break of Structure (BOS)', choch: 'Change of Character (CHoCH)',
     ob: 'Order Block', fvg: 'Fair Value Gap', breaker: 'Breaker Block',
-  }[kind] ?? kind.toUpperCase());
+  } as Record<string, string>)[kind] ?? kind.toUpperCase();
 
   const quota = meData?.quota;
   const liveSessionQuota = meData?.liveSessionQuota;
