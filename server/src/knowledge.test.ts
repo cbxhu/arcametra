@@ -67,8 +67,8 @@ it('knowledge file has SHORT condensed block for web', () => {
   assert.ok(shortBlock.length < 2000, 'SHORT block should be ~1000 tokens (condensed)');
 });
 
-it('knowledge file has scope and behavior section', () => {
-  assert.ok(kb.includes('Scope and behavior'), 'knowledge file should have Scope and behavior section');
+it('knowledge file has AI assistant behavior guidance', () => {
+  assert.ok(kb.includes('AI assistant behavior'), 'knowledge file should have AI assistant behavior guidance');
   assert.ok(
     kb.includes('financial advice'),
     'knowledge file should mention not financial advice',
