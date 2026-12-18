@@ -412,7 +412,7 @@ export function HomePage() {
                 ICT/SMC Basics
               </Link>
               <Link to="/learn/how-arcametra-analyses" className="bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:border-dark-primary rounded-full px-6 py-3 font-label text-label-lg w-full sm:w-auto transition-colors duration-state-change ease-state-change">
-                How Analyses Work
+                How Arcametra Works
               </Link>
             </div>
           </div>

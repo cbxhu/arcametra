@@ -125,7 +125,7 @@ export function LearnIctSmcBasicsPage() {
           <div className="p-6 flex flex-col gap-gutter-md">
             <h2 className="font-headline text-title-md text-dark-on-surface">Further Reading</h2>
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
-              <li><Link to="/learn/how-arcametra-analyses" className="text-dark-primary hover:underline">How Arcametra Analyses Work</Link> — Deep dive into the engine pipeline</li>
+              <li><Link to="/learn/how-arcametra-analyses" className="text-dark-primary hover:underline">How Arcametra Works</Link> — Overview of the platform</li>
               <li><Link to="/about" className="text-dark-primary hover:underline">About Arcametra</Link> — Platform overview and features</li>
               <li><Link to="/terms" className="text-dark-primary hover:underline">Terms of Service</Link> — Plans, quotas, and acceptable use</li>
             </ul>
