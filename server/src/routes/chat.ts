@@ -96,7 +96,7 @@ function getKnowledgeBaseShort(): string {
 }
 
 /** Build the system prompt from the knowledge base + behavior rules. */
-function buildSystemPrompt(useShort: boolean): string {
+export function buildSystemPrompt(useShort: boolean): string {
   const kb = useShort ? getKnowledgeBaseShort() : getKnowledgeBase();
   return `${kb}
 
