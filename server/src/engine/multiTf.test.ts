@@ -140,6 +140,36 @@ describe('runMultiTfAnalysis', () => {
     assert.ok(result.markers.has('1m'));
   });
 
+  it('runs native 1h analysis when the 15m context series is unavailable', () => {
+    const native1h = createCandles15m(300).map((c, index) => ({
+      ...c,
+      ts: new Date(Date.UTC(2025, 0, 1) + index * 60 * 60 * 1000),
+    }));
+    const result = runMultiTfAnalysis('XAUUSD', [], {
+      sourceCandles1h: native1h,
+      primaryTimeframe: '1h',
+    });
+
+    assert.equal(result.timeframes.get('1h')?.timeframe, '1h');
+    assert.equal(result.timeframes.has('15m'), false);
+    assert.equal(result.fractal.primaryTimeframe, '1h');
+  });
+
+  it('runs native 1m analysis when the 15m parent series is unavailable', () => {
+    const native1m = createCandles15m(300).map((c, index) => ({
+      ...c,
+      ts: new Date(Date.UTC(2025, 0, 1) + index * 60 * 1000),
+    }));
+    const result = runMultiTfAnalysis('XAUUSD', [], {
+      sourceCandles1m: native1m,
+      primaryTimeframe: '1m',
+    });
+
+    assert.equal(result.timeframes.get('1m')?.timeframe, '1m');
+    assert.equal(result.timeframes.has('15m'), false);
+    assert.equal(result.fractal.primaryTimeframe, '1m');
+  });
+
   it('returns markers for each timeframe', () => {
     const candles15m = createCandles15m(300);
     const result = runMultiTfAnalysis('BTCUSDT', candles15m);
