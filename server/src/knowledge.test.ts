@@ -6,6 +6,7 @@ import {
   type PlanTier,
 } from './services/plans.js';
 import { env } from './config/env.js';
+import { CHAT_DAILY_CAPS } from './routes/chat.js';
 import {
   SUPPORTED_SYMBOLS,
   SUPPORTED_TIMEFRAMES,
@@ -81,4 +82,25 @@ it('knowledge file mentions contact page', () => {
 it('knowledge file mentions privacy and terms pages', () => {
   assert.ok(kb.includes('/privacy'), 'knowledge file should mention /privacy');
   assert.ok(kb.includes('/terms'), 'knowledge file should mention /terms');
+});
+
+it('knowledge file documents the current plan-based AI chat quotas', () => {
+  for (const [plan, limit] of Object.entries(CHAT_DAILY_CAPS)) {
+    assert.ok(
+      kb.includes(`${plan === 'free' ? 'Free' : plan === 'pro' ? 'Pro' : 'Max'}`),
+      `knowledge file should mention the ${plan} plan`,
+    );
+    assert.ok(kb.includes(`${limit}`), `knowledge file should mention ${limit} AI chats/day`);
+  }
+});
+
+it('knowledge file covers the ICT/SMC terms used by the assistant', () => {
+  for (const term of ['BOS', 'CHoCH', 'MSS', 'CISD', 'FVG', 'OB', 'internal range liquidity', 'external range liquidity']) {
+    assert.ok(kb.toLowerCase().includes(term.toLowerCase()), `knowledge file should cover ${term}`);
+  }
+});
+
+it('knowledge file contains no retired AI provider or crypto payment claims', () => {
+  assert.ok(!/groq/i.test(kb), 'knowledge file must not mention Groq');
+  assert.ok(!/crypto payments|non-custodial crypto payments/i.test(kb), 'crypto payments are not supported');
 });
