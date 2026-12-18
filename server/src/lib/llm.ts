@@ -474,7 +474,7 @@ async function callGenerateContent(
         ? rawContent.map((part) => part.text ?? '').join('').trim()
         : '';
     // Never expose reasoning_content; only return the model's user-facing final answer.
-    text = text.replace(/<think>[\\s\\S]*?<\\/think>/gi, '').trim();
+    text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     if (!text) {
       const finishReason = choice?.finish_reason ?? 'unknown';
       const hadReasoning = Boolean(message?.reasoning_content?.trim());
