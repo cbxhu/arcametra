@@ -95,17 +95,29 @@ export function createApp(options: AppOptions = {}) {
   );
   app.use(express.json({ limit: '1mb' }));
 
-  app.get('/health', async (_req, res) => {
+  // Liveness probe: must not query Supabase. Render calls this endpoint
+  // repeatedly; probing the database here generated hundreds of needless
+  // HEAD requests against profiles without improving process health checks.
+  app.get('/health', (_req, res) => {
+    res.set('Cache-Control', 'no-store').status(200).json({
+      ok: true,
+      service: 'arcametra-server',
+      supabase: env.supabaseUrl && env.supabaseServiceRoleKey ? 'configured' : 'not_configured',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Readiness probe: explicitly checks Supabase, cached briefly so manual
+  // diagnostics do not hammer the database. Render should use /health.
+  app.get('/ready', async (_req, res) => {
     const cached = healthCache.get('health');
     if (cached) {
-      res.status(cached.ok ? 200 : 503).json(cached);
+      res.set('Cache-Control', 'no-store').status(cached.ok ? 200 : 503).json(cached);
       return;
     }
 
     try {
       const db = await checkSupabaseConnection();
-      const status = db.connected ? 200 : 503;
-
       const payload = {
         ok: db.connected,
         service: 'arcametra-server',
@@ -113,9 +125,8 @@ export function createApp(options: AppOptions = {}) {
         ...(db.error ? { error: db.error } : {}),
         timestamp: new Date().toISOString(),
       };
-
       healthCache.set('health', payload);
-      res.status(status).json(payload);
+      res.set('Cache-Control', 'no-store').status(db.connected ? 200 : 503).json(payload);
     } catch (err) {
       const payload = {
         ok: false,
@@ -125,7 +136,7 @@ export function createApp(options: AppOptions = {}) {
         timestamp: new Date().toISOString(),
       };
       healthCache.set('health', payload);
-      res.status(503).json(payload);
+      res.set('Cache-Control', 'no-store').status(503).json(payload);
     }
   });
 
