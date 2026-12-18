@@ -200,7 +200,7 @@ docs/         knowledge/
 - `GET /api/news`
 - `GET /api/telegram/channel-link`
 - `GET /api/signal-outcomes`, `GET /api/signal-outcomes/stats`, `POST /api/signal-outcomes/:id/check`
-- `POST /api/chat` (tier-based daily caps: Free 10, Pro 20, Max 40)
+- `POST /api/chat` (tier-based daily caps: Free 10, Pro 25, Max 40)
 - `GET /api/market-overview` (7-market overview, NOT quota-gated)
 - `POST /api/market-overview/analyze-chart` (quota-gated analyze-chart)
 - `POST /api/me/telegram/link-code` (create single-use link code)
