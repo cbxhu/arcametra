@@ -451,28 +451,33 @@ export async function exportUserData(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<{
-  profile: { id: string; email: string; plan: string; created_at: string; is_super_admin: boolean } | null;
+  profile: { id: string; email: string; plan: string; created_at: string; is_super_admin: boolean; signup_ip: string | null } | null;
   analyses: Array<{ id: string; symbol: string; timeframe: string; explanation: string | null; created_at: string }>;
   usage: Array<{ month: string; count: number }>;
+  userAuditLog: Array<Record<string, unknown>>;
   exportedAt: string;
 }> {
-  const [profileResult, analysesResult, usageResult] = await Promise.all([
-    supabase.from('profiles').select('id, email, plan, created_at, is_super_admin').eq('id', userId).maybeSingle(),
+  const [profileResult, analysesResult, usageResult, userAuditResult] = await Promise.all([
+    supabase.from('profiles').select('id, email, plan, created_at, is_super_admin, signup_ip').eq('id', userId).maybeSingle(),
 
     supabase.from('analyses').select('id, symbol, timeframe, explanation, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
 
     supabase.from('analysis_usage').select('month, count').eq('user_id', userId).order('month', { ascending: true }),
+
+    supabase.from('user_audit_log').select('id, event_type, plan, amount_minor, currency, payment_id, subscription_id, status, ip_address, metadata, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
 
   ]);
 
   if (profileResult.error) throw new Error(`Failed to read profile: ${profileResult.error.message}`);
   if (analysesResult.error) throw new Error(`Failed to read analyses: ${analysesResult.error.message}`);
   if (usageResult.error) throw new Error(`Failed to read usage: ${usageResult.error.message}`);
+  if (userAuditResult.error) throw new Error(`Failed to read payment audit history: ${userAuditResult.error.message}`);
 
   return {
     profile: profileResult.data,
     analyses: analysesResult.data ?? [],
     usage: usageResult.data ?? [],
+    userAuditLog: userAuditResult.data ?? [],
     exportedAt: new Date().toISOString(),
   };
 }
