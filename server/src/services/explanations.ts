@@ -130,11 +130,13 @@ export async function generateDeepLlmExplanation(
 
   const generated = await generateContentWithFallback({
     requireVision: false,
-    // 90 seconds gives the 120B reasoning model enough time for a full explanation.
+    // Reasoning tokens share Nemotron's max_tokens budget. Deep Analysis needs
+    // the final evidence-based explanation, not a hidden reasoning trace.
     timeoutMs: 120_000,
     model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+    chatTemplateKwargs: { enable_thinking: false },
     contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 1, topP: 0.95, maxOutputTokens: 8_192 },
+    generationConfig: { temperature: 1, topP: 0.95, maxOutputTokens: 4_096 },
   });
   const explanation = generated.text.trim();
   if (explanation.length < 80) {
