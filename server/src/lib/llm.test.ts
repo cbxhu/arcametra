@@ -236,3 +236,57 @@ test('NVIDIA rotates only for authentication failures, not rate limits or missin
   assert.strictEqual(shouldRotateNvidiaKey(429, 'rate limit exceeded'), false);
   assert.strictEqual(shouldRotateNvidiaKey(404, 'model not found'), false);
 });
+
+
+test('generateContent returns final content without exposing reasoning_content', async () => {
+  let sentBody: Record<string, unknown> | undefined;
+  setFetch(async (_input, init) => {
+    sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(
+      JSON.stringify({
+        choices: [{
+          finish_reason: 'stop',
+          message: {
+            reasoning_content: 'private reasoning trace',
+            content: 'User-facing final answer',
+          },
+        }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  });
+  try {
+    const result = await generateContent({
+      model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+      chatTemplateKwargs: { enable_thinking: false },
+      contents: [{ parts: [{ text: 'Explain this engine evidence.' }] }],
+      generationConfig: { maxOutputTokens: 4096 },
+    });
+    assert.strictEqual(result.text, 'User-facing final answer');
+    assert.deepStrictEqual(sentBody?.chat_template_kwargs, { enable_thinking: false });
+    assert.strictEqual(sentBody?.max_tokens, 4096);
+    assert.ok(!result.text.includes('private reasoning'));
+  } finally {
+    restoreFetch();
+  }
+});
+
+test('generateContent reports when Nemotron spends the full token budget without a final answer', async () => {
+  setFetch(async () => new Response(
+    JSON.stringify({
+      choices: [{
+        finish_reason: 'length',
+        message: { content: '', reasoning_content: 'private reasoning trace' },
+      }],
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  ));
+  try {
+    await assert.rejects(
+      generateContent({ contents: [{ parts: [{ text: 'Explain this.' }] }] }),
+      /empty final answer.*exhausted its output-token budget/i,
+    );
+  } finally {
+    restoreFetch();
+  }
+});

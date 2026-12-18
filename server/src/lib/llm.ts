@@ -341,6 +341,8 @@ interface LLMGenerateOptions {
   timeoutMs?: number;
   /** Explicit model override for workflows that require a specific NVIDIA NIM model. */
   model?: string;
+  /** NVIDIA NIM chat-template controls, e.g. disable internal reasoning-token generation. */
+  chatTemplateKwargs?: Record<string, unknown>;
   /** When true, the response is expected to be strict JSON (validated + repaired once). */
   strictJson?: boolean;
   /** JSON schema for strict validation (simple property/type checks). */
@@ -389,6 +391,7 @@ function buildGenerationConfig(options: LLMGenerateOptions): Record<string, unkn
   config.max_tokens = maxTokens;
   if (options.generationConfig?.topP !== undefined) config.top_p = options.generationConfig.topP;
   if (options.generationConfig?.topK !== undefined) config.top_k = options.generationConfig.topK;
+  if (options.chatTemplateKwargs) config.chat_template_kwargs = options.chatTemplateKwargs;
   if (options.strictJson) {
     config.response_format = { type: 'json_object' };
   }
@@ -455,14 +458,35 @@ async function callGenerateContent(
 
     const payload = (await response.json()) as {
       choices?: Array<{
-        message?: { content?: string };
+        finish_reason?: string | null;
+        message?: {
+          content?: string | Array<{ type?: string; text?: string }> | null;
+          reasoning_content?: string | null;
+        };
       }>;
     };
-    let text = payload.choices?.[0]?.message?.content?.trim() ?? '';
-    // Strip reasoning tags (qwen3, deepseek-r1 etc.) so the client only sees the final answer.
+    const choice = payload.choices?.[0];
+    const message = choice?.message;
+    const rawContent = message?.content;
+    let text = typeof rawContent === 'string'
+      ? rawContent.trim()
+      : Array.isArray(rawContent)
+        ? rawContent.map((part) => part.text ?? '').join('').trim()
+        : '';
+    // Never expose reasoning_content; only return the model's user-facing final answer.
     text = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     if (!text) {
-      throw new LLMProviderError('LLM returned an empty response.', { friendly: true });
+      const finishReason = choice?.finish_reason ?? 'unknown';
+      const hadReasoning = Boolean(message?.reasoning_content?.trim());
+      log('error', `NVIDIA returned no final answer (finish_reason=${finishReason}, reasoning_only=${hadReasoning}).`);
+      const detail = finishReason === 'length'
+        ? 'The model exhausted its output-token budget before producing a final answer. Disable reasoning tokens or increase max_tokens.'
+        : 'The model response did not contain a user-facing final answer.';
+      throw new LLMProviderError(`NVIDIA returned an empty final answer. ${detail}`, {
+        statusCode: 502,
+        isRetryable: true,
+        friendly: true,
+      });
     }
     return { text };
   } finally {
