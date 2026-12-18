@@ -122,6 +122,17 @@ test('missing ATR does not reject a valid quote or invent a spread ratio', () =>
 });
 
 
+test('closed market remains closed even when the last quote is old', () => {
+  const result = assessMarketQuote({
+    ...freshQuote,
+    timestamp: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+    stale: true,
+    marketState: 'closed',
+  }, '15m', 2, now);
+  assert.equal(result?.status, 'closed');
+  assert.equal(result?.marketState, 'closed');
+});
+
 test('provider stale flag overrides a recent timestamp', () => {
   assert.equal(assessMarketQuote({ ...freshQuote, stale: true }, '1m', 2, now)?.status, 'stale');
 });
