@@ -62,7 +62,7 @@ const FALLBACK_KNOWLEDGE_BASE = `# Arcametra — Assistant Knowledge
 
 Arcametra is a rule-based ICT/SMC chart-analysis platform for XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD and USDJPY. Supported timeframes: 1m, 15m, 1h, 4h and 1d.
 
-Plans: Free has 3 analyses/day and 10 AI chats/day; Pro has 350 analyses/month and 25 AI chats/day; Max has unlimited analyses and 40 AI chats/day. Prices: Pro $10/month; Max $50/month. Contact support through /contact. Razorpay is the subscription payment provider.
+Plans: Free has 3 analyses/day and 10 AI chats/day; Pro has 350 analyses/month and 25 AI chats/day; Max has unlimited analyses and 40 AI chats/day. Prices: Pro $10/month; Max $50/month. Contact support through /contact. Razorpay is the intended subscription payment provider; the current billing UI still reports integration in progress.
 
 The analysis engine, not the language model, determines whether a setup qualifies. AI Chat answers product and educational ICT/SMC questions using this knowledge. Deep Analysis is a separate feature that explains the actual engine output and supplied multi-timeframe evidence.
 
