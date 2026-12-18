@@ -657,7 +657,7 @@
 - Payments: Razorpay only; subscription checkout integration remains in progress.
 - **Refund default (OWNER DECISION — placeholder):** "payments are final except where we made an error." Confirm or replace before charging real users.
 - Screenshots: processed by Google Gemini Vision, not stored as files; only the analysis result is saved.
-- On-device AI chat (WebLLM) runs in the browser; nothing typed is sent to a server for the chat.
+- Current AI Chat is server-backed through `/api/chat`; messages are processed using the server-side `knowledge/arcametra.md` system prompt and NVIDIA NIM.
 - Retention: candle data older than ~60–90 days pruned; daily candles kept longer. Export/delete available via `/profile`.
 
 **vercel.json:** `web/vercel.json` already rewrites `/(.*)` → `/index.html`, so deep links to `/privacy` and `/terms` work on refresh. No change needed.
