@@ -252,11 +252,25 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       let sourceCandles4h: EngineCandle[] | undefined;
       let sourceCandles1d: EngineCandle[] | undefined;
       if (rawTimeframe === '1m' || rawTimeframe === '1h' || rawTimeframe === '4h' || rawTimeframe === '1d') {
-        const nativeCandles = deps.getCandles
-          ? await deps.getCandles(rawSymbol, rawTimeframe, 500)
-          : (await fetchBiquoteOhlc(rawSymbol, rawTimeframe, 500)).candles;
+        let nativeCandles: EngineCandle[];
+        let nativeFetchError: string | undefined;
+        if (deps.getCandles) {
+          nativeCandles = await deps.getCandles(rawSymbol, rawTimeframe, 500);
+        } else {
+          const nativeResult = await fetchBiquoteOhlc(rawSymbol, rawTimeframe, 500);
+          nativeCandles = nativeResult.candles;
+          nativeFetchError = nativeResult.error;
+        }
         if (!nativeCandles?.length) {
-          res.status(404).json({ error: 'no_data', message: `No closed ${rawTimeframe} candles are available for this symbol` });
+          console.error(
+            `[analyze] native candle fetch empty symbol=${rawSymbol} timeframe=${rawTimeframe} `
+            + `providerError=${nativeFetchError ?? 'none'}`,
+          );
+          res.status(503).json({
+            error: 'native_candles_unavailable',
+            message: `No completed ${rawTimeframe} candles are currently available for ${rawSymbol}.`,
+            detail: nativeFetchError ?? 'The candle store and upstream provider returned no completed bars.',
+          });
           return;
         }
         const normalized = nativeCandles.map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }));
