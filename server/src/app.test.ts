@@ -133,6 +133,7 @@ test('GET /api/me returns profile, plan, and remaining quota', async () => {
       quotaConfig: { period: 'month', limit: 350 },
       isSuperAdmin: false,
       isAdmin: false,
+      adminPermissions: [],
     });
     const quota = body.quota as Record<string, unknown>;
     assert.equal(quota.limit, 350);
