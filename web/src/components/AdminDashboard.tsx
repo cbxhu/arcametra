@@ -58,15 +58,25 @@ type Tab = 'overview' | 'users' | 'audit' | 'health' | 'admins' | 'config';
 
 export function AdminDashboard({
   accessToken,
+  permissions,
   onMeUpdated,
   onSignOut,
 }: {
   accessToken: string;
+  permissions: string[];
   onMeUpdated: () => void | Promise<void>;
   onSignOut: () => void;
 }) {
   // Tabs
-  const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const availableTabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; permission: string }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard, permission: 'health.read' },
+    { id: 'users', label: 'Users', icon: Users, permission: 'users.read' },
+    { id: 'audit', label: 'Audit Log', icon: FileText, permission: 'audit.read' },
+    { id: 'health', label: 'Data Health', icon: Activity, permission: 'health.read' },
+    { id: 'admins', label: 'Admins', icon: ShieldCheck, permission: 'admins.manage' },
+    { id: 'config', label: 'Config', icon: Settings, permission: 'config.write' },
+  ].filter((tab) => permissions.includes(tab.permission));
+  const [activeTab, setActiveTab] = useState<Tab>(() => availableTabs[0]?.id ?? 'overview');
 
   // Overview
   const [overview, setOverview] = useState<AdminOverview | null>(null);
@@ -250,6 +260,11 @@ export function AdminDashboard({
         break;
     }
   }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadHealth, loadAdmins, loadConfig, clearAdminUsersCache]);
+
+  useEffect(() => {
+    if (availableTabs.some((tab) => tab.id === activeTab)) return;
+    setActiveTab(availableTabs[0]?.id ?? 'overview');
+  }, [activeTab, availableTabs]);
 
   // Auto-refresh health every 30s when on health tab
   useEffect(() => {
@@ -464,8 +479,7 @@ export function AdminDashboard({
             <button className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</button>
             <button className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</button>
             <button className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</button>
-            <button className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</button>
-            <button className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</button>
+             <button className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</button>
           </nav>
 
           <div className="flex items-center gap-gutter-md">
@@ -502,14 +516,7 @@ export function AdminDashboard({
 
         {/* Tab Bar */}
         <div className="flex gap-gutter-xs overflow-x-auto no-scrollbar pb-gutter-xs" role="tablist">
-          {[
-            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'users', label: 'Users', icon: Users },
-            { id: 'audit', label: 'Audit Log', icon: FileText },
-            { id: 'health', label: 'Data Health', icon: Activity },
-            { id: 'admins', label: 'Admins', icon: ShieldCheck },
-            { id: 'config', label: 'Config', icon: Settings },
-          ].map((tab) => (
+          {availableTabs.map((tab) => (
             <AdminTab
               key={tab.id}
               variant={activeTab === tab.id ? 'active' : 'default'}
@@ -596,14 +603,18 @@ export function AdminDashboard({
                           <Ban className="w-4 h-4" aria-hidden="true" />
                           View Banned Users
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => setActiveTab('audit')}>
-                          <FileText className="w-4 h-4" aria-hidden="true" />
-                          View Audit Log
-                        </Button>
-                        <Button variant="secondary" size="sm" onClick={() => setActiveTab('health')}>
-                          <Activity className="w-4 h-4" aria-hidden="true" />
-                          Data Health
-                        </Button>
+                        {permissions.includes('audit.read') && (
+                          <Button variant="secondary" size="sm" onClick={() => setActiveTab('audit')}>
+                            <FileText className="w-4 h-4" aria-hidden="true" />
+                            View Audit Log
+                          </Button>
+                        )}
+                        {permissions.includes('health.read') && (
+                          <Button variant="secondary" size="sm" onClick={() => setActiveTab('health')}>
+                            <Activity className="w-4 h-4" aria-hidden="true" />
+                            Data Health
+                          </Button>
+                        )}
                       </div>
                     </div>
                   </Card>
@@ -775,12 +786,12 @@ export function AdminDashboard({
                                     <Button variant="icon" size="sm" onClick={() => void loadUserDetail(user.id)} title="View Details">
                                       <span className="material-symbols-outlined text-title-md" aria-hidden="true">visibility</span>
                                     </Button>
-                                    {!user.is_super_admin && !user.is_banned && (
+                                    {permissions.includes('users.ban') && !user.is_super_admin && !user.is_banned && (
                                       <Button variant="icon-accent" size="sm" onClick={() => void handleBanChange(user, true)} disabled={savingUser === user.id} title="Ban User">
                                         <span className="material-symbols-outlined text-title-md" aria-hidden="true">block</span>
                                       </Button>
                                     )}
-                                    {!user.is_super_admin && user.is_banned && (
+                                    {permissions.includes('users.ban') && !user.is_super_admin && user.is_banned && (
                                       <Button variant="icon-accent" size="sm" onClick={() => void handleBanChange(user, false)} disabled={savingUser === user.id} title="Unban User">
                                         <span className="material-symbols-outlined text-title-md" aria-hidden="true">lock_open</span>
                                       </Button>
@@ -835,6 +846,7 @@ export function AdminDashboard({
                   onRevokeSessions={handleRevokeSessions}
                   onSetNote={handleSetNote}
                   saving={savingUser}
+                  permissions={permissions}
                 />
               )}
             </div>
@@ -1332,6 +1344,7 @@ function AdminUserDetailDrawer({
   onRevokeSessions,
   onSetNote,
   saving,
+  permissions,
 }: {
   user: AdminUserDetail;
   onClose: () => void;
@@ -1343,6 +1356,7 @@ function AdminUserDetailDrawer({
   onRevokeSessions: (user: AdminUser) => void;
   onSetNote: (user: AdminUser) => void;
   saving: string | null;
+  permissions: string[];
 }) {
   const isSaving = saving === user.id;
 
@@ -1390,10 +1404,12 @@ function AdminUserDetailDrawer({
             <div className="p-5 space-y-gutter-md">
               <div className="flex items-center justify-between">
                 <h4 className="font-headline text-title-md text-dark-on-surface">Admin Notes</h4>
-                <Button variant="secondary" size="sm" onClick={() => onSetNote({ ...user, is_banned: false })} disabled={isSaving}>
-                  <Edit2 className="w-4 h-4" aria-hidden="true" />
-                  Edit
-                </Button>
+                {permissions.includes('users.read') && (
+                  <Button variant="secondary" size="sm" onClick={() => onSetNote({ ...user, is_banned: false })} disabled={isSaving}>
+                    <Edit2 className="w-4 h-4" aria-hidden="true" />
+                    Edit
+                  </Button>
+                )}
               </div>
               <p className="font-body text-body-md text-dark-on-surface-variant whitespace-pre-wrap bg-dark-surface-container-low p-3 rounded-lg min-h-[60px]">
                 {user.admin_note || '(no notes)'}
@@ -1419,13 +1435,13 @@ function AdminUserDetailDrawer({
                     Unban User
                   </Button>
                 )}
-                {!user.is_super_admin && (
+                {permissions.includes('users.ban') && !user.is_super_admin && (
                   <Button variant="icon-accent" size="sm" onClick={() => onRevokeSessions(user)} disabled={isSaving}>
                     <RotateCcw className="w-4 h-4" aria-hidden="true" />
                     Revoke Sessions
                   </Button>
                 )}
-                {!user.is_super_admin && (
+                {permissions.includes('users.quota') && !user.is_super_admin && (
                   <Button variant="secondary" size="sm" onClick={() => onResetQuota(user)} disabled={isSaving}>
                     <Minus className="w-4 h-4" aria-hidden="true" />
                     Reset Quota
@@ -1433,6 +1449,7 @@ function AdminUserDetailDrawer({
                 )}
               </div>
 
+              {permissions.includes('users.plan') && (
               <div className="pt-gutter-md border-t border-dark-outline-variant">
                 <h4 className="font-headline text-title-md text-dark-on-surface mb-gutter-md">Plan Management</h4>
                 <div className="space-y-gutter-md">
@@ -1466,6 +1483,7 @@ function AdminUserDetailDrawer({
                   </div>
                 </div>
               </div>
+              )}
             </div>
           </Card>
         </div>
