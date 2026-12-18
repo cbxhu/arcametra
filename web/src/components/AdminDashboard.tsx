@@ -26,6 +26,7 @@ import {
   fetchAdminUserDetail,
   fetchAdminOverview,
   fetchAuditLog,
+  fetchUserAuditLog,
   exportAuditLog,
   fetchDataHealth,
   updateAdminUserPlan,
@@ -43,6 +44,7 @@ import {
   type AdminUserDetail,
   type AdminOverview,
   type AuditLogEntry,
+  type UserAuditLogEntry,
   type DataHealthResponse,
   type AdminRow,
 } from '../lib/api';
@@ -54,7 +56,7 @@ const PLAN_LABELS: Record<string, string> = {
   max: 'Max',
 };
 
-type Tab = 'overview' | 'users' | 'audit' | 'health' | 'admins' | 'config';
+type Tab = 'overview' | 'users' | 'audit' | 'userAudit' | 'health' | 'admins' | 'config';
 
 export function AdminDashboard({
   accessToken,
@@ -72,6 +74,7 @@ export function AdminDashboard({
     { id: 'overview', label: 'Overview', icon: LayoutDashboard, permission: 'health.read' },
     { id: 'users', label: 'Users', icon: Users, permission: 'users.read' },
     { id: 'audit', label: 'Audit Log', icon: FileText, permission: 'audit.read' },
+    { id: 'userAudit', label: 'Users Audit Log', icon: CreditCard, permission: 'audit.read' },
     { id: 'health', label: 'Data Health', icon: Activity, permission: 'health.read' },
     { id: 'admins', label: 'Admins', icon: ShieldCheck, permission: 'admins.manage' },
     { id: 'config', label: 'Config', icon: Settings, permission: 'config.write' },
@@ -112,6 +115,14 @@ export function AdminDashboard({
   const [auditTo, setAuditTo] = useState('');
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+
+  // User registration and subscription purchase audit log
+  const [userAuditEntries, setUserAuditEntries] = useState<UserAuditLogEntry[]>([]);
+  const [userAuditTotal, setUserAuditTotal] = useState(0);
+  const [userAuditPage, setUserAuditPage] = useState(1);
+  const [userAuditPageSize] = useState(20);
+  const [userAuditLoading, setUserAuditLoading] = useState(false);
+  const [userAuditError, setUserAuditError] = useState<string | null>(null);
 
   // Data health
   const [health, setHealth] = useState<DataHealthResponse | null>(null);
@@ -198,6 +209,20 @@ export function AdminDashboard({
     }
   }, [accessToken, auditPage, auditPageSize, auditActionFilter, auditAdminFilter, auditFrom, auditTo]);
 
+  const loadUserAuditLogs = useCallback(async () => {
+    setUserAuditLoading(true);
+    setUserAuditError(null);
+    try {
+      const data = await fetchUserAuditLog(accessToken, { page: userAuditPage, pageSize: userAuditPageSize });
+      setUserAuditEntries(data.entries);
+      setUserAuditTotal(data.total);
+    } catch (err) {
+      setUserAuditError(err instanceof Error ? err.message : 'Failed to load users audit log');
+    } finally {
+      setUserAuditLoading(false);
+    }
+  }, [accessToken, userAuditPage, userAuditPageSize]);
+
   const loadHealth = useCallback(async () => {
     try {
       const data = await fetchDataHealth(accessToken);
@@ -249,6 +274,9 @@ export function AdminDashboard({
       case 'audit':
         void loadAuditLogs();
         break;
+      case 'userAudit':
+        void loadUserAuditLogs();
+        break;
       case 'health':
         void loadHealth();
         break;
@@ -259,7 +287,7 @@ export function AdminDashboard({
         void loadConfig();
         break;
     }
-  }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadHealth, loadAdmins, loadConfig, clearAdminUsersCache]);
+  }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadUserAuditLogs, loadHealth, loadAdmins, loadConfig, clearAdminUsersCache]);
 
   useEffect(() => {
     if (availableTabs.some((tab) => tab.id === activeTab)) return;
@@ -714,6 +742,7 @@ export function AdminDashboard({
                           <thead>
                             <tr className="border-b border-dark-outline-variant">
                               <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Email</th>
+                              <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">User IP</th>
                               <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Plan</th>
                               <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Trial</th>
                               <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Usage</th>
@@ -735,6 +764,7 @@ export function AdminDashboard({
                                     )}
                                   </div>
                                 </td>
+                                <td className="p-4 font-mono text-mono-sm text-dark-on-surface-variant">{user.signup_ip ?? '—'}</td>
                                 <td className="p-4">
                                   <select
                                     value={user.plan}
@@ -806,7 +836,7 @@ export function AdminDashboard({
                             ))}
                             {users.length === 0 && (
                               <tr>
-                                <td colSpan={8} className="p-8 text-center text-dark-on-surface-variant">
+                                <td colSpan={9} className="p-8 text-center text-dark-on-surface-variant">
                                   No members found matching your filters.
                                 </td>
                               </tr>
@@ -917,7 +947,6 @@ export function AdminDashboard({
                           <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Action</th>
                           <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Target</th>
                           <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Details</th>
-                          <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">IP</th>
                           <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Reason</th>
                         </tr>
                       </thead>
@@ -930,12 +959,11 @@ export function AdminDashboard({
                               <Badge variant="usage">{entry.action}</Badge>
                             </td>
                             <td className="p-4 font-mono text-mono-md text-dark-on-surface-variant">
-                              {entry.target_type ? `${entry.target_type}: ${entry.target_id}` : '—'}
+                              {entry.target_id ? String(entry.details.target_email ?? 'User') + ': ' + entry.target_id.slice(0, 8) : '—'}
                             </td>
                             <td className="p-4 max-w-xs overflow-hidden text-ellipsis whitespace-nowrap font-mono text-mono-md text-dark-on-surface-variant">
-                              {JSON.stringify(entry.after ?? entry.before ?? {})}
+                              {JSON.stringify(entry.after ?? entry.before ?? entry.details ?? {})}
                             </td>
-                            <td className="p-4 font-mono text-mono-md text-dark-on-surface-variant">{entry.ip ?? '—'}</td>
                             <td className="p-4 max-w-xs overflow-hidden text-ellipsis whitespace-nowrap font-body text-body-sm text-dark-on-surface-variant">
                               {entry.reason ?? '—'}
                             </td>
@@ -943,7 +971,7 @@ export function AdminDashboard({
                         ))}
                         {auditLogs.length === 0 && (
                           <tr>
-                            <td colSpan={7} className="p-8 text-center text-dark-on-surface-variant">
+                            <td colSpan={6} className="p-8 text-center text-dark-on-surface-variant">
                               No audit log entries found.
                             </td>
                           </tr>
@@ -975,6 +1003,56 @@ export function AdminDashboard({
           )}
 
           {/* Data Health Tab */}
+          {activeTab === 'userAudit' && (
+            <div className="flex flex-col gap-gutter-lg" role="tabpanel">
+              <div>
+                <h2 className="font-headline text-title-lg text-dark-on-surface">Users Audit Log</h2>
+                <p className="font-body text-body-sm text-dark-on-surface-variant">Account registrations and subscription payment events, with timestamps, plan, amount and user IP.</p>
+              </div>
+              {userAuditError && <div className="rounded-lg border border-dark-error/40 bg-dark-error/10 p-4 text-dark-error">{userAuditError}</div>}
+              {userAuditLoading && userAuditEntries.length === 0 && <div className="flex justify-center py-gutter-xl"><div className="h-8 w-8 animate-spin rounded-full border-4 border-dark-primary border-t-transparent" /></div>}
+              {!userAuditLoading && (
+                <Card variant="elevated" className="neon-card-glow-sm overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full">
+                      <thead><tr className="border-b border-dark-outline-variant">
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Timestamp</th>
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">User</th>
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Event</th>
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Plan</th>
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Amount Paid</th>
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">User IP</th>
+                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Payment / Subscription</th>
+                      </tr></thead>
+                      <tbody>
+                        {userAuditEntries.map((entry) => (
+                          <tr key={entry.id} className="border-b border-dark-outline-variant/50">
+                            <td className="p-4 whitespace-nowrap font-mono text-mono-sm text-dark-on-surface-variant">{formatDate(entry.created_at)}</td>
+                            <td className="p-4 font-body text-body-sm text-dark-on-surface">{entry.user_email}</td>
+                            <td className="p-4"><Badge variant={entry.event_type === 'subscription_purchased' ? 'success' : 'usage'}>{entry.event_type.replace(/_/g, ' ')}</Badge></td>
+                            <td className="p-4 font-body text-body-sm text-dark-on-surface">{entry.plan ?? '—'}</td>
+                            <td className="p-4 font-mono text-mono-sm text-dark-on-surface">{entry.amount_minor == null ? '—' : new Intl.NumberFormat(undefined, { style: 'currency', currency: entry.currency || 'INR' }).format(entry.amount_minor / 100)}</td>
+                            <td className="p-4 font-mono text-mono-sm text-dark-on-surface-variant">{entry.ip_address ?? '—'}</td>
+                            <td className="p-4 font-mono text-mono-xs text-dark-on-surface-variant">{entry.payment_id ?? entry.subscription_id ?? '—'}</td>
+                          </tr>
+                        ))}
+                        {userAuditEntries.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-dark-on-surface-variant">No user events recorded yet. Subscription purchase events will appear after Razorpay checkout and webhook integration are enabled.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              )}
+              <div className="flex items-center justify-between">
+                <p className="font-body text-body-sm text-dark-on-surface-variant">Showing {userAuditEntries.length} of {userAuditTotal} events</p>
+                <div className="flex items-center gap-gutter-sm">
+                  <Button variant="secondary" size="sm" onClick={() => setUserAuditPage((p) => Math.max(1, p - 1))} disabled={userAuditPage === 1 || userAuditLoading}><ChevronLeft className="h-4 w-4" /></Button>
+                  <span className="font-mono text-mono-sm text-dark-on-surface-variant">Page {userAuditPage} of {Math.ceil(userAuditTotal / userAuditPageSize) || 1}</span>
+                  <Button variant="secondary" size="sm" onClick={() => setUserAuditPage((p) => Math.min(Math.ceil(userAuditTotal / userAuditPageSize), p + 1))} disabled={userAuditPage * userAuditPageSize >= userAuditTotal || userAuditLoading}><ChevronRight className="h-4 w-4" /></Button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {activeTab === 'health' && (
             <div className="flex flex-col gap-gutter-lg" role="tabpanel">
               <div className="flex items-center justify-between">
@@ -1322,6 +1400,7 @@ function AdminUserCard({
           </div>
           <div className="flex flex-wrap items-center gap-gutter-md mt-gutter-md text-label-sm text-dark-on-surface-variant">
             <span>Joined: {formatDateShort(user.created_at)}</span>
+            <span className="font-mono">IP: {user.signup_ip ?? "—"}</span>
             <div className="w-32 h-1.5 rounded-full bg-dark-surface-container-high overflow-hidden">
               <div
                 className="h-full bg-dark-primary transition-all duration-state-change"
