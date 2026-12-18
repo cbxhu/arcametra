@@ -98,26 +98,30 @@ export async function fetchBiquoteOhlc(
  * Filters out the currently open (incomplete) candle
  */
 function isBiquoteBarOpen(bar: BiquoteOhlcBar, timeframe: string, now = Date.now()): boolean {
-  if (typeof bar.isOpen === 'boolean') return bar.isOpen;
+  let providerOpen: boolean | undefined;
+  if (typeof bar.isOpen === 'boolean') providerOpen = bar.isOpen;
   if (typeof bar.isOpen === 'string') {
     const normalized = bar.isOpen.trim().toLowerCase();
-    if (normalized === 'true' || normalized === '1') return true;
-    if (normalized === 'false' || normalized === '0') return false;
+    if (normalized === 'true' || normalized === '1') providerOpen = true;
+    if (normalized === 'false' || normalized === '0') providerOpen = false;
   }
   if (typeof bar.isOpen === 'number') {
-    if (bar.isOpen === 1) return true;
-    if (bar.isOpen === 0) return false;
+    if (bar.isOpen === 1) providerOpen = true;
+    if (bar.isOpen === 0) providerOpen = false;
   }
 
-  // Older/alternate feed payloads may omit isOpen. Infer closure from the
-  // candle's UTC open time instead of accidentally dropping every bar.
+  // Treat the provider flag as a hint, not an absolute truth. During a market
+  // closure or a quiet feed, the last bar can remain marked isOpen=true after
+  // its timeframe has elapsed because no next tick arrived to close it.
+  // The UTC candle boundary is authoritative for whether it is complete.
   const intervalMs: Record<string, number> = {
     '1m': 60_000, '5m': 300_000, '15m': 900_000,
     '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
   };
   const openTime = Date.parse(bar.openTime);
   const duration = intervalMs[timeframe];
-  if (!Number.isFinite(openTime) || !duration) return true;
+  if (!Number.isFinite(openTime) || !duration) return providerOpen !== false;
+  if (providerOpen === false) return false;
   return openTime + duration > now;
 }
 
