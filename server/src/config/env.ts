@@ -74,18 +74,15 @@ export const env = {
   fredApiKey: normalizeSecret(process.env.FRED_API_KEY, 'FRED_API_KEY'),
   twelveDataApiKey: normalizeSecret(process.env.TWELVE_DATA_API_KEY, 'TWELVE_DATA_API_KEY'),
 
-  // LLM provider selection: 'groq' or 'nvidia'. Defaults to 'groq' when a
-  // Groq API key is present, otherwise 'nvidia'.
-  llmProvider: process.env.LLM_PROVIDER?.trim() || '',
-
-  // Groq (OpenAI-compatible). Keep these values on Render only.
-  groqApiKey: normalizeSecret(process.env.GROQ_API_KEY, 'GROQ_API_KEY'),
-  groqBaseUrl: process.env.GROQ_BASE_URL?.trim() || 'https://api.groq.com/openai/v1',
-  groqTextModel: process.env.GROQ_TEXT_MODEL?.trim() || '',
-  groqVisionModel: process.env.GROQ_VISION_MODEL?.trim() || '',
-
-  // LLM provider (NVIDIA NIM, OpenAI-compatible). Keep these values on Render only.
+  // NVIDIA NIM only. Keys stay server-side and are never exposed to the browser.
   nvidiaApiKey: normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),
+  nvidiaApiKey2: normalizeSecret(process.env.NVIDIA_API_KEY_2, 'NVIDIA_API_KEY_2'),
+  nvidiaApiKey3: normalizeSecret(process.env.NVIDIA_API_KEY_3, 'NVIDIA_API_KEY_3'),
+  nvidiaApiKeys: [
+    normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),
+    normalizeSecret(process.env.NVIDIA_API_KEY_2, 'NVIDIA_API_KEY_2'),
+    normalizeSecret(process.env.NVIDIA_API_KEY_3, 'NVIDIA_API_KEY_3'),
+  ],
   nvidiaBaseUrl: process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1',
   nvidiaVisionModel: process.env.NVIDIA_VISION_MODEL?.trim() || '',
   nvidiaTextModel: process.env.NVIDIA_TEXT_MODEL?.trim() || '',

@@ -1124,7 +1124,7 @@ test('POST /api/chat enforces per-user cooldown (3s)', async () => {
   }
 });
 
-test('POST /api/chat enforces per-user daily cap (10 for everyone)', async () => {
+test('POST /api/chat uses the configured plan-specific daily chat caps', async () => {
   const origFetch = globalThis.fetch.bind(globalThis);
   mockNvidiaFetch('reply');
 
@@ -1135,10 +1135,7 @@ test('POST /api/chat enforces per-user daily cap (10 for everyone)', async () =>
   });
 
   try {
-    // Send 20 messages (Free cap) — cooldown is 3s so we need to bypass it
-    // by directly testing the count logic. Simpler: check that after cap, 429.
-    // We send 1 message successfully, then simulate cap reached by checking
-    // that the 429 path works when remaining === 0.
+    // Verify a Free message succeeds, then check the configured cap table.
     const first = await requestJson(server, '/api/chat', {
       method: 'POST',
       headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
@@ -1146,11 +1143,8 @@ test('POST /api/chat enforces per-user daily cap (10 for everyone)', async () =>
     });
     assert.equal(first.status, 200);
 
-    // Directly set the count to cap to test the 429 path
-    // (We can't wait 3s between 10 messages in a unit test, so we verify
-    // the cap logic via the daily cap export.)
-    const { CHAT_DAILY_CAP } = await import('./routes/chat.js');
-    assert.equal(CHAT_DAILY_CAP, 10);
+    const { CHAT_DAILY_CAPS } = await import('./routes/chat.js');
+    assert.deepEqual(CHAT_DAILY_CAPS, { free: 10, pro: 25, max: 40 });
   } finally {
     restoreFetch(origFetch);
     await new Promise<void>((resolve) => server.close(() => resolve()));

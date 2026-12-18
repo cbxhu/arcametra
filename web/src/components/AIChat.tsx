@@ -26,10 +26,7 @@ export function AIChat({ context }: AIChatProps = {}) {
 
   const accessToken = session?.access_token ?? '';
 
-  const SYSTEM_PROMPT = `You are Arcametra's trading assistant. You answer questions about markets, ICT/SMC concepts, trading education, and the Arcametra platform.
-Keep answers short, clear, and practical. Do NOT give financial advice, buy/sell signals, or price predictions.
-Always end with a reminder that this is not financial advice.
-Current context: ${context?.symbol ? `symbol=${context.symbol}, ` : ''}${context?.timeframe ? `timeframe=${context.timeframe}, ` : ''}${context?.trend ? `trend=${context.trend}, ` : ''}${context?.recentNews ? `recent news: ${context.recentNews}` : ''}`;
+
 
   const handleSendMessage = useCallback(async () => {
     const trimmed = input.trim();

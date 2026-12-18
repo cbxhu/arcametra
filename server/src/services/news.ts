@@ -227,7 +227,7 @@ const TAG_NEWS_ITEM_SCHEMA: Record<string, unknown> = {
 export async function tagNewsBatch(
   items: Array<{ title: string; summary: string; source: string }>,
 ): Promise<Array<{ markets: string[]; lean: 'bullish' | 'bearish' | 'neutral'; importance: number }> | null> {
-  if (!env.nvidiaApiKey) return null;
+  if (!env.nvidiaApiKeys.some(Boolean)) return null;
 
   const remaining = dailyCapRemaining();
   if (remaining <= 0) return null;

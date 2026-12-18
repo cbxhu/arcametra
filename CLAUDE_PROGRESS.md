@@ -140,8 +140,8 @@ docs/         knowledge/
 - **Market overview now fetches all 7 markets directly from biquote.io** (replaces Twelve Data + Binance/Coinbase fetchers)
 
 ### AI Chat
-- **Groq (default provider)** — Qwen models (text: `qwen-2.5-32b`, vision: `qwen-2.5-vl`), provider-agnostic `llm.ts` with Groq primary + NVIDIA fallback
-- **Tier-based daily message caps:** Free 10/day, Pro 20/day, Max 40/day
+- **NVIDIA NIM only** — Nemotron text model and configured NVIDIA vision model; `llm.ts` rotates across three server-side NVIDIA API key slots only after authentication rejection
+- **Tier-based daily message caps:** Free 10/day, Pro 25/day, Max 40/day
 - Short safe error codes: `model_not_found`, `rate_limited`, `daily_cap`, `upstream_error`
 - Cloud chat path: uses `${apiUrl}/api/chat` with Bearer token from Supabase session
 - Server-side system prompt: ignores client `system` role, builds prompt server-side, sends real `messages` array to LLM
@@ -200,7 +200,7 @@ docs/         knowledge/
 - `GET /api/news`
 - `GET /api/telegram/channel-link`
 - `GET /api/signal-outcomes`, `GET /api/signal-outcomes/stats`, `POST /api/signal-outcomes/:id/check`
-- `POST /api/chat` (tier-based daily caps: Free 10, Pro 20, Max 40)
+- `POST /api/chat` (tier-based daily caps: Free 10, Pro 25, Max 40)
 - `GET /api/market-overview` (7-market overview, NOT quota-gated)
 - `POST /api/market-overview/analyze-chart` (quota-gated analyze-chart)
 - `POST /api/me/telegram/link-code` (create single-use link code)
@@ -233,11 +233,9 @@ docs/         knowledge/
 | `SUPABASE_ANON_KEY` | Yes | Anon key |
 | `JWT_SECRET` | Yes | JWT secret |
 | `CRON_SECRET` | Yes | Cron job secret |
-| `GROQ_API_KEY` | Yes* | Groq API key (primary LLM provider) |
-| `GROQ_TEXT_MODEL` | No | Default: `qwen-2.5-32b` |
-| `GROQ_BASE_URL` | No | Default: `https://api.groq.com/openai/v1` |
-| `LLM_PROVIDER` | No | `groq` or `nvidia` (auto-detected) |
-| `NVIDIA_API_KEY` | No | NVIDIA NIM fallback |
+| `NVIDIA_API_KEY` | Yes | NVIDIA NIM key slot 1 |
+| `NVIDIA_API_KEY_2` | No | NVIDIA NIM key slot 2 |
+| `NVIDIA_API_KEY_3` | No | NVIDIA NIM key slot 3 |
 | `NVIDIA_TEXT_MODEL` | No | NVIDIA text model |
 | `LLM_DAILY_CAP` | No | Default: 300 |
 | `FRED_API_KEY` | No | Economic calendar actuals (optional) |
@@ -247,8 +245,6 @@ docs/         knowledge/
 | `SUPER_ADMIN_EMAIL` | No | Super admin email |
 | `NEWS_API_KEY` | No | News API |
 | `ALLOWED_ORIGIN` | No | CORS origins |
-
-*If `GROQ_API_KEY` is not set, falls back to NVIDIA NIM.
 
 **Removed env vars (no longer used):**
 - `ETHERSCAN_API_KEY`, `TRONGRID_API_KEY` (crypto payments removed)
@@ -270,7 +266,7 @@ docs/         knowledge/
 - `server/src/config/env.ts` — env parsing
 - `server/src/routes/analyze.ts` — multi-TF engine, markers, ETag/304, gzip; candles from biquote.io
 - `server/src/routes/calendar.ts` — biquote.io economic calendar endpoint
-- `server/src/routes/chat.ts` — AI chat (Groq/NVIDIA, tier-based caps)
+- `server/src/routes/chat.ts` — AI chat (NVIDIA NIM only, knowledge-base grounded, tier-based caps)
 - `server/src/routes/admin.ts` — admin routes with granular permissions
 - `server/src/routes/cron.ts` — tick/payments/news/downgrade; calls calendar refresh + market overview compute
 - `server/src/routes/signalOutcomes.ts` — signal outcome API
@@ -285,7 +281,7 @@ docs/         knowledge/
 - `server/src/services/marketData.ts` — candle fetch, aggregation, cache
 - `server/src/services/calendar.ts` — biquote calendar + FRED actuals
 - `server/src/services/signalOutcome.ts` — signal outcome checking
-- `server/src/lib/llm.ts` — provider-agnostic LLM client (Groq + NVIDIA)
+- `server/src/lib/llm.ts` — NVIDIA-only LLM client with key rotation
 - `server/src/engine/core.ts` — pure deterministic engine core (no Node deps)
 - `server/src/engine/liveEngine.ts` — live engine wrapper
 - `server/src/engine/markers.ts` — typed marker extraction (13 kinds)
@@ -312,7 +308,7 @@ docs/         knowledge/
 - `web/src/components/ErrorBoundary.tsx` — React error boundary + global error handlers
 - `web/src/components/AdminDashboard.tsx` — Overview/Users/Audit tabs
 - `web/src/components/CalendarPanel.tsx` — economic calendar UI
-- `web/src/components/AIChat.tsx` — Groq/NVIDIA AI chat with tier caps
+- `web/src/components/AIChat.tsx` — NVIDIA NIM AI chat with knowledge-base context and tier caps
 - `web/src/components/ui/collapsible.tsx` — collapsible sections for Deep Analysis
 - `web/src/components/BottomNav.tsx` — mobile bottom navigation (lg:hidden)
 - `web/src/pages/NewsPage.tsx` — news + calendar tab (Calendar default)
@@ -368,7 +364,7 @@ docs/         knowledge/
 
 | Feature | Status | Replacement |
 |---------|--------|-------------|
-| WebLLM (on-device AI) | ✅ Removed | Server-backed Groq/NVIDIA AI chat |
+| WebLLM (on-device AI) | ✅ Removed | Server-backed NVIDIA NIM AI chat |
 | Screenshot analysis (upload → Analyze → result) | ✅ Removed | N/A |
 | tesseract.js | ✅ Removed | N/A |
 | TradingView iframe widget | ✅ Replaced | Custom Lightweight Charts |

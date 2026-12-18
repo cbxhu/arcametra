@@ -142,7 +142,7 @@ export function PlansBillingPage() {
                   {[
                     'Everything in Free',
                     '350 analyses per month',
-                    '20 AI chat messages per day',
+                    '25 AI chat messages per day',
                     'Pro support bot + channel',
                   ].map((feature) => (
                     <li key={feature} className="font-body text-body-sm text-dark-on-surface-variant flex items-center gap-gutter-sm">

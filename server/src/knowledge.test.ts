@@ -6,6 +6,7 @@ import {
   type PlanTier,
 } from './services/plans.js';
 import { env } from './config/env.js';
+import { buildSystemPrompt, CHAT_DAILY_CAPS } from './routes/chat.js';
 import {
   SUPPORTED_SYMBOLS,
   SUPPORTED_TIMEFRAMES,
@@ -66,8 +67,8 @@ it('knowledge file has SHORT condensed block for web', () => {
   assert.ok(shortBlock.length < 2000, 'SHORT block should be ~1000 tokens (condensed)');
 });
 
-it('knowledge file has scope and behavior section', () => {
-  assert.ok(kb.includes('Scope and behavior'), 'knowledge file should have Scope and behavior section');
+it('knowledge file has AI assistant behavior guidance', () => {
+  assert.ok(kb.includes('AI assistant behavior'), 'knowledge file should have AI assistant behavior guidance');
   assert.ok(
     kb.includes('financial advice'),
     'knowledge file should mention not financial advice',
@@ -81,4 +82,34 @@ it('knowledge file mentions contact page', () => {
 it('knowledge file mentions privacy and terms pages', () => {
   assert.ok(kb.includes('/privacy'), 'knowledge file should mention /privacy');
   assert.ok(kb.includes('/terms'), 'knowledge file should mention /terms');
+});
+
+it('knowledge file documents the current plan-based AI chat quotas', () => {
+  for (const [plan, limit] of Object.entries(CHAT_DAILY_CAPS)) {
+    assert.ok(
+      kb.includes(`${plan === 'free' ? 'Free' : plan === 'pro' ? 'Pro' : 'Max'}`),
+      `knowledge file should mention the ${plan} plan`,
+    );
+    assert.ok(kb.includes(`${limit}`), `knowledge file should mention ${limit} AI chats/day`);
+  }
+});
+
+it('knowledge file covers the ICT/SMC terms used by the assistant', () => {
+  for (const term of ['BOS', 'CHoCH', 'MSS', 'CISD', 'FVG', 'OB', 'internal range liquidity', 'external range liquidity']) {
+    assert.ok(kb.toLowerCase().includes(term.toLowerCase()), `knowledge file should cover ${term}`);
+  }
+});
+
+it('knowledge file contains no retired crypto payment claims', () => {
+  assert.ok(!/non-custodial crypto payments for plan upgrades/i.test(kb), 'legacy crypto payment support must not be advertised');
+});
+
+it('AI Chat system prompt is loaded from the full knowledge file', () => {
+  const prompt = buildSystemPrompt(false);
+  for (const term of ['Arcametra', 'MSS', 'CISD', 'internal range liquidity', 'external range liquidity']) {
+    assert.ok(prompt.toLowerCase().includes(term.toLowerCase()), `AI Chat prompt should include ${term}`);
+  }
+  assert.ok(!prompt.includes("5 analyses/month"), "AI Chat must not use obsolete quota wording");
+  assert.ok(!prompt.includes("BTCUSDT"), "AI Chat must not use the obsolete market symbol");
+  assert.ok(!prompt.includes("non-custodial crypto payments for plan upgrades"), "AI Chat must not use obsolete payment wording");
 });

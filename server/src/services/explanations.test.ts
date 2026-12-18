@@ -29,3 +29,26 @@ test('deep explanation prompt includes actual engine and fractal evidence withou
   assert.match(prompt, /"trend":"bearish"/);
   assert.match(prompt, /WHY THIS SETUP WAS SELECTED/);
 });
+
+test('deep explanation prompt bounds very large multi-timeframe and marker evidence', () => {
+  const huge = Array.from({ length: 500 }, (_, index) => ({
+    kind: 'liquidity-sweep',
+    price: 2600 + index,
+    detail: 'context '.repeat(100),
+  }));
+  const prompt = buildDeepExplanationPrompt(engineOutput, 'XAUUSD', '1m', {
+    timeframes: {
+      '1m': { trend: 'bullish', levels: huge, zones: huge, structure: huge },
+      '15m': { trend: 'bearish', levels: huge, zones: huge, structure: huge },
+      '1h': { trend: 'range', levels: huge, zones: huge, structure: huge },
+      '4h': { trend: 'bullish', levels: huge, zones: huge, structure: huge },
+      '1d': { trend: 'bullish', levels: huge, zones: huge, structure: huge },
+    },
+    markers: { '1m': huge, '15m': huge, '1h': huge, '4h': huge, '1d': huge },
+    fractal: { contexts: huge },
+    liquidity: { pools: huge, setupFlow: { direction: 'long' } },
+  });
+  assert.ok(prompt.length < 20_000, `prompt unexpectedly large: ${prompt.length} characters`);
+  assert.match(prompt, /"timeframe":"1m"/);
+  assert.match(prompt, /"setupFlow":\{"direction":"long"\}/);
+});
