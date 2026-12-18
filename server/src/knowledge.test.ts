@@ -109,5 +109,7 @@ it('AI Chat system prompt is loaded from the full knowledge file', () => {
   for (const term of ['Arcametra', 'MSS', 'CISD', 'internal range liquidity', 'external range liquidity']) {
     assert.ok(prompt.toLowerCase().includes(term.toLowerCase()), `AI Chat prompt should include ${term}`);
   }
-  assert.ok(!/5 analyses\\/month|BTCUSDT|non-custodial crypto payments for plan upgrades/i.test(prompt), 'AI Chat must not use the obsolete fallback knowledge');
+  assert.ok(!prompt.includes('5 analyses/month'), 'AI Chat must not use obsolete quota wording');
+  assert.ok(!prompt.includes('BTCUSDT'), 'AI Chat must not use the obsolete market symbol');
+  assert.ok(!prompt.includes('non-custodial crypto payments for plan upgrades'), 'AI Chat must not use obsolete payment wording');
 });
