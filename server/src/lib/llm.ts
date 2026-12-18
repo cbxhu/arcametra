@@ -387,6 +387,8 @@ function buildGenerationConfig(options: LLMGenerateOptions): Record<string, unkn
   // Reasoning models (qwen3, deepseek-r1) need more tokens; cap at 2048.
   const maxTokens = options.generationConfig?.maxOutputTokens ?? 1024;
   config.max_tokens = maxTokens;
+  if (options.generationConfig?.topP !== undefined) config.top_p = options.generationConfig.topP;
+  if (options.generationConfig?.topK !== undefined) config.top_k = options.generationConfig.topK;
   if (options.strictJson) {
     config.response_format = { type: 'json_object' };
   }
