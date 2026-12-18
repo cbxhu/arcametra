@@ -5,7 +5,7 @@ import { getProfileCached, clearProfileCache } from '../lib/profileCache.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 import { clearTokenVerifyCache } from '../middleware/auth.js';
 import { getClientIp } from '../middleware/adminPermission.js';
-import { ALL_ADMIN_PERMISSIONS, MAX_PLAN_GRANT_DAYS, isSuperAdminOnly, type AdminPermission } from '../config/adminPermissions.js';
+import { ALL_ADMIN_PERMISSIONS, DEFAULT_ADMIN_PERMISSIONS, MAX_PLAN_GRANT_DAYS, isSuperAdminOnly, type AdminPermission } from '../config/adminPermissions.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
 
@@ -127,8 +127,10 @@ export async function requireAdminPermission(
     .eq('user_id', callerId)
     .maybeSingle<{ permissions: string[] }>();
 
-  const permissions = (adminRow?.permissions && Array.isArray(adminRow.permissions))
-    ? adminRow.permissions.filter((p) => ALL_ADMIN_PERMISSIONS.includes(p as typeof ALL_ADMIN_PERMISSIONS[number]))
+  const permissions = adminRow
+    ? (Array.isArray(adminRow.permissions)
+        ? adminRow.permissions.filter((p) => ALL_ADMIN_PERMISSIONS.includes(p as typeof ALL_ADMIN_PERMISSIONS[number]))
+        : DEFAULT_ADMIN_PERMISSIONS)
     : [];
 
   if (isSuperAdminOnly(permission) || !permissions.includes(permission)) {
