@@ -66,7 +66,6 @@ export function ContactPage() {
             <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
             <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
             <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
-            <Link to="/admin" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Admin</Link>
             <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
           </nav>
 
