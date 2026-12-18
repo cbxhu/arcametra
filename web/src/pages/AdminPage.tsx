@@ -5,7 +5,7 @@ import { Button } from '../components/ui';
 import { Head } from '../components/Head';
 
 export function AdminPage() {
-  const { session, me, handleSignOut } = useAuthContext();
+  const { session, me, handleSignOut, refreshAccount } = useAuthContext();
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('AdminPage requires authenticated user');
 
@@ -50,9 +50,7 @@ export function AdminPage() {
         <AdminDashboard
           accessToken={accessToken}
           permissions={me.plan.adminPermissions}
-          onMeUpdated={async () => {
-            // Refresh handled by Supabase auth listener re-fetching me
-          }}
+          onMeUpdated={refreshAccount}
           onSignOut={handleSignOut}
         />
       </main>
