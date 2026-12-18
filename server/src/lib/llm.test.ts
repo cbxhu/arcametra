@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   generateContent,
-  getLlmProviderOrder,
+  getNvidiaKeyCandidates,
+  shouldRotateNvidiaKey,
   generateStrictJson,
   isVisionAvailable,
   checkUserCooldown,
@@ -73,45 +74,8 @@ test('generateContent throws friendly busy message on HTTP 429', async () => {
   }
 });
 
-test('generateContent auto-recovers on 404 via models list (called once per process)', async () => {
-  let calls = 0;
-  setFetch(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    calls += 1;
-    if (url.includes('/chat/completions')) {
-      // First call: 404 (model not found), second call: 200
-      if (calls === 1) {
-        return new Response(
-          JSON.stringify({ error: { message: 'model not found', code: 404 } }),
-          { status: 404, headers: { 'content-type': 'application/json' } },
-        );
-      }
-      return new Response(
-        JSON.stringify({ choices: [{ message: { content: 'recovered text' } }] }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-    if (url.endsWith('/models')) {
-      return new Response(
-        JSON.stringify({
-          data: [{ id: 'meta/llama-3.2-90b-vision-instruct' }],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      );
-    }
-    return new Response('not found', { status: 404 });
-  });
-  try {
-    const result = await generateContent({
-      contents: [{ parts: [{ text: 'hi' }] }],
-      requireVision: true,
-    });
-    assert.strictEqual(result.text, 'recovered text');
-    // generateContent (404) + models + generateContent retry (200)
-    assert.strictEqual(calls, 3);
-  } finally {
-    restoreFetch();
-  }
+test('NVIDIA model/endpoint 404 is not treated as a key-rotation event', () => {
+  assert.strictEqual(shouldRotateNvidiaKey(404, 'model not found'), false);
 });
 
 test('generateContent does not auto-recover on non-404 errors', async () => {
@@ -228,29 +192,25 @@ test('isVisionAvailable returns false when no vision credentials configured', ()
   assert.strictEqual(isVisionAvailable(), false);
 });
 
-test('isVisionAvailable returns true when Groq vision configured', () => {
-  process.env.GROQ_API_KEY = 'test-groq-key';
-  process.env.GROQ_VISION_MODEL = 'qwen-2.5-vl';
+test('isVisionAvailable returns true when NVIDIA vision is configured', () => {
+  process.env.NVIDIA_API_KEY_2 = 'test-nvidia-key';
+  process.env.NVIDIA_VISION_MODEL = 'meta/llama-3.2-90b-vision-instruct';
   assert.strictEqual(isVisionAvailable(), true);
-  delete process.env.GROQ_API_KEY;
-  delete process.env.GROQ_VISION_MODEL;
+  delete process.env.NVIDIA_API_KEY_2;
+  delete process.env.NVIDIA_VISION_MODEL;
 });
 
-test('provider fallback order prefers the configured primary and uses the other configured key', () => {
+test('NVIDIA key candidates preserve order and skip rejected slots', () => {
   assert.deepStrictEqual(
-    getLlmProviderOrder({ preferred: 'groq', groqAvailable: true, nvidiaAvailable: true }),
-    ['groq', 'nvidia'],
+    getNvidiaKeyCandidates(['key-one', 'key-two', 'key-three'], [1]),
+    [{ slot: 2, apiKey: 'key-two' }, { slot: 3, apiKey: 'key-three' }],
   );
-  assert.deepStrictEqual(
-    getLlmProviderOrder({ preferred: 'nvidia', groqAvailable: true, nvidiaAvailable: true }),
-    ['nvidia', 'groq'],
-  );
-  assert.deepStrictEqual(
-    getLlmProviderOrder({ preferred: 'groq', groqAvailable: false, nvidiaAvailable: true }),
-    ['nvidia'],
-  );
-  assert.deepStrictEqual(
-    getLlmProviderOrder({ groqAvailable: false, nvidiaAvailable: false }),
-    [],
-  );
+});
+
+test('NVIDIA rotates only for authentication failures, not rate limits or missing models', () => {
+  assert.strictEqual(shouldRotateNvidiaKey(401), true);
+  assert.strictEqual(shouldRotateNvidiaKey(403, 'invalid API key'), true);
+  assert.strictEqual(shouldRotateNvidiaKey(403, 'model access forbidden'), false);
+  assert.strictEqual(shouldRotateNvidiaKey(429, 'rate limit exceeded'), false);
+  assert.strictEqual(shouldRotateNvidiaKey(404, 'model not found'), false);
 });
