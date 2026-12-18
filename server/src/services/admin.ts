@@ -55,7 +55,6 @@ export interface AuditLogEntry {
   action: string;
   target: string | null;
   details: Record<string, unknown>;
-  ip_address: string | null;
   reason: string | null;
   created_at: string;
 }
@@ -835,7 +834,7 @@ export async function listAuditLog(
 
   let query = deps.supabase
     .from('audit_log')
-    .select('id, admin_id, action, target, details, ip_address, reason, created_at', { count: 'exact' })
+    .select('id, admin_id, action, target, details, reason, created_at', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(offset, offset + pageSize - 1);
 
@@ -876,19 +875,18 @@ export async function listAuditLog(
       action: string;
       target: string | null;
       details: unknown;
-      ip_address: string | null;
       reason: string | null;
       created_at: string;
     };
+    const details = (r.details as Record<string, unknown>) ?? {};
     return {
       id: r.id,
       admin_id: r.admin_id,
       admin_email: adminEmailMap[r.admin_id] ?? '',
       action: r.action,
       target: r.target,
-      details: (r.details as Record<string, unknown>) ?? {},
-      ip_address: r.ip_address,
-      reason: r.reason,
+      details,
+      reason: r.reason ?? (details.reason as string | null) ?? null,
       created_at: r.created_at,
     };
   });
