@@ -26,7 +26,10 @@ export function assessMarketQuote(quote: MarketQuoteInput, timeframe: string, at
   const providerAgeMs = quote.quoteAgeSeconds === undefined ? null : quote.quoteAgeSeconds * 1_000;
   const isStale = quote.stale === true || ageMs > freshnessLimit || (providerAgeMs !== null && providerAgeMs > freshnessLimit);
   const marketState = quote.marketState?.trim().toLowerCase() || null;
-  const status = isStale ? 'stale' : marketState === 'closed' ? 'closed' : spreadAtrRatio !== null && spreadAtrRatio > 0.15 ? 'wide' : 'normal';
+  // A closed session naturally stops producing fresh quotes. Preserve the
+  // provider's explicit market state instead of mislabelling that expected
+  // quiet period as a stale feed.
+  const status = marketState === 'closed' ? 'closed' : isStale ? 'stale' : spreadAtrRatio !== null && spreadAtrRatio > 0.15 ? 'wide' : 'normal';
   return {
     bid: quote.bid, ask: quote.ask, mid: quote.mid,
     spread: Number(spread.toFixed(8)),
