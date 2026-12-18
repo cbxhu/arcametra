@@ -261,10 +261,37 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           nativeCandles = nativeResult.candles;
           nativeFetchError = nativeResult.error;
         }
+        // Higher-timeframe candles are already maintained by the 15m tick
+        // pipeline. Prefer that persisted series when the direct provider
+        // endpoint is empty, so a transient OHLC endpoint failure does not
+        // block 1h/4h/1d analysis.
+        let candleSource = 'biquote-native';
+        if (!nativeCandles?.length && supabase && ['1h', '4h', '1d'].includes(rawTimeframe)) {
+          const { data: storedRows, error: storedError } = await supabase
+            .from('candles')
+            .select('ts, open, high, low, close, volume')
+            .eq('symbol', rawSymbol)
+            .eq('timeframe', rawTimeframe)
+            .order('ts', { ascending: false })
+            .limit(500);
+          if (storedError) {
+            console.error(`[analyze] stored candle fallback failed symbol=${rawSymbol} timeframe=${rawTimeframe}: ${storedError.message}`);
+          } else if (storedRows?.length) {
+            nativeCandles = storedRows.reverse().map((row) => ({
+              ts: new Date(row.ts),
+              open: Number(row.open),
+              high: Number(row.high),
+              low: Number(row.low),
+              close: Number(row.close),
+              volume: Number(row.volume ?? 0),
+            }));
+            candleSource = 'supabase-aggregated';
+          }
+        }
         if (!nativeCandles?.length) {
           console.error(
             `[analyze] native candle fetch empty symbol=${rawSymbol} timeframe=${rawTimeframe} `
-            + `providerError=${nativeFetchError ?? 'none'}`,
+            + `providerError=${nativeFetchError ?? 'none'} fallback=unavailable`,
           );
           res.status(503).json({
             error: 'native_candles_unavailable',
@@ -273,6 +300,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           });
           return;
         }
+        console.info(`[analyze] candle source symbol=${rawSymbol} timeframe=${rawTimeframe} source=${candleSource} count=${nativeCandles.length}`);
         const normalized = nativeCandles.map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }));
         if (rawTimeframe === '1m') sourceCandles1m = normalized;
         if (rawTimeframe === '1h') sourceCandles1h = normalized;
