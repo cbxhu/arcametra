@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getCachedProfile } from '../lib/profileCache.js';
+import { ensureProfile, resolveEffectivePlan } from '../services/plans.js';
 import {
   checkUserCooldown,
   dailyCapRemaining,
@@ -171,8 +172,21 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
     // Super admin flag from profile cache (zero extra Supabase calls on hit).
     const cached = getCachedProfile(user.id);
     const injectedPlan = deps.getPlan?.(user.id);
-    const plan = injectedPlan?.plan ?? cached?.plan ?? 'free';
-    const isSuperAdmin = injectedPlan?.isSuperAdmin ?? cached?.isSuperAdmin ?? false;
+    let plan = injectedPlan?.plan ?? cached?.plan ?? 'free';
+    let isSuperAdmin = injectedPlan?.isSuperAdmin ?? cached?.isSuperAdmin ?? false;
+
+    // A chat request can arrive before /api/me has populated the profile cache.
+    // Resolve and cache the real plan on that first miss instead of silently
+    // assigning a paid user the Free chat allowance.
+    if (!injectedPlan && !cached) {
+      const supabase = getSupabaseAdmin();
+      if (supabase) {
+        const profile = await ensureProfile(supabase, user);
+        const effectivePlan = resolveEffectivePlan(profile);
+        plan = effectivePlan.effectivePlan;
+        isSuperAdmin = effectivePlan.isSuperAdmin;
+      }
+    }
     const chatDailyCap = CHAT_DAILY_CAPS[plan];
 
     // Validate chartSummary: max 4 KB
