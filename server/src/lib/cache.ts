@@ -22,6 +22,7 @@ export class TtlCache<K, V> {
   private misses = 0;
   private loads = 0;
   private evictions = 0;
+  private generation = 0;
 
   constructor(ttlMs: number, maxEntries = 1000) {
     this.ttlMs = Math.max(1, ttlMs);
@@ -70,25 +71,32 @@ export class TtlCache<K, V> {
     if (existing) return existing;
 
     this.loads += 1;
+    const generation = this.generation;
     const task = loader()
       .then((value) => {
-        const ttlMs = typeof ttl === 'function' ? ttl(value) : ttl;
-        this.set(key, value, ttlMs);
+        // A cache clear during an in-flight load must not repopulate stale data.
+        if (generation === this.generation) {
+          const ttlMs = typeof ttl === 'function' ? ttl(value) : ttl;
+          this.set(key, value, ttlMs);
+        }
         return value;
       })
       .finally(() => {
-        this.pending.delete(key);
+        if (this.pending.get(key) === task) this.pending.delete(key);
       });
     this.pending.set(key, task);
     return task;
   }
 
   delete(key: K): boolean {
+    this.pending.delete(key);
     return this.store.delete(key);
   }
 
   clear(): void {
+    this.generation += 1;
     this.store.clear();
+    this.pending.clear();
   }
 
   size(): number {
