@@ -47,6 +47,26 @@ export interface DeepExplanationContext {
   liquidity: unknown;
 }
 
+/** Bound nested engine evidence so the deep-analysis request stays within provider input limits. */
+function compactEvidence(value: unknown, arrayLimit: number, depth = 0, stringLimit = 180): unknown {
+  if (depth > 6) return '[depth-limited]';
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'string') return value.length > stringLimit ? value.slice(0, stringLimit) + '…' : value;
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (Array.isArray(value)) {
+    const selected = value.length > arrayLimit ? value.slice(-arrayLimit) : value;
+    return selected.map((item) => compactEvidence(item, arrayLimit, depth + 1, stringLimit));
+  }
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .slice(0, 24)
+        .map(([key, item]) => [key, compactEvidence(item, arrayLimit, depth + 1, stringLimit)]),
+    );
+  }
+  return String(value);
+}
+
 /** Build a transparent, evidence-grounded prompt for the full trade rationale. */
 export function buildDeepExplanationPrompt(
   result: EngineOutput,
@@ -59,18 +79,23 @@ export function buildDeepExplanationPrompt(
       symbol,
       timeframe,
       trend: result.trend,
-      levels: result.levels,
-      zones: result.zones,
-      liquidity: result.liquidity,
-      structure: result.structure,
-      setups: result.setups,
-      news: result.news,
+      levels: result.levels.slice(-10),
+      zones: result.zones.slice(-8),
+      liquidity: result.liquidity.slice(-10),
+      structure: result.structure.slice(-10),
+      setups: result.setups.slice(0, 4),
+      news: compactEvidence(result.news, 3, 0, 120),
     },
-    higherAndLowerTimeframes: context.timeframes,
-    detectedMarkers: context.markers,
-    fractalRelationships: context.fractal,
-    liquidityHierarchyAndSetupFlow: context.liquidity,
+    higherAndLowerTimeframes: compactEvidence(context.timeframes, 5, 0, 160),
+    detectedMarkers: compactEvidence(context.markers, 6, 0, 140),
+    fractalRelationships: compactEvidence(context.fractal, 6, 0, 140),
+    liquidityHierarchyAndSetupFlow: compactEvidence(context.liquidity, 8, 0, 140),
   };
+  let evidenceJson = JSON.stringify(evidence);
+  // Keep this payload well below that ceiling, including the prompt instructions.
+  if (evidenceJson.length > 16_000) {
+    evidenceJson = JSON.stringify(compactEvidence(evidence, 3, 0, 100));
+  }
 
   return [
     'You are Arcametra\'s transparent ICT/SMC trade-analysis explainer.',
@@ -85,8 +110,9 @@ export function buildDeepExplanationPrompt(
     'If lower-timeframe and higher-timeframe direction conflict, explain both; do not erase the lower-timeframe setup.',
     'Do not tell the user to buy or sell, do not predict certainty, and do not provide financial advice.',
     'Be comprehensive but concise (roughly 500-800 words). Use readable headings and bullet points.',
+    'Use only the compact evidence supplied below. Do not ask for or assume missing context.',
     'ENGINE EVIDENCE JSON:',
-    JSON.stringify(evidence),
+    evidenceJson,
   ].join('\n');
 }
 
@@ -121,7 +147,7 @@ export async function generateLlmExplanation(
   symbol: string,
   timeframe: string,
 ): Promise<string | null> {
-  if (!env.nvidiaApiKey && !env.groqApiKey) return null;
+  if (env.nvidiaApiKeys.length === 0) return null;
 
   // Return cached explanation if we already generated one for this exact result.
   const cacheKey = `${symbol}:${timeframe}:${stableHash(JSON.stringify(compactContext(result)))}`;
