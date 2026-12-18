@@ -189,20 +189,42 @@ test('daily cap blocks requests after limit', async () => {
 });
 
 test('isVisionAvailable returns false when no vision credentials configured', () => {
+  const previous = {
+    key1: process.env.NVIDIA_API_KEY,
+    key2: process.env.NVIDIA_API_KEY_2,
+    key3: process.env.NVIDIA_API_KEY_3,
+    vision: process.env.NVIDIA_VISION_MODEL,
+  };
+  delete process.env.NVIDIA_API_KEY;
+  delete process.env.NVIDIA_API_KEY_2;
+  delete process.env.NVIDIA_API_KEY_3;
+  delete process.env.NVIDIA_VISION_MODEL;
   assert.strictEqual(isVisionAvailable(), false);
+  if (previous.key1 !== undefined) process.env.NVIDIA_API_KEY = previous.key1;
+  if (previous.key2 !== undefined) process.env.NVIDIA_API_KEY_2 = previous.key2;
+  if (previous.key3 !== undefined) process.env.NVIDIA_API_KEY_3 = previous.key3;
+  if (previous.vision !== undefined) process.env.NVIDIA_VISION_MODEL = previous.vision;
 });
 
 test('isVisionAvailable returns true when NVIDIA vision is configured', () => {
+  const previousKey = process.env.NVIDIA_API_KEY_2;
+  const previousVision = process.env.NVIDIA_VISION_MODEL;
   process.env.NVIDIA_API_KEY_2 = 'test-nvidia-key';
   process.env.NVIDIA_VISION_MODEL = 'meta/llama-3.2-90b-vision-instruct';
   assert.strictEqual(isVisionAvailable(), true);
-  delete process.env.NVIDIA_API_KEY_2;
-  delete process.env.NVIDIA_VISION_MODEL;
+  if (previousKey === undefined) delete process.env.NVIDIA_API_KEY_2;
+  else process.env.NVIDIA_API_KEY_2 = previousKey;
+  if (previousVision === undefined) delete process.env.NVIDIA_VISION_MODEL;
+  else process.env.NVIDIA_VISION_MODEL = previousVision;
 });
 
-test('NVIDIA key candidates preserve order and skip rejected slots', () => {
+test('NVIDIA key candidates preserve slot positions and skip blank or rejected slots', () => {
   assert.deepStrictEqual(
     getNvidiaKeyCandidates(['key-one', 'key-two', 'key-three'], [1]),
+    [{ slot: 2, apiKey: 'key-two' }, { slot: 3, apiKey: 'key-three' }],
+  );
+  assert.deepStrictEqual(
+    getNvidiaKeyCandidates(['', 'key-two', 'key-three']),
     [{ slot: 2, apiKey: 'key-two' }, { slot: 3, apiKey: 'key-three' }],
   );
 });
