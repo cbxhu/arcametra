@@ -1,32 +1,8 @@
 import { env } from '../config/env.js';
 
 /**
- * Single provider-agnostic LLM client used by every server-side LLM call:
- *   - screenshot vision  (server/src/services/screenshotAnalysis.ts)
- *   - chart explanation  (server/src/services/explanations.ts)
- *   - news tagging       (server/src/services/news.ts)
- *   - AI chat            (server/src/routes/chat.ts)
- *
- * Backend: any OpenAI-compatible chat-completions endpoint. Provider is
- * selected via LLM_PROVIDER env var (or auto-detected from API keys):
- *   - Groq:    POST {GROQ_BASE_URL}/chat/completions,  Authorization: Bearer <GROQ_API_KEY>
- *   - NVIDIA:  POST {NVIDIA_BASE_URL}/chat/completions, Authorization: Bearer <NVIDIA_API_KEY>
- *
- * Model selection:
- *   - Groq:    uses GROQ_TEXT_MODEL env var (default: qwen-2.5-32b). No model discovery.
- *   - NVIDIA:  NVIDIA_TEXT_MODEL / NVIDIA_VISION_MODEL env vars (optional).
- *              When unset, models are discovered ONCE per process via
- *              GET {NVIDIA_BASE_URL}/models, cached in memory.
- *   - On 404 / model-not-found, models are rediscovered once and retried (NVIDIA only).
- *   - Never calls /models per request.
- *
- * Free-tier protection:
- *   - Global concurrency limit (2).
- *   - Per-user cooldown (10s on /api/analyze-screenshot).
- *   - In-memory global daily cap (LLM_DAILY_CAP, default 300).
- *   - On 429, back off and retry once.
- *
- * Never leaks raw provider JSON to callers — friendly messages only.
+ * Single NVIDIA NIM client used by chat, explanations, screenshot vision and
+ * all other server-side AI calls. Keys rotate only after authentication rejection.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -35,8 +11,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 /* Environment configuration                                          */
 /* ------------------------------------------------------------------ */
 
-/** LLM provider: 'groq' or 'nvidia'. Resolved once at module load. */
-export type LLMProviderName = 'groq' | 'nvidia';
+/** Arcametra uses NVIDIA NIM exclusively. */
+export type LLMProviderName = 'nvidia';
 
 interface ResolvedProvider {
   type: LLMProviderName;
@@ -46,72 +22,36 @@ interface ResolvedProvider {
   visionModel: string;
 }
 
-/** Default model used when no env var is set and discovery finds nothing (Groq). */
-export const DEFAULT_TEXT_MODEL = 'qwen/qwen3.8-27b';
-
-/** Default vision model used when no env var is set and discovery finds nothing (Groq). */
-export const DEFAULT_VISION_MODEL = 'qwen-2.5-vl';
-
-/** Ordered preferred text models (Groq, most preferred first). */
-export const PREFERRED_TEXT_MODELS: readonly string[] = [
-  'qwen-2.5-32b',
-  'qwen-qwq-32b',
-  'deepseek-r1-distill-qwen-32b',
-];
-
-/** Ordered preferred vision models (Groq, most preferred first). */
-export const PREFERRED_VISION_MODELS: readonly string[] = [
-  'qwen-2.5-vl',
-];
+/** NVIDIA NIM defaults; Render should set explicit model IDs. */
+export const DEFAULT_TEXT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+export const DEFAULT_VISION_MODEL = 'meta/llama-3.2-90b-vision-instruct';
+export const PREFERRED_TEXT_MODELS: readonly string[] = [DEFAULT_TEXT_MODEL];
+export const PREFERRED_VISION_MODELS: readonly string[] = [DEFAULT_VISION_MODEL];
 
 export const MAX_CONCURRENT_REQUESTS = 2;
 export const DEFAULT_DAILY_CAP = 300;
 
 /**
- * Resolve the active LLM provider from env.
- * - When LLM_PROVIDER=groq (or GROQ_API_KEY is set and no LLM_PROVIDER), use Groq.
- * - Otherwise fall back to NVIDIA NIM.
- * Always returns a provider (defaults to NVIDIA with empty key if nothing
- * configured) so callers can proceed — callGenerateContent will throw a
- * friendly error if the API key is missing.
+ * Resolve the single supported provider. NVIDIA API keys rotate in generateContent.
  */
-export function resolveProvider(preferredProvider?: LLMProviderName): ResolvedProvider {
-  const provider = preferredProvider || env.llmProvider || (env.groqApiKey ? 'groq' : 'nvidia');
-
-  if (provider === 'groq' && (env.groqApiKey || preferredProvider === 'groq')) {
-    return {
-      type: 'groq',
-      baseUrl: env.groqBaseUrl || 'https://api.groq.com/openai/v1',
-      apiKey: env.groqApiKey,
-      textModel: env.groqTextModel || DEFAULT_TEXT_MODEL,
-      visionModel: env.groqVisionModel || env.groqTextModel || DEFAULT_VISION_MODEL,
-    };
-  }
-
+export function resolveProvider(_preferredProvider?: LLMProviderName): ResolvedProvider {
   return {
     type: 'nvidia',
     baseUrl: env.nvidiaBaseUrl || 'https://integrate.api.nvidia.com/v1',
-    apiKey: env.nvidiaApiKey || '',
-    textModel: env.nvidiaTextModel || '',
-    visionModel: env.nvidiaVisionModel || '',
+    apiKey: env.nvidiaApiKeys[0] || '',
+    textModel: env.nvidiaTextModel || DEFAULT_TEXT_MODEL,
+    visionModel: env.nvidiaVisionModel || DEFAULT_VISION_MODEL,
   };
 }
 
-/**
- * Returns true when the active LLM provider has a vision model configured
- * (i.e. image/screenshot analysis is supported). Groq: visionModel must be
- * non-empty. NVIDIA: nvidiaVisionModel (or NVIDIA_VISION_MODEL env) must be set.
- */
+/** True when at least one NVIDIA key and a vision model are configured. */
 export function isVisionAvailable(): boolean {
-  const groqApiKey = process.env.GROQ_API_KEY?.trim();
-  const nvidiaApiKey = process.env.NVIDIA_API_KEY?.trim();
-  const provider = process.env.LLM_PROVIDER?.trim() || (groqApiKey ? 'groq' : 'nvidia');
-
-  if (provider === 'groq' && groqApiKey) {
-    return Boolean(process.env.GROQ_VISION_MODEL?.trim());
-  }
-  // NVIDIA
-  return Boolean(nvidiaApiKey && process.env.NVIDIA_VISION_MODEL?.trim());
+  const hasKey = [
+    process.env.NVIDIA_API_KEY,
+    process.env.NVIDIA_API_KEY_2,
+    process.env.NVIDIA_API_KEY_3,
+  ].some((key) => Boolean(key?.trim()));
+  return hasKey && Boolean(process.env.NVIDIA_VISION_MODEL?.trim());
 }
 
 /** Chat completions URL for the resolved provider. */
@@ -219,16 +159,18 @@ export class LLMProviderError extends Error {
   readonly statusCode?: number;
   readonly isRetryable: boolean;
   readonly friendly: boolean;
+  readonly keyRejected: boolean;
 
   constructor(
     message: string,
-    opts: { statusCode?: number; isRetryable?: boolean; friendly?: boolean } = {},
+    opts: { statusCode?: number; isRetryable?: boolean; friendly?: boolean; keyRejected?: boolean } = {},
   ) {
     super(message);
     this.name = 'LLMProviderError';
     this.statusCode = opts.statusCode;
     this.isRetryable = opts.isRetryable ?? false;
     this.friendly = opts.friendly ?? true;
+    this.keyRejected = opts.keyRejected ?? false;
   }
 }
 
@@ -339,24 +281,9 @@ async function pickBestModel(
   const preferred = requireVision ? PREFERRED_VISION_MODELS : PREFERRED_TEXT_MODELS;
   const configured = requireVision ? provider.visionModel : provider.textModel;
 
-  // If an explicit model is configured, use it (discovery only verifies it exists for NVIDIA).
+  // Trust explicit NVIDIA model IDs; model-list discovery is not required for chat completions.
   if (configured) {
-    if (provider.type === 'nvidia') {
-      const models = await listModels(provider);
-      if (models && models.length > 0) {
-        const exists = models.some((m) => m.id === configured);
-        if (exists) {
-          log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured}`);
-          return configured;
-        }
-        log('warn', `Configured model ${configured} not found in /models; trying discovery`);
-      } else {
-        log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured} (discovery unavailable)`);
-        return configured;
-      }
-    }
-    // Groq: trust the configured model without discovery.
-    log('info', `LLM using configured ${requireVision ? 'vision' : 'text'} model: ${configured}`);
+    log('info', `LLM using configured NVIDIA ${requireVision ? 'vision' : 'text'} model: ${configured}`);
     return configured;
   }
 
@@ -496,21 +423,23 @@ async function callGenerateContent(
       } catch {
         // ignore
       }
-      console.error(
-        `[llm] provider error details:`,
-        `HTTP ${response.status}: ${detail || response.statusText}`,
-      );
+      // Do not log provider bodies: they can contain account details.
+      const keyRejected =
+        response.status === 401 ||
+        (response.status === 403 && /invalid.{0,20}api.?key|api.?key.{0,20}(invalid|expired)|unauthori[sz]ed|authentication failed/i.test(detail));
       let friendlyMessage: string;
       let isRetryable = false;
       if (response.status === 429) {
-        friendlyMessage = 'Analysis is busy, try again in a minute.';
+        friendlyMessage = 'NVIDIA NIM is rate limited. Try again shortly.';
         isRetryable = true;
-      } else if (response.status === 404 || response.status === 403) {
-        friendlyMessage = 'Analysis provider is unavailable right now.';
-      } else if (response.status === 401) {
-        friendlyMessage = 'Analysis provider is not configured correctly.';
+      } else if (response.status === 404) {
+        friendlyMessage = 'NVIDIA model or endpoint was not found. Check the configured model ID and base URL.';
+      } else if (keyRejected) {
+        friendlyMessage = 'NVIDIA rejected this API key; trying another configured key.';
+      } else if (response.status === 403) {
+        friendlyMessage = 'NVIDIA denied this request. Check model access and account permissions.';
       } else if (response.status >= 500) {
-        friendlyMessage = 'Analysis is temporarily unavailable, try again later.';
+        friendlyMessage = 'NVIDIA NIM is temporarily unavailable, try again later.';
       } else {
         friendlyMessage = 'Analysis could not be completed.';
       }
@@ -518,6 +447,7 @@ async function callGenerateContent(
         statusCode: response.status,
         isRetryable,
         friendly: true,
+        keyRejected,
       });
     }
 
@@ -601,139 +531,90 @@ export interface LLMGenerateResult {
  * auto-recovery, retries, concurrency limits, daily cap, and friendly
  * error handling. Never throws raw provider details to the caller.
  */
-export async function generateContent(
-  options: LLMGenerateOptions,
-): Promise<LLMGenerateResult> {
-  // Daily cap check
+const rejectedNvidiaKeySlots = new Set<number>();
+
+export interface NvidiaKeyCandidate { slot: number; apiKey: string; }
+
+export function getNvidiaKeyCandidates(keys: string[], rejectedSlots: Iterable<number> = []): NvidiaKeyCandidate[] {
+  const rejected = new Set(rejectedSlots);
+  return keys.map((apiKey, index) => ({ slot: index + 1, apiKey: apiKey.trim() }))
+    .filter((candidate) => candidate.apiKey.length > 0 && !rejected.has(candidate.slot));
+}
+
+export function shouldRotateNvidiaKey(status: number, responseBody = ''): boolean {
+  return status === 401 ||
+    (status === 403 && /invalid.{0,20}api.?key|api.?key.{0,20}(invalid|expired)|unauthori[sz]ed|authentication failed/i.test(responseBody));
+}
+
+/** NVIDIA-only generation with process-local invalid-key rotation. */
+export async function generateContent(options: LLMGenerateOptions): Promise<LLMGenerateResult> {
   resetDailyCapIfNewDay();
   const cap = dailyCapOverride ?? env.llmDailyCap;
   if (dailyCalls >= cap) {
-    throw new LLMProviderError('LLM daily cap reached, try again tomorrow.', {
-      statusCode: 429,
-      isRetryable: false,
-      friendly: true,
-    });
+    throw new LLMProviderError('LLM daily cap reached, try again tomorrow.', { statusCode: 429, friendly: true });
   }
 
-  const provider = resolveProvider(options.provider);
+  const configuredKeys = env.nvidiaApiKeys.length > 0 ? env.nvidiaApiKeys : [''];
+  const candidates = getNvidiaKeyCandidates(configuredKeys, rejectedNvidiaKeySlots);
+  if (candidates.length === 0) {
+    throw new LLMProviderError('All configured NVIDIA API keys were rejected. Replace an expired key in Render and restart the service.', { statusCode: 503, friendly: true });
+  }
 
+  const baseProvider = resolveProvider();
   await acquireSlot();
   try {
-    let model: string | null = null;
-    let recovered = false;
-    let lastErr: Error | null = null;
-
-    // Resolve model
     const requireVision = !!options.requireVision;
-    model =
-      (requireVision ? provider.visionModel : provider.textModel) ||
-      (await pickBestModel(provider, requireVision)) ||
+    const model = (requireVision ? baseProvider.visionModel : baseProvider.textModel) ||
+      (await pickBestModel(baseProvider, requireVision)) ||
       (requireVision ? DEFAULT_VISION_MODEL : DEFAULT_TEXT_MODEL);
+    let lastError: LLMProviderError | null = null;
 
-    for (let attempt = 0; attempt < 4; attempt++) {
-      try {
-        const result = await callGenerateContent(provider, model, options);
-        dailyCalls += 1;
-        if (recovered) {
-          log('info', `LLM request succeeded on recovered model: ${model}`);
-        }
-        return { text: result.text, model: model || 'unknown' };
-      } catch (err) {
-        const ge = err as LLMProviderError;
-        lastErr = err as Error;
-
-        // 404 / model not found: auto-recovery for NVIDIA only
-        if (!recovered && (ge.statusCode === 404 || /not found|invalid model/i.test(ge.message || ''))) {
-          recovered = true;
-          if (provider.type === 'nvidia') {
-            modelsCache = null; // force rediscovery
-            modelsPromise = null;
-            const chosen = await pickBestModel(provider, requireVision);
-            if (chosen) {
-              model = chosen;
-              continue; // retry with recovered model
-            }
+    for (const candidate of candidates) {
+      const provider = { ...baseProvider, apiKey: candidate.apiKey };
+      let rotate = false;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const result = await callGenerateContent(provider, model, options);
+          dailyCalls += 1;
+          log('info', `NVIDIA NIM request succeeded with key slot ${candidate.slot}.`);
+          return { text: result.text, model };
+        } catch (error) {
+          const providerError = error instanceof LLMProviderError ? error :
+            new LLMProviderError('NVIDIA NIM request failed.', { statusCode: 500, friendly: true });
+          lastError = providerError;
+          if (providerError.keyRejected) {
+            rejectedNvidiaKeySlots.add(candidate.slot);
+            log('warn', `NVIDIA key slot ${candidate.slot} was rejected; rotating to the next configured key.`);
+            rotate = true;
+            break;
           }
-          // Groq: do NOT auto-fallback. Throw model_not_found error so the user sees it.
-          throw new LLMProviderError('Configured model not found on provider.', {
-            statusCode: 404,
-            isRetryable: false,
-            friendly: true,
-          });
+          if (providerError.statusCode === 404) {
+            throw new LLMProviderError('NVIDIA returned 404. Verify NVIDIA_BASE_URL and NVIDIA_TEXT_MODEL; key rotation cannot fix a missing model or endpoint.', { statusCode: 404, friendly: true });
+          }
+          if (providerError.statusCode === 429 && attempt === 0) {
+            await sleep(2_000);
+            continue;
+          }
+          throw providerError;
         }
-
-        // 429 / quota: back off and retry once
-        if (ge.statusCode === 429 && attempt < 3) {
-          await sleep(2_000);
-          continue;
-        }
-
-        throw ge; // non-retryable
       }
+      if (!rotate) break;
     }
 
-    throw lastErr ?? new LLMProviderError('LLM provider unavailable', { friendly: true });
+    if (lastError?.keyRejected) {
+      throw new LLMProviderError('All available NVIDIA API keys were rejected. Check the three NVIDIA key slots in Render.', { statusCode: 401, friendly: true });
+    }
+    throw lastError ?? new LLMProviderError('NVIDIA NIM is unavailable.', { statusCode: 503, friendly: true });
   } finally {
     releaseSlot();
   }
 }
 
-
-/** Return provider order without exposing or reading secret values. */
-export function getLlmProviderOrder(config: {
-  preferred?: LLMProviderName;
-  groqAvailable: boolean;
-  nvidiaAvailable: boolean;
-}): LLMProviderName[] {
-  const primary = config.preferred ?? (config.groqAvailable ? 'groq' : 'nvidia');
-  const candidates: LLMProviderName[] = [primary, primary === 'groq' ? 'nvidia' : 'groq'];
-  return candidates.filter((provider, index) =>
-    candidates.indexOf(provider) === index &&
-    (provider === 'groq' ? config.groqAvailable : config.nvidiaAvailable),
-  );
+/** Compatibility wrapper retained for callers; NVIDIA is the only provider. */
+export async function generateContentWithFallback(options: LLMGenerateOptions): Promise<LLMGenerateResult> {
+  return generateContent(options);
 }
 
-/** Use the preferred configured provider, then fail over to the other configured provider. */
-export async function generateContentWithFallback(
-  options: LLMGenerateOptions,
-): Promise<LLMGenerateResult> {
-  const preferred = options.provider ??
-    (env.llmProvider === 'groq' || env.llmProvider === 'nvidia' ? env.llmProvider : undefined);
-  const providers = getLlmProviderOrder({
-    preferred,
-    groqAvailable: Boolean(env.groqApiKey),
-    nvidiaAvailable: Boolean(env.nvidiaApiKey),
-  });
-
-  if (providers.length === 0) {
-    throw new LLMProviderError('No AI explanation provider is configured.', {
-      statusCode: 503,
-      friendly: true,
-    });
-  }
-
-  let lastError: unknown;
-  for (let index = 0; index < providers.length; index++) {
-    const provider = providers[index];
-    try {
-      const result = await generateContent({ ...options, provider });
-      log('info', `AI explanation completed with ${provider}.`);
-      return result;
-    } catch (error) {
-      lastError = error;
-      if (index < providers.length - 1) {
-        log('warn', `${provider} failed; trying configured AI provider fallback.`);
-      }
-    }
-  }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new LLMProviderError('All configured AI explanation providers are unavailable.', {
-        statusCode: 503,
-        friendly: true,
-      });
-}
 
 /**
  * Generate strict JSON. Validates against an optional schema; on invalid JSON
