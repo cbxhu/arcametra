@@ -22,7 +22,7 @@ const navLinks = [
 ];
 
 export function Navbar() {
-  const { session, me, handleSignOut } = useAuthContext();
+  const { session, handleSignOut } = useAuthContext();
   const navigate = useNavigate();
 
   const handleSignOutAndNavigate = async () => {
