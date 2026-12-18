@@ -39,7 +39,7 @@ export function PrivacyPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">What We Collect</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
               Account email/password (Supabase Auth), Google profile (if used), plan tier &amp; daily/monthly usage, saved market analyses,
-              subscription status and Telegram contact messages.
+              subscription status, Telegram contact messages, and account registration IP addresses for account security, abuse prevention and audit purposes.
             </p>
           </div>
         </Card>
@@ -81,7 +81,7 @@ export function PrivacyPage() {
           <div className="p-6 flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-title-md text-dark-on-surface">Retention, Export &amp; Deletion</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
-              Account &amp; analysis data kept while account exists.
+              Account &amp; analysis data kept while account exists. Registration IP addresses are stored with the account. Payment and subscription audit records may be retained as needed for accounting, disputes, security and legal compliance.
               Market candle data in Supabase (7 markets, 15m/1h/4h/1d) auto-pruned after 7 days.
               Download your data (profile, analyses, usage) from <Link to="/profile" className="text-dark-primary hover:underline">Profile</Link>.
               Permanently delete your account from <Link to="/profile" className="text-dark-primary hover:underline">Profile</Link>.
