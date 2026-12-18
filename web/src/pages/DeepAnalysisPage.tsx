@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, AlertCircle } from 'lucide-react';
+import { ArrowLeft, AlertCircle, LoaderCircle, BrainCircuit } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
 import { Button, Badge } from '../components/ui';
@@ -108,6 +108,35 @@ export function DeepAnalysisPage() {
           </div>
         </div>
       </header>
+
+      {deepLoading && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="deep-analysis-progress-title"
+          aria-describedby="deep-analysis-progress-description"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-dark-primary/40 bg-dark-surface-container p-7 text-center shadow-2xl">
+            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-full bg-dark-primary/10">
+              <BrainCircuit className="h-8 w-8 text-dark-primary" aria-hidden="true" />
+            </div>
+            <h2 id="deep-analysis-progress-title" className="font-headline text-title-lg text-dark-on-surface">
+              Analysing market deeply...
+            </h2>
+            <p id="deep-analysis-progress-description" className="mt-3 font-body text-body-sm text-dark-on-surface-variant">
+              Nemotron is examining market structure, liquidity, timeframe relationships, MSS/CISD, order blocks and fair value gaps.
+            </p>
+            <div className="mt-6 flex items-center justify-center gap-2 text-dark-primary" aria-hidden="true">
+              <LoaderCircle className="h-5 w-5 animate-spin" />
+              <span className="font-label text-label-md">Building your explanation</span>
+            </div>
+            <p className="mt-5 font-body text-body-xs text-dark-on-surface-variant">
+              This can take up to 90 seconds. Keep this window open.
+            </p>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-gutter-md md:px-page-margin py-gutter-lg flex flex-col gap-gutter-lg lg:pb-0 pb-20">
         {/* Market Header */}
