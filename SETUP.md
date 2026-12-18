@@ -100,17 +100,19 @@ Add these to **Render → Environment Variables** as we reach each build step:
 4. **Telegram Bot & Max Group (Step 8)**
    - Message `@BotFather` on Telegram, run `/newbot`, and copy the token → `TELEGRAM_BOT_TOKEN`.
    - Create a **private Telegram Group** (not a channel), add your bot as an **Administrator** (with permission to invite and ban users), obtain the group chat ID (starts with `-100...`), and set → `TELEGRAM_MAX_CHAT_ID`.
-5. **LLM configuration (WebLLM primary, NVIDIA NIM secondary)
-   - In **Render → your server service → Environment**, add:
-     - \`NVIDIA_API_KEY\` = your NVIDIA NIM API key
-     - \`NVIDIA_BASE_URL\` = https://integrate.api.nvidia.com/v1 (optional; this is the default)
-     - \`NVIDIA_VISION_MODEL\` = meta/llama-3.2-90b-vision-instruct (optional; auto-discovered if unset)
-     - \`NVIDIA_TEXT_MODEL\` = mistralai/mistral-large-4-instruct (optional; auto-discovered if unset)
-     - \`LLM_DAILY_CAP\` = 300 (optional; max LLM calls per day per server process, shared across screenshot, explanation, news tagging, and chat)
-   - Keep all values on Render. Do not put them in Vercel, \`web/.env\`, \`VITE_*\` variables, the browser, or git.
-   - To select **Mistral Large 4 exclusively**, set \`NVIDIA_TEXT_MODEL=mistralai/mistral-large-4-instruct\` (and optionally \`NVIDIA_VISION_MODEL\` to a vision model). When set, the model is used exclusively — no auto-fallback to other models.
-   - WebLLM (~500 MB, \`Llama-3.2-1B-Instruct\`) is the browser-side primary for AI chat and chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
-   - NVIDIA NIM is the server-side fallback for AI chat (/api/chat), screenshot vision, chart explanation fallback, and news tagging. Chat rate limits: per-user cooldown 3s, per-user daily cap (Free 20 / Pro 60 / Max 120), shared LLM_DAILY_CAP. Super admins bypass chat caps.
-   - Knowledge base: \`knowledge/arcametra.md\` is loaded once at server startup and used as the system prompt for /api/chat. Edit it to update what the assistant knows about Arcametra. See the file for editing instructions.
+5. **LLM configuration (NVIDIA NIM only)**
+    - In **Render → your server service → Environment**, configure:
+      - `NVIDIA_API_KEY` = first NVIDIA NIM key
+      - `NVIDIA_API_KEY_2` = second NVIDIA NIM key
+      - `NVIDIA_API_KEY_3` = third NVIDIA NIM key
+      - `NVIDIA_BASE_URL` = https://integrate.api.nvidia.com/v1
+      - `NVIDIA_TEXT_MODEL` = nvidia/nemotron-3-ultra-550b-a55b
+      - `NVIDIA_VISION_MODEL` = your enabled NVIDIA vision model (currently meta/llama-3.2-90b-vision-instruct)
+      - `LLM_DAILY_CAP` = 300 (optional; shared across server-side AI features)
+    - Keep all keys on Render. Never put them in Vercel, `web/.env`, `VITE_*` variables, the browser, or git.
+    - The server rotates to the next NVIDIA key only when NVIDIA rejects a key for authentication. A 404 is a model/endpoint configuration error; a 429 is treated as a rate limit and does not trigger key rotation.
+    - AI Chat calls the authenticated server `/api/chat` endpoint. The server loads the full `knowledge/arcametra.md` file as its system prompt; update that file to change the assistant's product knowledge and ICT/SMC educational reference.
+    - Deep Analysis uses the deterministic engine's supplied output and multi-timeframe evidence. The language model explains the evidence; it must not create or change a trade setup or invent missing prices/patterns.
+    - Chat limits: Free 10/day, Pro 25/day, Max 40/day. Super admins bypass chat caps; a shared `LLM_DAILY_CAP` also applies.
 6. **News API (Step 9 — Optional)**
    - If a free news API tier is chosen alongside RSS feeds, set `NEWS_API_KEY`.
