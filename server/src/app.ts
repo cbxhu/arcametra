@@ -50,9 +50,8 @@ export interface AppOptions {
 }
 
 /**
- * /health cache: 30 seconds TTL. Health checks are called frequently by
- * uptime monitors and load balancers; caching avoids hitting Supabase on
- * every single probe while still reflecting database state within 30s.
+ * /ready cache: 30 seconds TTL. Database readiness checks are explicit
+ * diagnostics; the Render /health liveness probe never queries Supabase.
  */
 const healthCache = new TtlCache<string, {
   ok: boolean;
