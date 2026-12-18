@@ -246,6 +246,7 @@ export interface MultiTfFractalConcept {
   status: 'active' | 'mitigated' | 'swept' | 'taken' | 'unknown';
   label: string;
   parentTimeframe: string | null;
+  scopeRangeTimeframe: string | null;
   scope: 'internal' | 'external' | 'overlapping' | 'unknown';
   alignment: 'aligned' | 'countertrend' | 'neutral';
   parentTrend: 'bullish' | 'bearish' | 'range' | null;
@@ -257,6 +258,8 @@ export interface MultiTfFractal {
     timeframe: string;
     trend: 'bullish' | 'bearish' | 'range';
     dealingRange: { high: number; low: number; equilibrium: number } | null;
+    scopeRange: { high: number; low: number; equilibrium: number } | null;
+    rangeTimeframe: string | null;
     parentTimeframe: string | null;
     concepts: MultiTfFractalConcept[];
   }>;

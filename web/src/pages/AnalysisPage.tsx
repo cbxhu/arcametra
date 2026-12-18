@@ -122,9 +122,28 @@ export function AnalysisPage() {
 
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
   const fractalContexts = analysisResponse?.multiTf?.fractal?.contexts;
-  const fractalTimeframes = ['1m', '15m', '1h', '4h', '1d'].filter(
-    (timeframe) => Boolean(fractalContexts?.[timeframe]),
-  );
+  const selectedContext = fractalContexts?.[selectedTimeframe];
+  const parentContext = selectedContext?.parentTimeframe ? fractalContexts?.[selectedContext.parentTimeframe] : undefined;
+  const parentLiquidityConcepts = (parentContext?.concepts ?? [])
+    .filter((concept) => concept.kind === 'liquidity' || concept.kind === 'equal_level')
+    .slice(0, 6);
+  const timeframeOrder = ['1m', '5m', '15m', '1h', '4h', '1d'];
+  const selectedRank = timeframeOrder.indexOf(selectedTimeframe);
+  const selectedOutput = analysisResponse?.multiTf?.timeframes?.[selectedTimeframe];
+  const higherLiquidityPools = (analysisResponse?.multiTf?.liquidity?.pools ?? [])
+    .filter((pool) => timeframeOrder.indexOf(pool.timeframe) > selectedRank && pool.status !== 'taken')
+    .sort((left, right) => timeframeOrder.indexOf(left.timeframe) - timeframeOrder.indexOf(right.timeframe) || right.weight - left.weight)
+    .slice(0, 6);
+  const executionMarkers = (analysisResponse?.multiTf?.markers?.[selectedTimeframe] ?? [])
+    .filter((marker) => ['mss', 'cisd', 'bos', 'choch', 'ob', 'fvg', 'breaker'].includes(marker.kind))
+    .sort((left, right) => left.confirmedAt.localeCompare(right.confirmedAt));
+  const selectedSetups = selectedOutput?.setups ?? [];
+  const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
+  const markerLabel = (kind: string) => ({
+    mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
+    bos: 'Break of Structure (BOS)', choch: 'Change of Character (CHoCH)',
+    ob: 'Order Block', fvg: 'Fair Value Gap', breaker: 'Breaker Block',
+  } as Record<string, string>)[kind] ?? kind.toUpperCase();
 
   const quota = meData?.quota;
   const liveSessionQuota = meData?.liveSessionQuota;
@@ -302,44 +321,140 @@ export function AnalysisPage() {
           </section>
         </section>
 
-        {fractalContexts && fractalTimeframes.length > 0 && (
-          <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-sm">
+        {fractalContexts && selectedContext && (
+          <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
-              <h3 className="font-headline text-title-md text-dark-on-surface">Fractal context</h3>
-              <Badge variant="status-active">{selectedTimeframe} primary</Badge>
+              <div>
+                <h3 className="font-headline text-title-md text-dark-on-surface">Fractal context &amp; entry model</h3>
+                <p className="font-body text-body-sm text-dark-on-surface-variant">
+                  Higher-timeframe liquidity objectives connected to {selectedTimeframe} execution evidence.
+                </p>
+              </div>
+              <Badge variant="status-active">{selectedTimeframe} execution</Badge>
             </div>
-            <p className="font-body text-body-sm text-dark-on-surface-variant">
-              Each concept is classified against its nearest higher-timeframe dealing range.
-            </p>
-            <div className="flex flex-col gap-gutter-sm">
-              {fractalTimeframes.map((timeframe) => {
-                const context = fractalContexts[timeframe];
-                const parent = context.parentTimeframe ? fractalContexts[context.parentTimeframe] : undefined;
-                const internal = context.concepts.filter((concept) => concept.scope === 'internal').length;
-                const external = context.concepts.filter((concept) => concept.scope === 'external').length;
-                const examples = context.concepts.slice(0, 4);
-                return (
-                  <div key={timeframe} className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
-                    <div className="flex items-center gap-gutter-sm flex-wrap">
-                      <Badge variant={timeframe === selectedTimeframe ? 'status-active' : 'usage'}>{timeframe}</Badge>
-                      <span className="font-label text-label-sm text-dark-on-surface">{context.trend}</span>
-                      <span className="font-body text-body-xs text-dark-on-surface-variant">
-                        {context.parentTimeframe
-                          ? `Parent: ${context.parentTimeframe} (${parent?.trend ?? 'unknown'})`
-                          : 'Highest timeframe'}
-                      </span>
-                    </div>
-                    <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
-                      {context.concepts.length} concepts · internal {internal} · external {external}
-                    </p>
-                    {examples.length > 0 && (
-                      <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
-                        {examples.map((concept) => `${concept.label} [${concept.scope}]`).join(' · ')}
-                      </p>
-                    )}
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-label text-label-sm text-dark-on-surface">1 · Higher-timeframe liquidity objectives</span>
+                <span className="font-body text-body-xs text-dark-on-surface-variant">
+                  {selectedContext.parentTimeframe ? `Nearest context: ${selectedContext.parentTimeframe}` : 'Highest available timeframe'}
+                </span>
+              </div>
+              {parentLiquidityConcepts.length > 0 && (
+                <div className="mt-2 rounded-md border border-dark-outline-variant/50 p-2">
+                  <p className="font-label text-label-sm text-dark-on-surface">
+                    {selectedContext.parentTimeframe} liquidity map
+                  </p>
+                  <div className="flex flex-col gap-2 mt-1">
+                    {parentLiquidityConcepts.map((concept) => (
+                      <div key={concept.id} className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-body text-body-xs text-dark-on-surface">{concept.label}</p>
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">
+                            {concept.status} · {concept.scope} · {concept.alignment}
+                          </p>
+                        </div>
+                        <p className="font-label text-label-sm text-dark-on-surface tabular-nums shrink-0">
+                          {formatPrice((concept.priceHigh + concept.priceLow) / 2)}
+                        </p>
+                      </div>
+                    ))}
                   </div>
-                );
-              })}
+                </div>
+              )}
+              {higherLiquidityPools.length > 0 ? (
+                <div className="flex flex-col gap-2 mt-2">
+                  {higherLiquidityPools.map((pool) => {
+                    const buySide = /high|pdh|pwh/i.test(pool.source);
+                    return (
+                      <div key={pool.id} className="flex items-start justify-between gap-3 border-t border-dark-outline-variant/40 pt-2">
+                        <div className="min-w-0">
+                          <p className="font-label text-label-sm text-dark-on-surface">
+                            {buySide ? 'Buy-side liquidity' : 'Sell-side liquidity'} · {pool.timeframe}
+                          </p>
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">{pool.reason} · {pool.source.replace(/_/g, ' ')}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(pool.price)}</p>
+                          <Badge variant={pool.status === 'swept' ? 'status-active' : 'usage'}>{pool.status}</Badge>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  No higher-timeframe liquidity pool was detected in the available data. No target is being inferred.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-label text-label-sm text-dark-on-surface">2 · Dealing range &amp; structure</span>
+                <span className="font-body text-body-xs text-dark-on-surface-variant">
+                  {selectedContext.rangeTimeframe ? `Range source: ${selectedContext.rangeTimeframe}` : 'Range unavailable'}
+                </span>
+              </div>
+              {selectedContext.scopeRange ? (
+                <div className="grid grid-cols-3 gap-2 mt-2">
+                  <div><p className="font-body text-body-xs text-dark-on-surface-variant">High</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(selectedContext.scopeRange.high)}</p></div>
+                  <div><p className="font-body text-body-xs text-dark-on-surface-variant">Equilibrium</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(selectedContext.scopeRange.equilibrium)}</p></div>
+                  <div><p className="font-body text-body-xs text-dark-on-surface-variant">Low</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(selectedContext.scopeRange.low)}</p></div>
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">No valid swing-high/swing-low dealing range is available yet.</p>
+              )}
+              <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                {selectedContext.trend} structure · {selectedContext.concepts.length} detected concepts
+              </p>
+            </div>
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-label text-label-sm text-dark-on-surface">3 · {selectedTimeframe} entry confirmations</span>
+                <span className="font-body text-body-xs text-dark-on-surface-variant">MSS → CISD → OB/FVG, when detected</span>
+              </div>
+              {executionMarkers.length > 0 ? (
+                <div className="flex flex-col gap-2 mt-2">
+                  {executionMarkers.map((marker) => (
+                    <div key={marker.id} className="flex items-start justify-between gap-3 border-t border-dark-outline-variant/40 pt-2">
+                      <div className="min-w-0">
+                        <p className="font-label text-label-sm text-dark-on-surface">{markerLabel(marker.kind)}</p>
+                        <p className="font-body text-body-xs text-dark-on-surface-variant">{marker.reason} · {marker.direction === 'long' ? 'Bullish' : marker.direction === 'short' ? 'Bearish' : 'Neutral'} · {formatTime(marker.confirmedAt)}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(marker.priceRange.mid)}</p>
+                        <Badge variant={marker.status === 'invalidated' ? 'usage' : 'status-active'}>{marker.status}</Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  No MSS, CISD, structure break, OB or FVG confirmation detected on {selectedTimeframe}. Wait for a confirmed entry model.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <span className="font-label text-label-sm text-dark-on-surface">4 · {selectedTimeframe} trade plan</span>
+              {selectedSetups.length > 0 ? (
+                <div className="flex flex-col gap-2 mt-2">
+                  {selectedSetups.slice(0, 3).map((setup, index) => (
+                    <div key={`${selectedTimeframe}-setup-${index}`} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div><p className="font-body text-body-xs text-dark-on-surface-variant">Direction</p><p className="font-label text-label-sm text-dark-on-surface">{setup.direction}</p></div>
+                      <div><p className="font-body text-body-xs text-dark-on-surface-variant">Entry</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(setup.entry)}</p></div>
+                      <div><p className="font-body text-body-xs text-dark-on-surface-variant">Stop</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(setup.stop)}</p></div>
+                      <div><p className="font-body text-body-xs text-dark-on-surface-variant">Targets</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{setup.targets.map(formatPrice).join(', ')}</p></div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  No qualified {selectedTimeframe} setup. Higher-timeframe liquidity is context, not an entry signal by itself.
+                </p>
+              )}
             </div>
           </section>
         )}
