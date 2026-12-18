@@ -173,13 +173,15 @@ export function runMultiTfAnalysis(
   outputs.set('1h', out1h);
 
   // 15m - HTF is 1h
-  const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime, false);
-  outputs.set('15m', out15m);
+  if (recent15m.length > 0) {
+    const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime, false);
+    outputs.set('15m', out15m);
+  }
 
   // Build candles map for marker extraction
   const candlesMap = new Map<string, EngineCandle[]>([
     ...(recent1m.length > 0 ? [['1m', recent1m] as [string, EngineCandle[]]] : []),
-    ['15m', recent15m],
+    ...(recent15m.length > 0 ? [['15m', recent15m] as [string, EngineCandle[]]] : []),
     ['1h', candles1h],
     ['4h', candles4h],
     ['1d', candles1d],
