@@ -27,6 +27,7 @@ import {
   type AuditLogOptions,
 } from '../services/admin.js';
 import { getAllSymbolHealth } from '../services/marketData.js';
+import { storedCandleCacheStats } from '../lib/storedCandleCache.js';
 import { getClientIp, validateReason } from '../middleware/adminPermission.js';
 import {
   requireUsersRead,
@@ -678,6 +679,9 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
         upstreamStatus: h.lastUpstreamStatus,
         lastError: h.lastError,
       })),
+      cache: {
+        storedCandles: storedCandleCacheStats(),
+      },
       serverTime: new Date().toISOString(),
     });
   });

@@ -1069,6 +1069,30 @@ export function AdminDashboard({
                 </div>
               )}
 
+              {health?.cache?.storedCandles && (
+                <Card variant="elevated" className="neon-card-glow-sm">
+                  <div className="p-5">
+                    <h4 className="font-headline text-title-sm text-dark-on-surface">Server Cache</h4>
+                    <p className="mt-1 font-body text-body-xs text-dark-on-surface-variant">Stored candle cache · process-local</p>
+                    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                      {[
+                        ['Entries', health.cache.storedCandles.size],
+                        ['In flight', health.cache.storedCandles.inFlight],
+                        ['Hits', health.cache.storedCandles.hits],
+                        ['Misses', health.cache.storedCandles.misses],
+                        ['DB loads', health.cache.storedCandles.loads],
+                        ['Evictions', health.cache.storedCandles.evictions],
+                      ].map(([label, value]) => (
+                        <div key={label} className="rounded-xl bg-dark-surface-container-low p-3">
+                          <div className="font-mono text-title-md tabular-nums text-dark-on-surface">{value}</div>
+                          <div className="mt-1 font-label text-label-xs text-dark-on-surface-variant">{label}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </Card>
+              )}
+
               {health && (
                 <Card variant="elevated" className="neon-card-glow-sm overflow-hidden">
                   <div className="overflow-x-auto">

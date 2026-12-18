@@ -7,6 +7,7 @@ import {
   SUPPORTED_TIMEFRAMES,
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import {
   getCachedEngineOutput,
@@ -219,24 +220,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       if (deps.getCandles) {
         sourceCandles15m = await deps.getCandles(rawSymbol, '15m', 500);
       } else if (supabase) {
-        const { data, error } = await supabase
-          .from('candles')
-          .select('ts, open, high, low, close, volume')
-          .eq('symbol', rawSymbol)
-          .eq('timeframe', '15m')
-          .order('ts', { ascending: false })
-          .limit(500);
-        if (error) throw new Error(`Failed to fetch candles: ${error.message}`);
-        sourceCandles15m = (data ?? [])
-          .reverse()
-          .map((row) => ({
-            ts: new Date(row.ts),
-            open: Number(row.open),
-            high: Number(row.high),
-            low: Number(row.low),
-            close: Number(row.close),
-            volume: Number(row.volume ?? 0),
-          }));
+        sourceCandles15m = await getStoredCandles(supabase, rawSymbol, '15m', 500);
       } else {
         sourceCandles15m = [];
       }
@@ -271,25 +255,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         // block 1h/4h/1d analysis.
         let candleSource = 'biquote-native';
         if (!nativeCandles?.length && supabase && ['1h', '4h', '1d'].includes(rawTimeframe)) {
-          const { data: storedRows, error: storedError } = await supabase
-            .from('candles')
-            .select('ts, open, high, low, close, volume')
-            .eq('symbol', rawSymbol)
-            .eq('timeframe', rawTimeframe)
-            .order('ts', { ascending: false })
-            .limit(500);
-          if (storedError) {
-            console.error(`[analyze] stored candle fallback failed symbol=${rawSymbol} timeframe=${rawTimeframe}: ${storedError.message}`);
-          } else if (storedRows?.length) {
-            nativeCandles = storedRows.reverse().map((row) => ({
-              ts: new Date(row.ts),
-              open: Number(row.open),
-              high: Number(row.high),
-              low: Number(row.low),
-              close: Number(row.close),
-              volume: Number(row.volume ?? 0),
-            }));
-            candleSource = 'supabase-aggregated';
+          try {
+            const storedRows = await getStoredCandles(supabase, rawSymbol, rawTimeframe, 500);
+            if (storedRows.length) {
+              nativeCandles = storedRows;
+              candleSource = 'supabase-aggregated';
+            }
+          } catch (storedError) {
+            console.error(`[analyze] stored candle fallback failed symbol=${rawSymbol} timeframe=${rawTimeframe}: ${storedError instanceof Error ? storedError.message : storedError}`);
           }
         }
         if (!nativeCandles?.length) {

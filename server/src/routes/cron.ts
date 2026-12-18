@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { getSupabaseAdmin } from '../lib/supabase.js';
+import { clearStoredCandleCache } from '../lib/storedCandleCache.js';
 import { downgradeExpiredPlans } from '../services/plans.js';
 import { tickFetchAndStore } from '../services/marketData.js';
 import { refreshCalendar } from '../services/calendar.js';
@@ -27,6 +28,7 @@ export async function handleTick(
 
   try {
     result = await tickFetchAndStore(supabase);
+    clearStoredCandleCache();
   } catch (err) {
     tickError = err instanceof Error ? err : new Error('Tick job failed');
   }

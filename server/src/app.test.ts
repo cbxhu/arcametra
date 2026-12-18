@@ -66,10 +66,23 @@ function makeProfile(overrides: Partial<ProfileRow> = {}): ProfileRow {
   };
 }
 
-test('GET /health reports not_configured when Supabase env vars are absent', async () => {
+test('GET /health is a lightweight liveness probe without a Supabase request', async () => {
   const server = await startTestServer();
   try {
     const { status, body } = await requestJson(server, '/health');
+    assert.equal(status, 200);
+    assert.equal(body.ok, true);
+    assert.equal(body.service, 'arcametra-server');
+    assert.equal(body.supabase, 'not_configured');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('GET /ready reports Supabase unavailable when environment vars are absent', async () => {
+  const server = await startTestServer();
+  try {
+    const { status, body } = await requestJson(server, '/ready');
     assert.equal(status, 503);
     assert.equal(body.ok, false);
     assert.equal(body.service, 'arcametra-server');
