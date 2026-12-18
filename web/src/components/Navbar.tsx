@@ -5,7 +5,6 @@ import {
   Newspaper,
   User,
   DollarSign,
-  Shield,
   Info,
   Mail,
   LogOut,
@@ -18,13 +17,12 @@ const navLinks = [
   { path: '/ai-chat', label: 'AI Chat', icon: MessageSquare },
   { path: '/profile', label: 'Profile', icon: User },
   { path: '/plans', label: 'Plans & Billing', icon: DollarSign },
-  { path: '/admin', label: 'Admin', icon: Shield, adminOnly: true },
   { path: '/about', label: 'About', icon: Info },
   { path: '/contact', label: 'Contact', icon: Mail },
 ];
 
 export function Navbar() {
-  const { session, me, handleSignOut } = useAuthContext();
+  const { session, handleSignOut } = useAuthContext();
   const navigate = useNavigate();
 
   const handleSignOutAndNavigate = async () => {
@@ -33,7 +31,6 @@ export function Navbar() {
   };
 
   const isAuthenticated = !!session;
-  const isSuperAdmin = me?.plan.isSuperAdmin ?? false;
 
   return (
     <nav className="navbar">
@@ -47,9 +44,7 @@ export function Navbar() {
         <div className="navbar-links">
           {isAuthenticated ? (
             <>
-              {navLinks
-                .filter((link) => !link.adminOnly || isSuperAdmin)
-                .map((link) => {
+              {navLinks.map((link) => {
                   const Icon = link.icon;
                   return (
                     <Link
