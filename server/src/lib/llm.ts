@@ -23,7 +23,7 @@ interface ResolvedProvider {
 }
 
 /** NVIDIA NIM defaults; Render should set explicit model IDs. */
-export const DEFAULT_TEXT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b';
+export const DEFAULT_TEXT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 export const DEFAULT_VISION_MODEL = 'meta/llama-3.2-90b-vision-instruct';
 export const PREFERRED_TEXT_MODELS: readonly string[] = [DEFAULT_TEXT_MODEL];
 export const PREFERRED_VISION_MODELS: readonly string[] = [DEFAULT_VISION_MODEL];
@@ -339,6 +339,8 @@ interface LLMGenerateOptions {
   /** Explicit provider override, used only for controlled provider failover. */
   provider?: LLMProviderName;
   timeoutMs?: number;
+  /** Explicit model override for workflows that require a specific NVIDIA NIM model. */
+  model?: string;
   /** When true, the response is expected to be strict JSON (validated + repaired once). */
   strictJson?: boolean;
   /** JSON schema for strict validation (simple property/type checks). */
@@ -565,7 +567,7 @@ export async function generateContent(options: LLMGenerateOptions): Promise<LLMG
   await acquireSlot();
   try {
     const requireVision = !!options.requireVision;
-    const model = (requireVision ? baseProvider.visionModel : baseProvider.textModel) ||
+    const model = options.model || (requireVision ? baseProvider.visionModel : baseProvider.textModel) ||
       (await pickBestModel(baseProvider, requireVision)) ||
       (requireVision ? DEFAULT_VISION_MODEL : DEFAULT_TEXT_MODEL);
     let lastError: LLMProviderError | null = null;
