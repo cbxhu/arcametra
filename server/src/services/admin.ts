@@ -215,6 +215,7 @@ export async function listAdminUsers(
   }
 
   const users: AdminUserRow[] = (data ?? []).map((row) => {
+    const signupIp = (row as typeof row & { signup_ip?: string | null }).signup_ip ?? null;
     const planExpiresMs = row.plan_expires_at ? Date.parse(row.plan_expires_at) : null;
     const nowMs = Date.now();
     const isPaidActive =
@@ -240,7 +241,7 @@ export async function listAdminUsers(
       banned_reason: row.banned_reason,
       created_at: row.created_at,
       updated_at: row.updated_at,
-      signup_ip: row.signup_ip ?? null,
+      signup_ip: signupIp,
       monthly_usage: usageByUser[row.id] ?? 0,
       monthly_limit: limits[effectivePlan],
       admin_notes: null,
@@ -309,6 +310,8 @@ export async function getAdminUser(
 
   const limits: Record<PlanTier, number | null> = { free: 5, pro: 15, max: null };
 
+  const signupIp = (data as typeof data & { signup_ip?: string | null }).signup_ip ?? null;
+
   return {
     id: data.id,
     email: data.email,
@@ -321,7 +324,7 @@ export async function getAdminUser(
     banned_reason: data.banned_reason,
     created_at: data.created_at,
     updated_at: data.updated_at,
-    signup_ip: data.signup_ip ?? null,
+    signup_ip: signupIp,
     monthly_usage: usageRow?.count ?? 0,
     monthly_limit: limits[effectivePlan],
     admin_notes: null,
