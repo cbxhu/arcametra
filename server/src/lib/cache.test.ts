@@ -38,3 +38,13 @@ test('TtlCache supports per-value TTL selection', async () => {
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(cache.get('empty'), undefined);
 });
+
+test('clearing a cache prevents an in-flight loader from restoring stale data', async () => {
+  const cache = new TtlCache<string, number>(1000);
+  let release!: (value: number) => void;
+  const pending = cache.getOrLoad('key', () => new Promise<number>((resolve) => { release = resolve; }));
+  cache.clear();
+  release(7);
+  assert.equal(await pending, 7);
+  assert.equal(cache.get('key'), undefined);
+});
