@@ -595,14 +595,18 @@ export function AdminDashboard({
                     <div className="p-6">
                       <h3 className="font-headline text-title-md text-dark-on-surface mb-gutter-md">Quick Actions</h3>
                       <div className="flex flex-wrap gap-gutter-sm">
-                        <Button variant="secondary" size="sm" onClick={() => { setActiveTab('users'); setFilterPlan('free'); }}>
-                          <Users className="w-4 h-4" aria-hidden="true" />
-                          View Free Users
-                        </Button>
-                        <Button variant="secondary" size="sm" onClick={() => { setActiveTab('users'); setFilterBanned('true'); }}>
-                          <Ban className="w-4 h-4" aria-hidden="true" />
-                          View Banned Users
-                        </Button>
+                        {permissions.includes('users.read') && (
+                          <>
+                            <Button variant="secondary" size="sm" onClick={() => { setActiveTab('users'); setFilterPlan('free'); }}>
+                              <Users className="w-4 h-4" aria-hidden="true" />
+                              View Free Users
+                            </Button>
+                            <Button variant="secondary" size="sm" onClick={() => { setActiveTab('users'); setFilterBanned('true'); }}>
+                              <Ban className="w-4 h-4" aria-hidden="true" />
+                              View Banned Users
+                            </Button>
+                          </>
+                        )}
                         {permissions.includes('audit.read') && (
                           <Button variant="secondary" size="sm" onClick={() => setActiveTab('audit')}>
                             <FileText className="w-4 h-4" aria-hidden="true" />
