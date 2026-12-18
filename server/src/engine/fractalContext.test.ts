@@ -136,4 +136,58 @@ describe('buildFractalAnalysis', () => {
     assert.equal(concepts.every((concept) => concept.scope === 'internal'), true);
     assert.equal(concepts.every((concept) => concept.alignment === 'countertrend'), true);
   });
+
+  it('uses the nearest valid higher dealing range and gives 1d its own range', () => {
+    const range1d = output('1d', 'bullish', [
+      { type: 'swing_high', price: 110 },
+      { type: 'swing_low', price: 90 },
+    ]);
+    const marker = (id: string, timeframe: string, price: number): EngineMarker => ({
+      id,
+      kind: 'internal_trigger',
+      timeframe,
+      direction: 'neutral',
+      priceRange: { top: price, bottom: price, mid: price },
+      timeRange: { start: '2026-01-01T00:00:00.000Z', end: null },
+      status: 'fresh',
+      confirmedAt: '2026-01-01T00:00:00.000Z',
+      reason: 'Test concept',
+    });
+    const result = buildFractalAnalysis(
+      new Map([
+        ['1h', output('1h', 'range')],
+        ['4h', output('4h', 'range')],
+        ['1d', range1d],
+      ]),
+      '1h',
+      new Map([
+        ['1h', [marker('1h-concept', '1h', 100)]],
+        ['4h', [marker('4h-concept', '4h', 105)]],
+        ['1d', [marker('1d-concept', '1d', 95)]],
+      ]),
+    );
+
+    for (const [timeframe, id] of [['1h', '1h-concept'], ['4h', '4h-concept'], ['1d', '1d-concept']] as const) {
+      const context = result.contexts[timeframe];
+      const concept = context.concepts.find((item) => item.id === id);
+      assert.ok(concept);
+      assert.equal(context.rangeTimeframe, '1d');
+      assert.equal(context.scopeRange?.high, 110);
+      assert.equal(context.scopeRange?.low, 90);
+      assert.equal(concept.scopeRangeTimeframe, '1d');
+      assert.equal(concept.scope, 'internal');
+    }
+  });
+
+  it('keeps unknown only when neither a higher nor local dealing range exists', () => {
+    const child = output('1h', 'range');
+    child.zones.push({
+      type: 'fvg', top: 101, bottom: 100, direction: 'long',
+      mitigated: false, startTs: '2026-01-01T00:00:00.000Z',
+    });
+    const result = buildFractalAnalysis(new Map([['1h', child]]), '1h');
+    assert.equal(result.contexts['1h'].concepts[0].scope, 'unknown');
+    assert.equal(result.contexts['1h'].rangeTimeframe, null);
+  });
+
 });

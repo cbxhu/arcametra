@@ -22,6 +22,7 @@ export interface FractalConcept {
   status: 'active' | 'mitigated' | 'swept' | 'taken' | 'unknown';
   label: string;
   parentTimeframe: string | null;
+  scopeRangeTimeframe: string | null;
   scope: FractalScope;
   alignment: FractalAlignment;
   parentTrend: EngineOutput['trend'] | null;
@@ -31,6 +32,8 @@ export interface FractalTimeframeContext {
   timeframe: string;
   trend: EngineOutput['trend'];
   dealingRange: FractalRange | null;
+  scopeRange: FractalRange | null;
+  rangeTimeframe: string | null;
   parentTimeframe: string | null;
   concepts: FractalConcept[];
 }
@@ -121,7 +124,15 @@ export function buildFractalAnalysis(
 
     const parentTimeframe = getParentTimeframe(timeframe, available);
     const parentOutput = parentTimeframe ? outputs.get(parentTimeframe) ?? null : null;
-    const parentRange = parentOutput ? getDealingRange(parentOutput) : null;
+    const ownRange = getDealingRange(output);
+    // Skip higher timeframes without a valid swing range instead of making
+    // every concept unknown. The highest timeframe falls back to its own range.
+    const higherRange = available
+      .filter((candidate) => timeframeRank(candidate) > timeframeRank(timeframe))
+      .map((candidate) => ({ timeframe: candidate, range: getDealingRange(outputs.get(candidate)!) }))
+      .find((candidate) => candidate.range !== null);
+    const classificationRange = higherRange?.range ?? ownRange;
+    const classificationRangeTimeframe = higherRange?.timeframe ?? (ownRange ? timeframe : null);
     const concepts: FractalConcept[] = [];
 
     const add = (
@@ -145,7 +156,8 @@ export function buildFractalAnalysis(
         status,
         label,
         parentTimeframe,
-        scope: classifyScope(priceHigh, priceLow, parentRange),
+        scopeRangeTimeframe: classificationRangeTimeframe,
+        scope: classifyScope(priceHigh, priceLow, classificationRange),
         alignment: classifyAlignment(direction, parentOutput?.trend ?? null),
         parentTrend: parentOutput?.trend ?? null,
       };
@@ -213,7 +225,9 @@ export function buildFractalAnalysis(
     contexts[timeframe] = {
       timeframe,
       trend: output.trend,
-      dealingRange: getDealingRange(output),
+      dealingRange: ownRange,
+      scopeRange: classificationRange,
+      rangeTimeframe: classificationRangeTimeframe,
       parentTimeframe,
       concepts,
     };
