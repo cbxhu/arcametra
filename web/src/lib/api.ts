@@ -621,6 +621,16 @@ export interface SymbolHealthEntry {
 export interface DataHealthResponse {
   ok: boolean;
   symbols: SymbolHealthEntry[];
+  cache?: {
+    storedCandles: {
+      size: number;
+      inFlight: number;
+      hits: number;
+      misses: number;
+      loads: number;
+      evictions: number;
+    };
+  };
   serverTime: string;
 }
 
