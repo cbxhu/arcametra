@@ -205,10 +205,17 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     void loadMe(session.access_token);
   }, [session, loadMe]);
 
-  const refreshAccount = useCallback(() => {
+  const refreshAccount = useCallback(async () => {
     if (!session?.access_token) return;
-    void loadMe(session.access_token);
-  }, [session, loadMe]);
+    try {
+      const data = await fetchMe(session.access_token);
+      setMe(data);
+      setMeError(null);
+    } catch {
+      // A profile refresh must not discard an already loaded session on a
+      // transient network failure.
+    }
+  }, [session]);
 
   const handleSignOut = async () => {
     if (supabase) {
