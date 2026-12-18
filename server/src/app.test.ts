@@ -427,6 +427,66 @@ test('GET /api/admin/users rejects non-super admin with 403', async () => {
   }
 });
 
+test('GET /api/admin/data-health allows an explicitly assigned admin with health.read', async () => {
+  const mockSupabase = {
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => table === 'profiles'
+            ? { data: { id: 'assigned-admin-1', email: 'assigned@example.com', is_super_admin: false }, error: null }
+            : table === 'admins'
+              ? { data: { user_id: 'assigned-admin-1', permissions: ['health.read'] }, error: null }
+              : { data: null, error: null },
+        }),
+      }),
+    }),
+  } as unknown as ImportedSupabaseClient;
+  setTestSupabaseAdmin(mockSupabase);
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'assigned-admin-1', email: 'assigned@example.com' }),
+    notBannedDeps: { checkBanned: async () => ({ banned: false, reason: null }) },
+  });
+  try {
+    const res = await requestJson(server, '/api/admin/data-health', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.ok, true);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('regular admins cannot manage admin roles even if their row contains admins.manage', async () => {
+  const mockSupabase = {
+    from: (table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => table === 'profiles'
+            ? { data: { id: 'assigned-admin-2', email: 'assigned2@example.com', is_super_admin: false }, error: null }
+            : table === 'admins'
+              ? { data: { user_id: 'assigned-admin-2', permissions: ['admins.manage'] }, error: null }
+              : { data: null, error: null },
+        }),
+      }),
+    }),
+  } as unknown as ImportedSupabaseClient;
+  setTestSupabaseAdmin(mockSupabase);
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: 'assigned-admin-2', email: 'assigned2@example.com' }),
+    notBannedDeps: { checkBanned: async () => ({ banned: false, reason: null }) },
+  });
+  try {
+    const res = await requestJson(server, '/api/admin/admins', {
+      headers: { Authorization: 'Bearer valid-token' },
+    });
+    assert.equal(res.status, 403);
+    assert.equal(res.body.error, 'forbidden');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('GET /api/admin/users returns user list for super admin', async () => {
   // Create mock Supabase that returns super admin profile and user list
   const mockSupabase = {
@@ -1652,6 +1712,7 @@ test('GET /api/me gives ordinary admins unlimited analysis and live-session quot
     const plan = res.body.plan as Record<string, unknown>;
     assert.equal(plan.isAdmin, true);
     assert.equal(plan.isSuperAdmin, false);
+    assert.deepEqual(plan.adminPermissions, ['users.read', 'health.read']);
     const quota = res.body.quota as Record<string, unknown>;
     assert.equal(quota.unlimited, true);
     assert.equal(quota.used, 0);
