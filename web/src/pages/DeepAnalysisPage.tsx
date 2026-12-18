@@ -132,7 +132,7 @@ export function DeepAnalysisPage() {
               <span className="font-label text-label-md">Building your explanation</span>
             </div>
             <p className="mt-5 font-body text-body-xs text-dark-on-surface-variant">
-              This can take up to 90 seconds. Keep this window open.
+              This can take up to 2 minutes. Keep this window open.
             </p>
           </div>
         </div>
