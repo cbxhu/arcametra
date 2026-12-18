@@ -566,6 +566,32 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
   });
 
   /**
+   * GET /api/admin/user-audit-log
+   * User registration and subscription purchase events.
+   * Requires: audit.read
+   */
+  router.get('/user-audit-log', requireAuditRead, async (req: AdminPermissionRequest, res: Response) => {
+    try {
+      const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+      const pageSize = Math.min(50, Math.max(1, Number(req.query.pageSize ?? 20) || 20));
+      const offset = (page - 1) * pageSize;
+      const { data, error, count } = await svc.supabase
+        .from('user_audit_log')
+        .select('id, user_id, user_email, event_type, plan, amount_minor, currency, payment_id, subscription_id, status, ip_address, metadata, created_at', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error(error.message);
+      res.set('Cache-Control', 'private, no-store');
+      res.json({ entries: data ?? [], total: count ?? 0, page, pageSize });
+    } catch (err) {
+      res.status(500).json({
+        error: 'admin_user_audit_failed',
+        message: err instanceof Error ? err.message : 'Failed to fetch user audit log',
+      });
+    }
+  });
+
+  /**
    * GET /api/admin/audit-log/export
    * Export current page of audit log as CSV.
    * Requires: audit.read
@@ -584,7 +610,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
       const result = await listAuditLog(svc, callerId, options);
 
       // Generate CSV
-      const headers = ['ID', 'Admin ID', 'Admin Email', 'Action', 'Target', 'Details', 'IP Address', 'Reason', 'Created At'];
+      const headers = ['ID', 'Admin ID', 'Admin Email', 'Action', 'Target', 'Details', 'Reason', 'Created At'];
       const rows = result.entries.map((entry) => [
         entry.id,
         entry.admin_id,
@@ -592,7 +618,6 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
         entry.action,
         entry.target ?? '',
         JSON.stringify(entry.details),
-        entry.ip_address ?? '',
         entry.reason ?? '',
         entry.created_at,
       ]);
