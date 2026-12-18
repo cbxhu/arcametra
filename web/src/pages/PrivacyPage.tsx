@@ -39,7 +39,7 @@ export function PrivacyPage() {
             <h2 className="font-headline text-title-md text-dark-on-surface">What We Collect</h2>
             <p className="font-body text-body-md text-dark-on-surface-variant">
               Account email/password (Supabase Auth), Google profile (if used), plan tier &amp; daily/monthly usage, saved market analyses,
-              planned Razorpay invoice references, and Telegram contact messages.
+              subscription status and Telegram contact messages.
             </p>
           </div>
         </Card>
@@ -83,7 +83,7 @@ export function PrivacyPage() {
             <p className="font-body text-body-md text-dark-on-surface-variant">
               Account &amp; analysis data kept while account exists.
               Market candle data in Supabase (7 markets, 15m/1h/4h/1d) auto-pruned after 7 days.
-              Download your data (profile, analyses, usage, invoices) from <Link to="/profile" className="text-dark-primary hover:underline">Profile</Link>.
+              Download your data (profile, analyses, usage) from <Link to="/profile" className="text-dark-primary hover:underline">Profile</Link>.
               Permanently delete your account from <Link to="/profile" className="text-dark-primary hover:underline">Profile</Link>.
               Contact us via <Link to="/contact" className="text-dark-primary hover:underline">Contact</Link> page.
             </p>

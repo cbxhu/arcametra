@@ -304,109 +304,6 @@ test('GET /api/candles crypto path: shared cache, two different users trigger on
   }
 });
 
-test('POST /api/invoices validates input, warns on ERC20 fees, and GET /api/invoices/:id returns status', async () => {
-  const createdInvoice = {
-    id: 'inv-1',
-    user_id: 'user-1',
-    plan: 'pro' as const,
-    network: 'erc20' as const,
-    amount_usdt: 10.0137,
-    wallet: '0x1111111111111111111111111111111111111111',
-    status: 'pending' as const,
-    expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-    tx_hash: null,
-    created_at: new Date().toISOString(),
-  };
-
-  const server = await startTestServer({
-    verifyToken: async (token) =>
-      token === 'valid-token' ? { id: 'user-1', email: 'trader@example.com' } : null,
-    invoicesDeps: {
-      getWallet: (network) =>
-        network === 'erc20' ? '0x1111111111111111111111111111111111111111' : '',
-      createInvoice: async (_user, plan, network) => ({
-        ...createdInvoice,
-        plan,
-        network,
-      }),
-      getInvoice: async (userId, id) =>
-        userId === 'user-1' && id === 'inv-1' ? createdInvoice : null,
-    },
-  });
-
-  try {
-    const invalidPlan = await requestJson(server, '/api/invoices', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: 'free', network: 'trc20' }),
-    });
-    assert.equal(invalidPlan.status, 400);
-    assert.equal(invalidPlan.body.error, 'invalid_plan');
-
-    const missingWallet = await requestJson(server, '/api/invoices', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: 'pro', network: 'trc20' }),
-    });
-    assert.equal(missingWallet.status, 503);
-    assert.equal(missingWallet.body.error, 'wallet_not_configured');
-
-    const created = await requestJson(server, '/api/invoices', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan: 'pro', network: 'erc20' }),
-    });
-    assert.equal(created.status, 201);
-    assert.match(String(created.body.warning), /ERC20/i);
-    assert.equal((created.body.invoice as Record<string, unknown>).amountUsdtFormatted, '10.0137');
-
-    const statusRes = await requestJson(server, '/api/invoices/inv-1', {
-      headers: { Authorization: 'Bearer valid-token' },
-    });
-    assert.equal(statusRes.status, 200);
-    assert.equal((statusRes.body.invoice as Record<string, unknown>).status, 'pending');
-
-    const notFoundRes = await requestJson(server, '/api/invoices/inv-missing', {
-      headers: { Authorization: 'Bearer valid-token' },
-    });
-    assert.equal(notFoundRes.status, 404);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
-test('GET /api/cron/payments requires x-cron-secret and returns watcher summary', async () => {
-  const server = await startTestServer({
-    cronSecret: 'test-cron-secret',
-    cronDeps: {
-      runPayments: async () => ({
-        checkedNetworks: ['trc20', 'bep20'],
-        checkedTransfers: 3,
-        matchedPaid: 1,
-        markedReview: 0,
-        unmatchedPayments: 0,
-        expiredCount: 1,
-        errors: [],
-      }),
-    },
-  });
-
-  try {
-    const unauthorized = await requestJson(server, '/api/cron/payments');
-    assert.equal(unauthorized.status, 401);
-
-    const ok = await requestJson(server, '/api/cron/payments', {
-      headers: { 'x-cron-secret': 'test-cron-secret' },
-    });
-    assert.equal(ok.status, 200);
-    assert.equal(ok.body.ok, true);
-    assert.equal(ok.body.matchedPaid, 1);
-    assert.equal(ok.body.expiredCount, 1);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
-});
-
 test('GET /api/calendar never triggers a feed fetch (read-only snapshot)', async () => {
   let feedFetchCalls = 0;
   const origFetch = globalThis.fetch.bind(globalThis);
@@ -458,43 +355,12 @@ test('GET /api/calendar never triggers a feed fetch (read-only snapshot)', async
   }
 });
 
-test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRET= prefix', async () => {
+test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRET= prefix', () => {
   assert.equal(
     normalizeSecret(' "CRON_SECRET=5c90f60fd9a7a859\u200B" ', 'CRON_SECRET'),
     '5c90f60fd9a7a859',
   );
-
-  const server = await startTestServer({
-    cronSecret: '"CRON_SECRET=5c90f60fd9a7a85901786e3ec4bf6a4fb65436ffe6a3aea8"',
-    cronDeps: {
-      runPayments: async () => ({
-        checkedNetworks: [],
-        checkedTransfers: 0,
-        matchedPaid: 0,
-        markedReview: 0,
-        unmatchedPayments: 0,
-        expiredCount: 0,
-        errors: [],
-      }),
-    },
-  });
-
-  try {
-    const mismatch = await requestJson(server, '/api/cron/payments', {
-      headers: { 'x-cron-secret': 'short' },
-    });
-    assert.equal(mismatch.status, 401);
-    assert.match(String(mismatch.body.hint), /length differs/i);
-
-    const matched = await requestJson(server, '/api/cron/payments', {
-      headers: { 'x-cron-secret': '5c90f60fd9a7a85901786e3ec4bf6a4fb65436ffe6a3aea8' },
-    });
-    assert.equal(matched.status, 200);
-  } finally {
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  }
 });
-
 
 test('GET /api/admin/users rejects missing Bearer token with 401', async () => {
   const server = await startTestServer();
@@ -668,15 +534,6 @@ test('GET /api/admin/users returns user list for super admin', async () => {
         };
       }
       if (table === 'admins') {
-        return {
-          select: () => ({
-            eq: () => ({
-              maybeSingle: async () => ({ data: null, error: null }),
-            }),
-          }),
-        };
-      }
-      if (table === 'invoices') {
         return {
           select: () => ({
             eq: () => ({

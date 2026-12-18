@@ -7,7 +7,7 @@ import {
   SUPPORTED_TIMEFRAMES,
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
-import { analyzeIctSmc, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -34,6 +34,8 @@ import {
 } from '../services/plans.js';
 import { deterministicExplanation, generateDeepLlmExplanation, generateLlmExplanation } from '../services/explanations.js';
 import { fetchBiquoteOhlc } from '../services/marketData.js';
+import { fetchBiquoteLatest } from '../services/biquote.js';
+import { assessMarketQuote, type MarketQuoteInput } from '../services/quoteValidation.js';
 import { llmFriendlyError } from '../lib/llm.js';
 import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../services/calendar.js';
 import {
@@ -56,6 +58,8 @@ export interface AnalyzeRouteDeps {
   /** Explicit admin-table membership check; admins and super admins receive unlimited analysis. */
   isAdmin?: (userId: string) => Promise<boolean>;
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<EngineCandle[]>;
+  /** Injectable latest-quote source for deterministic route tests. */
+  getLatestQuote?: (symbols: string[]) => Promise<Record<string, MarketQuoteInput>>;
   runEngine?: (symbol: string, timeframe: string, candles: EngineCandle[]) => EngineOutput;
   consumeQuota?: (
     userId: string,
@@ -293,10 +297,36 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       // Get the specific timeframe output for the requested analysis
-      const requestedOutput = multiTfResult.timeframes.get(rawTimeframe);
-      if (!requestedOutput) {
+      const cachedRequestedOutput = multiTfResult.timeframes.get(rawTimeframe);
+      if (!cachedRequestedOutput) {
         res.status(500).json({ error: 'analysis_failed', message: `No analysis output for requested timeframe: ${rawTimeframe}` });
         return;
+      }
+      // Never mutate cached engine output: quote-based confidence adjustments
+      // must be recalculated from the original setup score on every request.
+      const requestedOutput: EngineOutput = {
+        ...cachedRequestedOutput,
+        setups: cachedRequestedOutput.setups.map((setup) => ({ ...setup })),
+      };
+
+      // Add a fresh top-of-book quote snapshot as execution-quality context.
+      // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
+      try {
+        const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
+        const quote = (await quoteSource([rawSymbol]))[rawSymbol];
+        const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
+        const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
+        if (marketQuote) {
+          requestedOutput.marketQuote = marketQuote;
+          // Widening spreads are an execution warning, not an ICT invalidation.
+          if (marketQuote.status === 'wide') {
+            for (const setup of requestedOutput.setups) {
+              setup.confidence = Math.max(0, setup.confidence - 8);
+            }
+          }
+        }
+      } catch (quoteError) {
+        console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
       }
 
       // Prepare markers for the requested timeframe (and optionally all)
@@ -310,7 +340,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             zones: output.zones.slice(0, 20),
             liquidity: output.liquidity.slice(0, 20),
             structure: output.structure.slice(-20),
-            setups: output.setups.slice(0, 8),
+            setups: (tf === rawTimeframe ? requestedOutput : output).setups.slice(0, 8),
             news: output.news,
           }]),
         ),
@@ -318,6 +348,8 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           Array.from(multiTfResult.markers.entries()).map(([tf, markers]) => [tf, markers.slice(-40)]),
         ),
         fractal: multiTfResult.fractal,
+        marketQuote: requestedOutput.marketQuote ?? null,
+        volumeAnalysis: requestedOutput.volumeAnalysis ?? null,
         liquidity: {
           pools: multiTfResult.liquidity.liquidityPools.slice(0, 40),
           contexts: Object.fromEntries(
@@ -419,7 +451,12 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         liveSessionQuota: liveSessionResult.quota,
         disclaimer: 'Not financial advice.',
         multiTf: {
-          timeframes: Object.fromEntries(multiTfResult.timeframes),
+          timeframes: Object.fromEntries(
+            Array.from(multiTfResult.timeframes.entries()).map(([tf, output]) => [
+              tf,
+              tf === rawTimeframe ? requestedOutput : output,
+            ]),
+          ),
           markers: Object.fromEntries(multiTfResult.markers),
           meta: multiTfResult.meta,
           fractal: multiTfResult.fractal,

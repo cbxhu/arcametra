@@ -454,29 +454,25 @@ export async function exportUserData(
   profile: { id: string; email: string; plan: string; created_at: string; is_super_admin: boolean } | null;
   analyses: Array<{ id: string; symbol: string; timeframe: string; explanation: string | null; created_at: string }>;
   usage: Array<{ month: string; count: number }>;
-  invoices: Array<{ id: string; plan: string; network: string; amount_usdt: number; status: string; created_at: string }>;
   exportedAt: string;
 }> {
-  const [profileResult, analysesResult, usageResult, invoicesResult] = await Promise.all([
+  const [profileResult, analysesResult, usageResult] = await Promise.all([
     supabase.from('profiles').select('id, email, plan, created_at, is_super_admin').eq('id', userId).maybeSingle(),
 
     supabase.from('analyses').select('id, symbol, timeframe, explanation, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
 
     supabase.from('analysis_usage').select('month, count').eq('user_id', userId).order('month', { ascending: true }),
 
-    supabase.from('invoices').select('id, plan, network, amount_usdt, status, created_at').eq('user_id', userId).order('created_at', { ascending: false }),
   ]);
 
   if (profileResult.error) throw new Error(`Failed to read profile: ${profileResult.error.message}`);
   if (analysesResult.error) throw new Error(`Failed to read analyses: ${analysesResult.error.message}`);
   if (usageResult.error) throw new Error(`Failed to read usage: ${usageResult.error.message}`);
-  if (invoicesResult.error) throw new Error(`Failed to read invoices: ${invoicesResult.error.message}`);
 
   return {
     profile: profileResult.data,
     analyses: analysesResult.data ?? [],
     usage: usageResult.data ?? [],
-    invoices: invoicesResult.data ?? [],
     exportedAt: new Date().toISOString(),
   };
 }

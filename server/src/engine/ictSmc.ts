@@ -55,7 +55,29 @@ export interface EngineNews {
   blocked: boolean;
 }
 
+export interface EngineVolumeAnalysis {
+  latestVolume: number;
+  averageVolume: number;
+  relativeVolume: number | null;
+  classification: 'high' | 'normal' | 'low' | 'unavailable';
+  candleDirection: 'bullish' | 'bearish' | 'neutral';
+  confirmsDisplacement: boolean;
+}
+
+export interface EngineMarketQuote {
+  bid: number;
+  ask: number;
+  mid: number;
+  spread: number;
+  spreadAtrRatio: number | null;
+  timestamp: string;
+  ageMs: number;
+  status: 'normal' | 'wide' | 'stale' | 'closed' | 'unavailable';
+}
+
 export interface EngineOutput {
+  volumeAnalysis?: EngineVolumeAnalysis;
+  marketQuote?: EngineMarketQuote;
   symbol: string;
   timeframe: string;
   trend: 'bullish' | 'bearish' | 'range';
@@ -94,6 +116,43 @@ import { newsState, type NewsEventLike, type NewsState } from './news.js';
 
 function roundPrice(value: number): number {
   return Number(value.toFixed(8));
+}
+
+/**
+ * Summarize relative tick volume on the selected timeframe.
+ * Uses only completed candles supplied to the engine; no future data.
+ */
+export function analyzeVolume(candles: EngineCandle[]): EngineVolumeAnalysis {
+  const valid = candles.filter((c) => Number.isFinite(c.volume) && c.volume >= 0);
+  const latest = valid.at(-1);
+  const previous = valid.slice(-21, -1);
+  const averageVolume = previous.length
+    ? previous.reduce((sum, c) => sum + c.volume, 0) / previous.length
+    : 0;
+  const latestVolume = latest?.volume ?? 0;
+  const relativeVolume = previous.length >= 5 && averageVolume > 0
+    ? latestVolume / averageVolume
+    : null;
+  const candleDirection = !latest || latest.close === latest.open
+    ? 'neutral'
+    : latest.close > latest.open ? 'bullish' : 'bearish';
+  const atr = averageTrueRange(candles, 14);
+  const range = latest ? latest.high - latest.low : 0;
+  const body = latest ? Math.abs(latest.close - latest.open) : 0;
+  const confirmsDisplacement = relativeVolume !== null &&
+    relativeVolume >= 1.2 && atr > 0 &&
+    range >= atr * 1.1 && range > 0 && body / range >= 0.6;
+  const classification = relativeVolume === null ? 'unavailable'
+    : relativeVolume >= 1.5 ? 'high'
+    : relativeVolume <= 0.7 ? 'low' : 'normal';
+  return {
+    latestVolume,
+    averageVolume: Number(averageVolume.toFixed(4)),
+    relativeVolume: relativeVolume === null ? null : Number(relativeVolume.toFixed(3)),
+    classification,
+    candleDirection,
+    confirmsDisplacement,
+  };
 }
 
 export function averageTrueRange(candles: EngineCandle[], period = 14): number {
@@ -783,6 +842,7 @@ export function analyzeIctSmc(
     liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
     structure: internalStructure.map(({ type, price, ts }) => ({ type, price, ts })),
     setups,
+    volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
   };
 }

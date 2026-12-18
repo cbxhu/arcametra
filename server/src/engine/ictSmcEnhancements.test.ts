@@ -224,3 +224,20 @@ test('HTF context does not filter countertrend setups by default', () => {
   assert.ok(output.htfTrend, 'higher-timeframe context is attached');
   assert.ok(output.setups.some((setup) => setup.direction === 'short'));
 });
+
+
+test('setup confidence rewards aligned high-volume displacement', () => {
+  const output = analyzeIctSmc('BTCUSDT', '15m', longSetupSequence, 1);
+  const setup = output.setups[0];
+  const baseline = computeSetupConfidence(setup, longSetupSequence, output);
+  output.volumeAnalysis = {
+    latestVolume: 200,
+    averageVolume: 100,
+    relativeVolume: 2,
+    classification: 'high',
+    candleDirection: 'bullish',
+    confirmsDisplacement: true,
+  };
+  const confirmed = computeSetupConfidence(setup, longSetupSequence, output);
+  assert.equal(confirmed, Math.min(100, baseline + 8));
+});

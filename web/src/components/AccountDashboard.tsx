@@ -10,7 +10,6 @@ import {
 } from '../lib/api';
 import { AnalysisChart } from './AnalysisChart';
 import { NewsPanel } from './NewsPanel';
-import { UpgradeCheckout } from './UpgradeCheckout';
 import { MARKET_OVERVIEW_SYMBOLS, DEFAULT_SYMBOL } from '../config/symbols';
 
 const TIMEFRAMES = ['15m', '1h', '4h', '1d'] as const;
@@ -217,11 +216,6 @@ export function AccountDashboard({
 
       <NewsPanel accessToken={accessToken} />
 
-      <UpgradeCheckout
-        accessToken={accessToken}
-        currentEffectivePlan={me.plan.effective}
-        onPlanActivated={onMeUpdated}
-      />
     </section>
   );
 }

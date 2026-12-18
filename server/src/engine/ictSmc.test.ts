@@ -385,3 +385,37 @@ test('news: non-USD or non-high events do not block', () => {
   assert.equal(result.news.blocked, false);
   assert.equal(result.setups.length, 1);
 });
+
+
+test('analyzeVolume detects elevated relative tick volume and displacement', async () => {
+  const { analyzeVolume } = await import('./ictSmc.js');
+  const bars: EngineCandle[] = Array.from({ length: 21 }, (_, i) => ({
+    ts: new Date(Date.UTC(2024, 0, 1) + i * 60_000),
+    open: 100,
+    high: 101,
+    low: 99,
+    close: 100,
+    volume: 100,
+  }));
+  bars[20] = {
+    ...bars[20],
+    open: 100,
+    high: 112,
+    low: 99,
+    close: 111,
+    volume: 200,
+  };
+  const result = analyzeVolume(bars);
+  assert.equal(result.classification, 'high');
+  assert.equal(result.relativeVolume, 2);
+  assert.equal(result.candleDirection, 'bullish');
+  assert.equal(result.confirmsDisplacement, true);
+});
+
+test('analyzeVolume reports unavailable when history is insufficient', async () => {
+  const { analyzeVolume } = await import('./ictSmc.js');
+  const result = analyzeVolume([candle(0, 100, 101, 99, 100)]);
+  assert.equal(result.classification, 'unavailable');
+  assert.equal(result.relativeVolume, null);
+  assert.equal(result.confirmsDisplacement, false);
+});

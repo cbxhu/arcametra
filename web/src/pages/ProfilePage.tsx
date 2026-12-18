@@ -558,7 +558,7 @@ export function ProfilePage() {
 
             <div className="space-y-gutter-md">
               <p className="font-body text-body-sm text-dark-on-surface-variant">
-                Download a JSON copy of your profile, analyses, monthly usage, and invoices.
+                Download a JSON copy of your profile, analyses, and monthly usage.
                 Only the columns needed for each table are fetched, keeping Supabase egress low.
               </p>
               <Button variant="secondary" fullWidth size="sm" onClick={handleDownloadData}>
@@ -568,8 +568,8 @@ export function ProfilePage() {
 
               <div className="pt-gutter-md border-t border-dark-outline-variant">
                 <p className="font-body text-body-sm text-dark-error mb-gutter-md">
-                  Deleting your account cannot be undone. Your profile, analyses, usage
-                  records, and invoices will be permanently removed.
+                  Deleting your account cannot be undone. Your profile, analyses, and usage
+                  records will be permanently removed.
                 </p>
                 <Dialog>
                   <DialogTrigger asChild>
@@ -583,7 +583,7 @@ export function ProfilePage() {
                       <DialogTitle>Delete your account?</DialogTitle>
                       <DialogDescription>
                         This will permanently delete your profile and all associated data
-                        (analyses, usage, invoices). You will be signed out and cannot
+                        (analyses and usage). You will be signed out and cannot
                         recover this account.
                       </DialogDescription>
                     </DialogHeader>

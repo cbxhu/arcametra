@@ -2,31 +2,24 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
+  CreditCard,
   FileText,
   Search,
   RotateCcw,
-  LogOut,
-  CreditCard,
   ShieldCheck,
   Settings,
   Activity,
-  Mail,
   Calendar,
   Ban,
   Unlock,
-  Eye,
   Edit2,
-  Trash2,
   Plus,
   Minus,
   Clock,
   ChevronLeft,
   ChevronRight,
   UserPlus,
-  Shield,
-  AlertTriangle,
   Download,
-  ArrowLeft,
 } from 'lucide-react';
 import {
   fetchAdminUsers,
@@ -46,14 +39,12 @@ import {
   upsertAdmin,
   removeAdmin,
   fetchServerConfig,
-  fetchPendingPayments,
   type AdminUser,
   type AdminUserDetail,
   type AdminOverview,
   type AuditLogEntry,
   type DataHealthResponse,
   type AdminRow,
-  type PendingPayment,
 } from '../lib/api';
 import { AdminTab, Badge, Button, Card, Input, Select, Chip } from '../components/ui';
 
@@ -63,7 +54,7 @@ const PLAN_LABELS: Record<string, string> = {
   max: 'Max',
 };
 
-type Tab = 'overview' | 'users' | 'audit' | 'health' | 'admins' | 'config' | 'payments';
+type Tab = 'overview' | 'users' | 'audit' | 'health' | 'admins' | 'config';
 
 export function AdminDashboard({
   accessToken,
@@ -129,13 +120,6 @@ export function AdminDashboard({
   const [configLoading, setConfigLoading] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
 
-  // Payments
-  const [pendingPayments, setPendingPayments] = useState<PendingPayment[]>([]);
-  const [pendingPaymentsTotal, setPendingPaymentsTotal] = useState(0);
-  const [pendingPaymentsPage, setPendingPaymentsPage] = useState(1);
-  const [pendingPaymentsPageSize] = useState(20);
-  const [pendingPaymentsLoading, setPendingPaymentsLoading] = useState(false);
-  const [pendingPaymentsError, setPendingPaymentsError] = useState<string | null>(null);
 
   // Load functions
   const loadOverview = useCallback(async () => {
@@ -241,22 +225,6 @@ export function AdminDashboard({
     }
   }, [accessToken]);
 
-  const loadPendingPayments = useCallback(async () => {
-    setPendingPaymentsLoading(true);
-    setPendingPaymentsError(null);
-    try {
-      const data = await fetchPendingPayments(accessToken, {
-        page: pendingPaymentsPage,
-        pageSize: pendingPaymentsPageSize,
-      });
-      setPendingPayments(data.items);
-      setPendingPaymentsTotal(data.total);
-    } catch (err) {
-      setPendingPaymentsError(err instanceof Error ? err.message : 'Failed to load pending payments');
-    } finally {
-      setPendingPaymentsLoading(false);
-    }
-  }, [accessToken, pendingPaymentsPage, pendingPaymentsPageSize]);
 
   // Load on tab change
   useEffect(() => {
@@ -280,11 +248,8 @@ export function AdminDashboard({
       case 'config':
         void loadConfig();
         break;
-      case 'payments':
-        void loadPendingPayments();
-        break;
     }
-  }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadHealth, loadAdmins, loadConfig, loadPendingPayments, clearAdminUsersCache]);
+  }, [activeTab, loadOverview, loadUsers, loadAuditLogs, loadHealth, loadAdmins, loadConfig, clearAdminUsersCache]);
 
   // Auto-refresh health every 30s when on health tab
   useEffect(() => {
@@ -544,7 +509,6 @@ export function AdminDashboard({
             { id: 'health', label: 'Data Health', icon: Activity },
             { id: 'admins', label: 'Admins', icon: ShieldCheck },
             { id: 'config', label: 'Config', icon: Settings },
-            { id: 'payments', label: 'Payments', icon: CreditCard },
           ].map((tab) => (
             <AdminTab
               key={tab.id}
@@ -612,24 +576,12 @@ export function AdminDashboard({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
                     <AdminStatCard
-                      title="Pending Payment Reviews"
-                      value={overview.pendingPaymentReviews}
-                      subtitle="Requires manual review"
-                      icon={AlertTriangle}
-                      variant={overview.pendingPaymentReviews > 0 ? 'warning' : 'default'}
-                    />
-                    <AdminStatCard
                       title="Last /tick Run"
                       value={overview.lastTickTime ? formatDateShort(overview.lastTickTime) : '—'}
                       subtitle={overview.lastTickTime ? formatDate(overview.lastTickTime) : 'No data'}
                       icon={Clock}
                     />
-                    <AdminStatCard
-                      title="Last Payments Cron"
-                      value={overview.lastPaymentsCronTime ? formatDateShort(overview.lastPaymentsCronTime) : '—'}
-                      subtitle={overview.lastPaymentsCronTime ? formatDate(overview.lastPaymentsCronTime) : 'No data'}
-                      icon={CreditCard}
-                    />
+
                   </div>
 
                   <Card variant="elevated" className="neon-card-glow-sm">
@@ -1196,7 +1148,7 @@ export function AdminDashboard({
                       try {
                         const basePerms: string[] = ['users.read', 'health.read', 'audit.read'];
                         const perms = role === 'super_admin'
-                          ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'payments.review', 'config.write', 'admins.manage']
+                          ? [...basePerms, 'users.plan', 'users.ban', 'users.quota', 'config.write', 'admins.manage']
                           : basePerms;
                         await upsertAdmin(accessToken, { email, role, permissions: perms, reason: reason.trim() });
                         (document.getElementById('new-admin-email') as HTMLInputElement).value = '';
@@ -1283,88 +1235,6 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* Payments Tab */}
-          {activeTab === 'payments' && (
-            <div className="flex flex-col gap-gutter-lg" role="tabpanel">
-              <div className="flex items-center justify-between">
-                <h3 className="font-headline text-title-md text-dark-on-surface">Pending Payment Reviews</h3>
-                <Button variant="secondary" size="sm" onClick={() => void loadPendingPayments()} disabled={pendingPaymentsLoading}>
-                  <RotateCcw className={`w-4 h-4 ${pendingPaymentsLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  {pendingPaymentsLoading ? 'Loading…' : 'Refresh'}
-                </Button>
-              </div>
-
-              {pendingPaymentsError && (
-                <div className="p-4 rounded-lg bg-dark-surface-container-low border border-dark-error/40">
-                  <span className="font-body text-body-md text-dark-error">{pendingPaymentsError}</span>
-                </div>
-              )}
-
-              {pendingPayments.length === 0 && !pendingPaymentsLoading && (
-                <Card variant="elevated" className="neon-card-glow-sm">
-                  <div className="p-8 text-center text-dark-on-surface-variant">
-                    No pending payments.
-                  </div>
-                </Card>
-              )}
-
-              <Card variant="elevated" className="neon-card-glow-sm overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-dark-outline-variant">
-                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">User</th>
-                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Plan</th>
-                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Amount</th>
-                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Network</th>
-                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Wallet</th>
-                        <th className="p-4 text-left font-label text-label-sm text-dark-on-surface-variant">Created</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pendingPayments.map((payment) => (
-                        <tr key={payment.id} className="border-b border-dark-outline-variant/50 hover:bg-dark-surface-container-high/50 transition-colors duration-state-change">
-                          <td className="p-4">
-                            <div className="flex items-center gap-gutter-sm">
-                              <span className="material-symbols-outlined text-title-md text-dark-on-surface-variant" aria-hidden="true">mail</span>
-                              <span className="font-body text-body-md text-dark-on-surface">{payment.user_email}</span>
-                            </div>
-                          </td>
-                          <td className="p-4">
-                            <Badge variant={payment.plan === 'max' ? 'plan-max' : payment.plan === 'pro' ? 'plan-popular' : 'plan'}>
-                              {PLAN_LABELS[payment.plan] || payment.plan}
-                            </Badge>
-                          </td>
-                          <td className="p-4 font-mono text-mono-md tabular-nums text-dark-on-surface">{payment.amount_usdt} USDT</td>
-                          <td className="p-4 font-body text-body-md capitalize text-dark-on-surface-variant">{payment.network}</td>
-                          <td className="p-4 font-mono text-label-sm max-w-[120px] overflow-hidden text-ellipsis text-dark-on-surface-variant">{payment.tx_hash ? payment.tx_hash.slice(0, 16) + '…' : '—'}</td>
-                          <td className="p-4 font-body text-body-sm text-dark-on-surface-variant">{payment.created_at ? formatDateShort(payment.created_at) : '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-
-              {/* Pagination */}
-              <div className="flex items-center justify-between">
-                <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  Showing {pendingPayments.length} of {pendingPaymentsTotal} payments
-                </p>
-                <div className="flex items-center gap-gutter-sm">
-                  <Button variant="secondary" size="sm" onClick={() => setPendingPaymentsPage((p) => Math.max(1, p - 1))} disabled={pendingPaymentsPage === 1 || pendingPaymentsLoading}>
-                    <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                  </Button>
-                  <span className="font-mono text-mono-md text-dark-on-surface-variant px-gutter-sm">
-                    Page {pendingPaymentsPage} of {Math.ceil(pendingPaymentsTotal / pendingPaymentsPageSize) || 1}
-                  </span>
-                  <Button variant="secondary" size="sm" onClick={() => setPendingPaymentsPage((p) => Math.min(Math.ceil(pendingPaymentsTotal / pendingPaymentsPageSize), p + 1))} disabled={pendingPaymentsPage * pendingPaymentsPageSize >= pendingPaymentsTotal || pendingPaymentsLoading}>
-                    <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </main>
     </div>
@@ -1531,44 +1401,6 @@ function AdminUserDetailDrawer({
             </div>
           </Card>
 
-          {/* Recent Payments */}
-          {user.recentPayments.length > 0 && (
-            <Card variant="elevated" className="neon-card-glow-sm">
-              <div className="p-5 space-y-gutter-md">
-                <h4 className="font-headline text-title-md text-dark-on-surface">Recent Payments (Last 10)</h4>
-                <div className="overflow-x-auto">
-                  <table className="w-full">
-                    <thead>
-                      <tr className="border-b border-dark-outline-variant">
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Date</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Plan</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Amount</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Network</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Status</th>
-                        <th className="p-3 text-left font-label text-label-sm text-dark-on-surface-variant">Tx Hash</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {user.recentPayments.map((p) => (
-                        <tr key={p.id} className="border-b border-dark-outline-variant/50 hover:bg-dark-surface-container-high/50 transition-colors duration-state-change">
-                          <td className="p-3 font-body text-body-sm text-dark-on-surface-variant">{formatDate(p.created_at)}</td>
-                          <td className="p-3">{PLAN_LABELS[p.plan] || p.plan}</td>
-                          <td className="p-3 font-mono text-mono-md tabular-nums text-dark-on-surface">{p.amount_usdt} USDT</td>
-                          <td className="p-3 font-body text-body-sm capitalize text-dark-on-surface-variant">{p.network}</td>
-                          <td className="p-3">
-                            <Badge variant={p.status === 'paid' ? 'success' : p.status === 'review' ? 'usage-accent' : 'usage'}>
-                              {p.status}
-                            </Badge>
-                          </td>
-                          <td className="p-3 font-mono text-label-sm max-w-[120px] overflow-hidden text-ellipsis text-dark-on-surface-variant">{p.tx_hash ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </Card>
-          )}
 
           {/* Actions */}
           <Card variant="elevated-tertiary" className="neon-card-glow-sm">

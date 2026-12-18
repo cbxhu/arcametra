@@ -16,7 +16,6 @@ import {
   setUserBanStatus,
   updateUserPlan,
   listAdmins,
-  listPendingPayments,
   removeAdmin,
   upsertAdmin,
   getServerConfig,
@@ -34,7 +33,6 @@ import {
   requireUsersPlan,
   requireUsersBan,
   requireUsersQuota,
-  requirePaymentsReview,
   requireConfigWrite,
   requireHealthRead,
   requireAuditRead,
@@ -158,7 +156,7 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
 
   /**
    * GET /api/admin/users/:id
-   * Get a single user's full details including recent payments and admin notes.
+   * Get a single user's full details including usage and admin notes.
    * Requires: users.read
    */
   router.get(
@@ -908,30 +906,6 @@ export function createAdminRouter(deps: AdminRouteDeps = {}) {
     }
   });
 
-  /**
-   * GET /api/admin/payments/pending
-   * List invoices with 'review' status.
-   * Requires: payments.review
-   */
-  router.get('/payments/pending', requirePaymentsReview, async (req: AdminPermissionRequest, res: Response) => {
-    try {
-      const callerId = req.admin!.id;
-      const options = {
-        page: typeof req.query.page === 'string' ? Number(req.query.page) : undefined,
-        pageSize: typeof req.query.pageSize === 'string' ? Number(req.query.pageSize) : undefined,
-      };
-      const result = await listPendingPayments(svc, callerId, options);
-      res.set('Cache-Control', 'private, max-age=60, stale-while-revalidate=30');
-      res.json(result);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to list pending payments';
-      if (message.startsWith('permission_denied')) {
-        res.status(403).json({ error: 'forbidden', message: message.replace('permission_denied: ', '') });
-      } else {
-        res.status(500).json({ error: 'admin_payments_failed', message });
-      }
-    }
-  });
 
   return router;
 }

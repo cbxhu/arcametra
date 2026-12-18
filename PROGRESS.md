@@ -78,7 +78,7 @@
 - Added weekend skipping for XAUUSD, timestamp based aggregation from 15m into 1h, 4h, and 1d candles, and unique-key upserts for duplicate safety.
 - Added `/tick` protected by `x-cron-secret`; `/api/cron/tick` remains available for grouped cron jobs.
 - Added stored candle fallback with `delayed` flags after provider failures, plus the `candles.delayed` migration column.
-- Added an authenticated first-request bootstrap: if the selected market/timeframe has no stored rows yet, `/api/candles` fetches and stores that series once so the chart can start before the first scheduled `/tick`. XAUUSD still requires `TWELVEDATA_API_KEY`; crypto candles require no wallet or paid API key.
+- Added an authenticated first-request bootstrap: if the selected market/timeframe has no stored rows yet, `/api/candles` fetches and stores that series once so the chart can start before the first scheduled `/tick`. XAUUSD still requires `TWELVEDATA_API_KEY`; crypto candles require no paid market-data API key.
 - **`GET /api/candles` now returns raw OHLCV candles only** — no `engineOutput`. Chart viewing is free and uncapped; ICT/SMC analysis is deliberately **not** included here to prevent free bypass of quota.
 - Added `GET /api/candles` validation, last 300 candle default, five minute in-memory caching, cache headers, and latest signal output.
 - Added unit coverage for provider parsing, aggregation, partial buckets, and weekend market handling.
@@ -116,43 +116,8 @@
   - Added unit tests in `server/src/services/plans.test.ts`.
   - **Owner SQL step:** Run `supabase/migrations/002_profile_trigger.sql` in the Supabase SQL Editor.
 
-### Step 6: Crypto invoices and payment watcher (Code complete; owner verification pending)
-- **What was done:**
-  - Implemented non-custodial USDT invoice & payment watcher service in `server/src/services/payments.ts`:
-    - Supports `pro` ($10) and `max` ($50) on `bep20`, `trc20`, and `erc20` using public receiving wallets only (`WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20`) and verified USDT contracts.
-    - Generates 30-minute pending invoices with unique 4-decimal USDT amounts (`generateUniqueAmountUsdt`), retrying on unique-index collisions (`23505`).
-    - Compares 6-decimal (ERC20/TRC20) and 18-decimal (BEP20) transfers in exact 18-decimal `BigInt` attounits (`scaleBaseUnitsTo18` / `parseDecimalToAttounits`) to prevent floating-point drift, and ignores sub-micro dust (`< 0.000001 USDT`).
-    - Fetches incoming transfers via free BNB Smart Chain public JSON-RPC (`bsc-rpc.publicnode.com` `eth_getLogs` for BEP20, since Etherscan V2 removed free-tier BSC `chainid=56`), Etherscan API V2 (`chainid=1` ERC20), and TronGrid (`only_confirmed=true` TRC20) with retry on HTTP 429/transient errors.
-    - Atomically marks matched pending invoices `'paid'`, inserts deduplicated `payments` rows (`tx_hash` unique), activates the paid plan for 30 days, routes wrong-amount / late / ambiguous transfers to `'review'`, and expires overdue pending invoices.
-  - Added `POST /api/invoices`, `GET /api/invoices`, and `GET /api/invoices/:id` in `server/src/routes/invoices.ts` (with ERC20 gas-fee warning) and `GET /api/cron/payments` in `server/src/routes/cron.ts` (protected by `x-cron-secret`), mounted in `server/src/app.ts`.
-  - Built non-custodial checkout UI in `web/src/components/UpgradeCheckout.tsx` + `web/src/lib/api.ts`, integrated into `web/src/components/AccountDashboard.tsx` and styled in `web/src/styles.css` (shows exact USDT amount, copy buttons, 30-minute countdown, auto-polling every 15s, ERC20 gas warning recommending TRC20/BEP20, and `"Not financial advice."` notice).
-  - Added unit and route tests in `server/src/services/payments.test.ts` and `server/src/app.test.ts`.
-- **Verification:** `server` typecheck, build, and 45/45 tests pass; `web` typecheck, build, and 3/3 tests pass.
-- **Owner done check:** Configure `ETHERSCAN_API_KEY`, `TRONGRID_API_KEY`, `WALLET_BEP20`, `WALLET_TRC20`, `WALLET_ERC20`, and the cron-job.org `GET /api/cron/payments` job (see `SETUP.md`), create a test invoice, verify a real small USDT transfer on TRC20 or BEP20 activates the plan once only, and confirm wrong/late transfers land in `'review'`. Also flag paid trading-signal subscriptions for legal review before charging real users.
+### Step 6: Razorpay subscriptions
 
-### LLM configuration decision (confirmed)
-- WebLLM (~500 MB, `Llama-3.2-1B-Instruct-q4f16_1-MLC`) is the browser-side primary for on-demand chart explanations. One-time install per browser, unlimited free AI chats, runs locally through WebGPU.
-- NVIDIA NIM (OpenAI-compatible) is the server-side secondary provider for screenshot vision, chart explanation fallback, and news tagging. Configured with `NVIDIA_API_KEY`, optional `NVIDIA_BASE_URL`, `NVIDIA_VISION_MODEL`, `NVIDIA_TEXT_MODEL`, and `LLM_DAILY_CAP`.
-- NVIDIA NIM provides a **one-time explanation per unique analysis result** and caches it in server memory. It receives only a compact ICT/SMC result (or a chart screenshot for vision analysis), has a short timeout/output cap, and falls back to the deterministic explanation on failure.
-- To select **Mistral Large 4 exclusively**, set `NVIDIA_TEXT_MODEL=mistralai/mistral-large-4-instruct`. The model is used exclusively — no auto-fallback.
-- The WebLLM control and NVIDIA NIM explanation service are implemented.
-
-### Screenshot upload → ICT/SMC analysis (Done)
-- **Server service** (`server/src/services/screenshotAnalysis.ts`): sends user-uploaded chart screenshots to NVIDIA NIM vision, extracts approximate price levels (recent high/low/current price, trend, symbol, timeframe), synthesizes a candle series matching the visible range, and runs the ICT/SMC engine.
-- **Strict JSON + repair**: vision response is validated against a schema; one repair-prompt retry on invalid JSON, then a friendly failure message.
-- **Image size guard**: server rejects uploads over ~1 MB; client should downscale to max 1280px before upload.
-- **NVIDIA NIM key fallback**: when `NVIDIA_API_KEY` is not configured, returns neutral fallback candles instead of throwing a 500 error — the frontend still works and shows the uploaded chart without analysis overlays.
-- **Server route** (`server/src/routes/analyze-screenshot.ts`): `POST /api/analyze-screenshot` accepts base64-encoded image JSON, enforces monthly analysis quota (Free: 5, Pro: 15, Max: unlimited; super admins bypass), saves the analysis record, and returns `EngineOutput` + extracted levels + explanation.
-- **Quota safety**: monthly quota is consumed ONLY after a successful provider call. Provider failures do NOT reduce quota.
-- **Free-tier protection**: global concurrency limit 2, per-user cooldown 10s, global daily cap (`LLM_DAILY_CAP`, default 300). On 429, back off and retry once.
-- **Frontend component** (`web/src/components/ScreenshotAnalyzer.tsx`): file upload with image preview, upload button, extracted level display, and renders the `AnalysisChart` with ICT/SMC overlays on the extracted data. PNG export works via the existing "Download analysis" button.
-- **Frontend crash fix**: replaced the slow O(n²) byte-to-base64 string-concatenation loop with `FileReader.readAsDataURL` native base64 encoding. Added `isValidEngineOutput()` guard.
-- **Integrated** into `web/src/components/AccountDashboard.tsx` below the live chart analysis section.
-- **Tests**: `server/src/services/screenshotAnalysis.test.ts` (pure functions) and route tests in `server/src/app.test.ts` (invalid input, quota refusal, super admin bypass, successful analysis, quota-not-consumed-on-failure). New `server/src/lib/llm.test.ts` (200, 404, 429, 500, invalid-JSON, daily cap).
-- **Verification:** server typecheck clean; build emits dist; server tests pass (4 pre-existing `telegram.test.ts` failures unrelated); web unaffected.
-- **Local eval script:** `server/scripts/vision-eval.ts` runs the vision model on screenshots in a supplied folder and prints extracted candle count and min/max price for comparison with the real chart. Usage: `NVIDIA_API_KEY=<key> npx tsx server/scripts/vision-eval.ts <folder>`.
-
-**Privacy TODO:** Uploaded chart screenshots are sent to NVIDIA's NIM API for vision analysis. Check NVIDIA's terms for data use and commercial use before enabling in production. Add disclosure to `/privacy` page.
 
 ### Step 7: Admin dashboard (Done)
 - **Migration** (`supabase/migrations/004_admin_features.sql`): adds `is_banned`, `banned_at`, `banned_reason`, `updated_at` columns to `profiles`; RLS policies so super admins can SELECT/UPDATE all profiles and manage `admins`/`audit_log`; browser clients remain restricted to their own row.
@@ -171,7 +136,6 @@
   - `GET /api/me` — per-user cache, 60s TTL, `Cache-Control: private, max-age=60, stale-while-revalidate=30`
   - `GET /health` — 30s TTL cache, avoids Supabase probe hits from uptime monitors
   - `GET /api/admin/users` — per-query cache, 60s TTL, invalidated on plan/ban changes
-  - `GET /api/invoices` / `GET /api/invoices/:id` — 30s TTL + `Cache-Control` headers
   - `GET /api/admin/audit-log` — 60s TTL + `Cache-Control` headers
   - `GET /api/candles` — already had 5-min in-memory cache + `Cache-Control: public, max-age=300`
 - **Frontend client-side caching:**
@@ -598,8 +562,8 @@
 ### Profile deletion + data download (Done)
 
 **Server (`server/src/services/plans.ts`, `server/src/routes/me.ts`):**
-- Added `deleteProfile(supabase, userId)` — deletes the profile row (cascade deletes analyses/usage/invoices via FK `on delete cascade`) and the Supabase auth account via `supabase.auth.admin.deleteUser()`. Service-role only; browser clients cannot call this.
-- Added `exportUserData(supabase, userId)` — exports profile, analyses (excluding heavy `result_json` to keep egress small), monthly usage, and invoices as lightweight JSON with only needed columns per table.
+- Added `deleteProfile(supabase, userId)` — deletes the profile row (cascade deletes analyses/usage/legacy payment records via their existing database relationships) and the Supabase auth account via `supabase.auth.admin.deleteUser()`. Service-role only; browser clients cannot call this.
+- Added `exportUserData(supabase, userId)` — exports profile, analyses (excluding heavy `result_json` to keep egress small), monthly usage, as lightweight JSON with only needed columns per table.
 - **`DELETE /api/me`** — permanently deletes the current user's profile + auth account, clears the `/api/me` cache for that user, returns `ok` + `deletedUserId`.
 - **`GET /api/me/export`** — returns the full data export as JSON with `Cache-Control: private, no-store`; records approximate outbound bytes in egress stats.
 - **`GET /api/me/egress`** — returns in-memory per-endpoint request/byte counts (reset on restart) so operators can monitor Supabase egress limits without calling Supabase.
@@ -618,7 +582,7 @@
 **Verification:**
 - Server typecheck clean (only pre-existing `telegram.test.ts` errors remain); server build emits dist; server tests **88 pass, 4 fail** (all 4 pre-existing `telegram.test.ts` env-var failures, untouched).
 - Web typecheck ✅; web `vite build` ✅; no web test files exist.
-- **To verify by hand:** sign in → `/profile` → click "Download my data" (should trigger a JSON download with profile/analyses/usage/invoices); click "Delete my account" → confirm → signed out and redirected to `/login`; account no longer exists in Supabase.
+- **To verify by hand:** sign in → `/profile` → click "Download my data" (should trigger a JSON download with profile/analyses/usage); click "Delete my account" → confirm → signed out and redirected to `/login`; account no longer exists in Supabase.
 
 ---
 
@@ -658,9 +622,9 @@
 
 4. **Gzip compression** — `compression()` middleware already present in `server/src/app.ts` (line 65, imported from `compression` package already in `package.json`). Confirmed mounted before all routes.
 
-5. **Column selection** — All `.select()` calls already use explicit columns (no `.select('*')` anywhere). Verified: candles, profiles, analysis_usage, invoices, audit_log all select only needed columns.
+5. **Column selection** — All `.select()` calls already use explicit columns (no `.select('*')` anywhere). Verified: candles, profiles, analysis_usage, audit_log all select only needed columns.
 
-6. **Cron/payments batching** — `server/src/services/payments.ts` `runPaymentWatcher()` already skips DB reads when `allTransfers.length === 0`. `/api/cron/payments` only reads invoices when on-chain transfers exist. No new polling added.
+6. **Cron/payments batching** — 
 
 7. **Web: no direct Supabase table calls** — Confirmed zero `supabase.from()` calls in `web/src`. All data flows through `/api/*` routes. `supabase.auth.getSession()` in `App.tsx` is session restore only (once on mount), not per-request.
 
@@ -689,8 +653,8 @@
 **Files:** `web/src/pages/HomePage.tsx`, `PrivacyPage.tsx`, `TermsPage.tsx`, `components/Head.tsx`, `components/Footer.tsx`, `components/Navbar.tsx`, `pages/LoginPage.tsx`, `App.tsx`; `web/public/robots.txt`, `web/public/sitemap.xml`.
 
 **Content notes (accurate to the code):**
-- Plans read from real constants: Free 5 analyses/month ($0), Pro 15/month ($10 USDT), Max unlimited ($50 USDT + Telegram community). New accounts start on Free — **no free trial** (removed by `003_remove_trial_add_admin.sql`; the home page does NOT claim a 30-day Pro trial).
-- Payments: crypto only, USDT on BEP20/TRC20/ERC20, non-custodial, unique invoice amount, 30-minute window, wrong/late/ambiguous → manual review, sender pays network fees.
+- Plans read from real constants: Free 5 analyses/month ($0), Pro 350/month ($10), Max unlimited ($50 + Telegram community). New accounts start on Free — **no free trial** (removed by `003_remove_trial_add_admin.sql`; the home page does NOT claim a 30-day Pro trial).
+- Payments: Razorpay only; subscription checkout integration remains in progress.
 - **Refund default (OWNER DECISION — placeholder):** "payments are final except where we made an error." Confirm or replace before charging real users.
 - Screenshots: processed by Google Gemini Vision, not stored as files; only the analysis result is saved.
 - On-device AI chat (WebLLM) runs in the browser; nothing typed is sent to a server for the chat.
@@ -830,7 +794,7 @@
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Render env vars | ✅ | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`, `NVIDIA_API_KEY`, `NVIDIA_TEXT_MODEL`, `NVIDIA_VISION_MODEL`, `TWELVEDATA_API_KEY`, `CRON_SECRET`, `LLM_DAILY_CAP`, `LIVE_SESSION_QUOTA_*`, payment wallet keys |
+| Render env vars | ✅ | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `JWT_SECRET`, `NVIDIA_API_KEY`, `NVIDIA_TEXT_MODEL`, `NVIDIA_VISION_MODEL`, `TWELVEDATA_API_KEY`, `CRON_SECRET`, `LLM_DAILY_CAP`, `LIVE_SESSION_QUOTA_*`,  |
 | Vercel env vars | ✅ | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` |
 | Supabase Auth config | ✅ | Site URL + redirect URLs set; email templates include `{{ .Token }}` |
 | Vercel SPA rewrites | ✅ | `web/vercel.json` rewrites `/*` → `/index.html` |
@@ -857,7 +821,7 @@
 3. Monitor `[supabase-calls]` log on Render — should show 0-1 calls per authenticated request
 4. Check `/admin` → "Data Health" panel for XAUUSD tick health (Twelve Data credits, last tick)
 5. Run `POST /api/backtest` manually to verify historical data quality
-6. Before charging real users: legal review of crypto payment flow, refund policy, and "not financial advice" disclaimers
+6. Before charging real users: complete Razorpay integration review, refund policy, and "not financial advice" disclaimers
 
 ---
 
@@ -1101,7 +1065,7 @@
 
 ### Security (hard rules enforced)
 - All admin checks on server. Super admin = verified email === `SUPER_ADMIN_EMAIL`. Nobody can edit/ban/demote/delete super admin via API.
-- Fixed permission list: `users.read`, `users.plan`, `users.ban`, `users.quota`, `payments.review`, `config.write`, `health.read`, `audit.read`, `admins.manage` (super only).
+- Fixed permission list: `users.read`, `users.plan`, `users.ban`, `users.quota`, `config.write`, `health.read`, `audit.read`, `admins.manage` (super only).
 - `requirePermission(x)` middleware on every route. Default deny.
 - Every write requires a `reason` (min 5 chars) and writes to `audit_log` (who, action, target, before/after, reason, time, ip). No secrets/tokens logged.
 - Dangerous actions (ban, plan change, quota reset, session revoke) need UI confirm. Plan grants capped at 365 days unless super admin. Admin writes rate-limited.
@@ -1110,8 +1074,8 @@
 
 ### Build
 1. **Mobile layout**: horizontally scrollable tab bar, card list for users on small screens, Sign out in header.
-2. **Overview tab**: users by plan, signups 24h/7d, active trials + trials ending in 7d, analyses this month, pending payment reviews, last /tick time, last payments-cron run. Cached 60s in memory.
-3. **Users tab**: search by email, filter by plan/banned, paginated (20/page). Detail: plan, trial end, plan expiry, quota used, ban state+reason, created/last seen, last 10 payments, admin notes (500 chars). Actions: change plan, extend N days, reset quota, ban/unban, revoke sessions, add note — all with reason + audit.
+2. **Overview tab**: users by plan, signups 24h/7d, active trials + trials ending in 7d, analyses this month, last /tick time. Cached 60s in memory.
+3. **Users tab**: search by email, filter by plan/banned, paginated (20/page). Detail: plan, trial end, plan expiry, quota used, ban state+reason, created/last seen, admin notes (500 chars). Actions: change plan, extend N days, reset quota, ban/unban, revoke sessions, add note — all with reason + audit.
 4. **Audit tab**: filter by admin/action/date, paginated, CSV export of current page.
 
 ### Free-tier rules
