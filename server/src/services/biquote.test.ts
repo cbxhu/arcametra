@@ -45,7 +45,7 @@ test('forming candles are excluded while prior completed candles remain availabl
         volume: 120, tickVolume: 120, isOpen: false,
       },
       {
-        openTime: '2026-12-17T12:15:00.000Z',
+        openTime: new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString(),
         open: 4303, high: 4310, low: 4301, close: 4308,
         volume: 30, tickVolume: 30, isOpen: true,
       },
