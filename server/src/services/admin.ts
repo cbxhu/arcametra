@@ -24,6 +24,7 @@ export interface AdminUserRow {
   monthly_usage: number;
   monthly_limit: number | null;
   admin_notes: string | null;
+  signup_ip: string | null;
 }
 
 export type AdminUserDetail = AdminUserRow;
@@ -176,7 +177,7 @@ export async function listAdminUsers(
   let query = deps.supabase
     .from('profiles')
     .select(
-      'id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at',
+      'id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at, signup_ip',
       { count: 'exact' },
     )
     .order('created_at', { ascending: false })
@@ -240,6 +241,7 @@ export async function listAdminUsers(
       banned_reason: row.banned_reason,
       created_at: row.created_at,
       updated_at: row.updated_at,
+      signup_ip: row.signup_ip ?? null,
       monthly_usage: usageByUser[row.id] ?? 0,
       monthly_limit: limits[effectivePlan],
       admin_notes: null,
@@ -320,6 +322,7 @@ export async function getAdminUser(
     banned_reason: data.banned_reason,
     created_at: data.created_at,
     updated_at: data.updated_at,
+    signup_ip: data.signup_ip ?? null,
     monthly_usage: usageRow?.count ?? 0,
     monthly_limit: limits[effectivePlan],
     admin_notes: null,
