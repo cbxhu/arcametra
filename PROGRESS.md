@@ -20,7 +20,7 @@
 | A | A3 | **Declutter overlays** (filter, render, chips, entry, explainability) | ✅ Done |
 | A | A4 | Header (fix clipped controls, wrap on small screens) | ✅ Done |
 | A | A5 | Chart polish (time axis labels, price margins, double-tap reset) | ✅ Done |
-| B | B-chat | WebLLM AI chat with NVIDIA fallback, knowledge base, POST /api/chat | ✅ Done |
+| B | B-chat | Server-backed NVIDIA NIM AI chat using knowledge/arcametra.md, POST /api/chat | ✅ Done |
 | B | B1 | Server live cache + endpoints | ✅ Done |
 | B | B2 | Live session quota | ✅ Done |
 | B | B3 | Client live behavior | ✅ Done |
@@ -30,7 +30,7 @@
 | D | D | Wrap-up | ✅ Done |
 | E | E1 | Multi-timeframe engine with contextual markers | ✅ Done |
 | E | E1-a2 | Live Engine for CRYPTO (BTCUSDT, ETHUSDT) — worker-based, no server load | ✅ Done |
-| E | E1-b | Vision model for screenshot chart analysis (Groq vision, provider-agnostic) | ✅ Done |
+| E | E1-b | NVIDIA NIM vision model for screenshot chart analysis | ✅ Done |
 | F | F1 | Economic calendar: Supabase snapshot persistence, 429 backoff, unavailable vs empty UI distinction | ✅ Done |
 | F | F2 | Screenshot analysis: calibration step, price-to-Y mapping, max 6 labeled markers, PNG export | ✅ Done |
 | F | F3 | Navbar: logo/nav overlap fix on narrow screens (360px) | ✅ Done |
@@ -169,7 +169,7 @@
 - **shadcn/ui + Tailwind CSS:** Already configured — `cn` utility in `web/src/lib/utils.ts`, Tailwind config with custom colors, Radix UI primitives, class-variance-authority, clsx, tailwind-merge, tailwindcss-animate all installed and working.
 - **Verification:** web typecheck ✅, `vite build` ✅, **25/25 web tests pass**; server typecheck ✅, build ✅, **78/78 server tests pass**.
 
-### WebLLM AI chat (Done)
+### Legacy WebLLM AI chat (superseded for AI Chat by server-backed /api/chat)
 - **Frontend component** (`web/src/components/AIChat.tsx`): chat interface using WebLLM exclusively (`Llama-3.2-1B-Instruct-q4f16_1-MLC`, ~500 MB one-time browser install). **WebLLM only — no Gemini, no server API calls, no API key consumed.** Gemini is used only as a fallback for chart explanations via `LocalExplanation.tsx`, never for chatting. Shows download progress indicator, retry on load failure, message history (last 10 context), send/clear controls, and "Not financial advice" disclaimer.
 - **Fix — constant re-download:** `initEngine` is now guarded by `initializedRef` so the model only loads once per session; `mountedRef` prevents state updates after unmount (navigating away/back no longer triggers re-download); a 60s safety timeout stops showing "Downloading model..." if the model stalls; Retry resets `initializedRef` so the user can attempt re-download.
 - **Fix — responsive:** Added mobile styles — smaller fonts, stacked input row, full-width buttons on screens <480px, reduced message max-height, tighter paddings.
@@ -317,14 +317,14 @@
 
 ---
 
-### B-chat: WebLLM AI chat with NVIDIA fallback (Done)
+### B-chat: Server-backed AI chat with NVIDIA NIM + knowledge base (Done)
 
 **`server/src/routes/chat.ts`** — New `POST /api/chat` endpoint:
 - Auth required (Bearer token via `supabase.auth.getUser`).
 - Body: `messages` (last 6, each 1–1000 chars) + optional `chartSummary` (max 4 KB, treated as untrusted data).
 - System prompt = `knowledge/arcametra.md` + behavior rules (no financial advice, scope-limited, prompt-injection hygiene).
 - Uses NVIDIA NIM text model via `server/src/lib/llm.ts` (`generateContent`).
-- Rate limits (no Supabase writes): global concurrency 2, per-user cooldown 3s, per-user daily cap (Free 20 / Pro 60 / Max 120), shared `LLM_DAILY_CAP`. Super admin bypasses caps.
+- Rate limits (no Supabase writes): global concurrency 2, per-user cooldown 3s, per-user daily cap (Free 10 / Pro 25 / Max 40), shared `LLM_DAILY_CAP`. Super admin bypasses caps.
 - Profile from Phase 0 cache (60s TTL; zero extra Supabase calls per message on cache hit).
 - Never logs message content; logs only metadata (user id hash, plan, latency, model).
 - Never stores chats in Supabase. Friendly error messages only.
@@ -337,7 +337,7 @@
 - "On-device" / "Cloud" label under each assistant reply. One-time cloud note: "Cloud mode sends your messages to our server and NVIDIA's API."
 - Status states: idle/checking/downloading/ready/error. `?debug=1` shows engine chosen and why.
 
-**Updated components:** `web/src/components/AIChat.tsx`, `ExplanationChat.tsx`, `LocalExplanation.tsx` — all use `useWebLLMChat`.
+**Current AI Chat:** `web/src/components/AIChat.tsx` calls the authenticated server `/api/chat` endpoint directly. The server-side system prompt is sourced from `knowledge/arcametra.md`; it does not use a browser-local model. Legacy explanation surfaces may still use their own local/cloud selection path.
 
 **`knowledge/arcametra.md`** — Knowledge base (single source of truth): Organisation, Product, Plans & quotas, Payments, Max community, How analysis works, Glossary (BOS/CHoCH/FVG/OB/liquidity/PDH-PDL/PWH-PWL/premium-discount), FAQ, Scope & behavior. Includes `### SHORT` condensed block (~1,000 tokens) for web context window.
 
