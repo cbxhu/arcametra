@@ -1,6 +1,8 @@
 import { Router, type Response } from 'express';
+import { isIP } from 'node:net';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
+import { getClientIp } from '../middleware/adminPermission.js';
 import {
   buildQuotaSummary,
   consumeAnalysisQuota,
@@ -66,6 +68,32 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
         }
         profile = await ensureProfile(supabase, user);
         getUsage = (period: string) => getPeriodUsage(supabase!, user.id, period);
+
+        // Capture the registration IP once, on the first authenticated request
+        // shortly after profile creation. Older accounts cannot be backfilled.
+        const createdAtMs = Date.parse(profile.created_at);
+        const signupAgeMs = Date.now() - createdAtMs;
+        const signupIp = getClientIp(req);
+        if (Number.isFinite(createdAtMs) && signupAgeMs >= 0 && signupAgeMs <= 30 * 60 * 1000 && isIP(signupIp)) {
+          const { data: captured } = await supabase
+            .from('profiles')
+            .update({ signup_ip: signupIp })
+            .eq('id', user.id)
+            .is('signup_ip', null)
+            .select('id')
+            .maybeSingle();
+          if (captured) {
+            const { error: auditError } = await supabase.from('user_audit_log').insert({
+              user_id: user.id,
+              user_email: user.email,
+              event_type: 'account_created',
+              plan: profile.plan,
+              ip_address: signupIp,
+              status: 'recorded',
+            });
+            if (auditError) console.warn('[user-audit] registration event insert failed:', auditError.message);
+          }
+        }
       }
 
       const planInfo = resolveEffectivePlan(profile);
