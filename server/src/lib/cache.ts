@@ -89,6 +89,7 @@ export class TtlCache<K, V> {
   }
 
   delete(key: K): boolean {
+    this.generation += 1;
     this.pending.delete(key);
     return this.store.delete(key);
   }
