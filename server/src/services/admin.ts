@@ -176,7 +176,7 @@ export async function listAdminUsers(
   let query = deps.supabase
     .from('profiles')
     .select(
-      'id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at',
+      'id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at',
       { count: 'exact' },
     )
     .order('created_at', { ascending: false })
@@ -191,15 +191,6 @@ export async function listAdminUsers(
   if (options.banned !== undefined && options.banned !== '') {
     query = query.eq('is_banned', options.banned);
   }
-  if (options.trial !== undefined && options.trial !== '') {
-    const now = new Date().toISOString();
-    if (options.trial) {
-      query = query.not('trial_ends_at', 'is', null).gt('trial_ends_at', now);
-    } else {
-      query = query.or(`trial_ends_at.is.null,trial_ends_at.lte.${now}`);
-    }
-  }
-
   const { data, error, count } = await query;
 
   if (error) {
@@ -242,7 +233,7 @@ export async function listAdminUsers(
       email: row.email,
       plan: effectivePlan,
       plan_expires_at: row.plan_expires_at,
-      trial_ends_at: row.trial_ends_at,
+      trial_ends_at: null,
       is_super_admin: row.is_super_admin ?? false,
       is_banned: row.is_banned ?? false,
       banned_at: row.banned_at,
@@ -281,7 +272,7 @@ export async function getAdminUser(
 
   const { data, error } = await deps.supabase
     .from('profiles')
-    .select('id, email, plan, plan_expires_at, trial_ends_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at')
+    .select('id, email, plan, plan_expires_at, is_super_admin, is_banned, banned_at, banned_reason, created_at, updated_at')
     .eq('id', targetUserId)
     .maybeSingle();
 
@@ -322,7 +313,7 @@ export async function getAdminUser(
     email: data.email,
     plan: effectivePlan,
     plan_expires_at: data.plan_expires_at,
-    trial_ends_at: data.trial_ends_at,
+    trial_ends_at: null,
     is_super_admin: data.is_super_admin ?? false,
     is_banned: data.is_banned ?? false,
     banned_at: data.banned_at,
@@ -924,8 +915,6 @@ export async function getAdminOverview(
     { count: users_max },
     { count: signups_24h },
     { count: signups_7d },
-    { count: active_trials },
-    { count: trials_ending_7d },
     { data: usageSum },
   ] = await Promise.all([
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('plan', 'free'),
@@ -933,8 +922,6 @@ export async function getAdminOverview(
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('plan', 'max'),
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).gte('created_at', new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()),
     deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).gte('created_at', new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()),
-    deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).not('trial_ends_at', 'is', null).gt('trial_ends_at', now.toISOString()),
-    deps.supabase.from('profiles').select('id', { count: 'exact', head: true }).not('trial_ends_at', 'is', null).gt('trial_ends_at', now.toISOString()).lte('trial_ends_at', new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString()),
     deps.supabase.from('analysis_usage').select('count').eq('month', month),
   ]);
 
@@ -950,8 +937,8 @@ export async function getAdminOverview(
     },
     signups_24h: signups_24h ?? 0,
     signups_7d: signups_7d ?? 0,
-    active_trials: active_trials ?? 0,
-    trials_ending_7d: trials_ending_7d ?? 0,
+    active_trials: 0,
+    trials_ending_7d: 0,
     analyses_this_month: usageSum?.reduce((sum, row) => sum + (row.count ?? 0), 0) ?? 0,
     last_tick_at,
   };
