@@ -89,7 +89,7 @@ export interface AdminServiceDeps {
 export async function requireAdminPermission(
   deps: AdminServiceDeps,
   callerId: string,
-  permission: string,
+  permission: AdminPermission,
 ): Promise<{ id: string; email: string; is_super_admin: boolean; permissions: string[] } | null> {
   const profile = await getProfileCached(callerId, deps.supabase, async (client) => {
     const { data } = await client
