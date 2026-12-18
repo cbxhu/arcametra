@@ -357,6 +357,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
 
       // Add a fresh top-of-book quote snapshot as execution-quality context.
       // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
+      let expiredSetupCount = 0;
       try {
         const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
         const quote = (await quoteSource([rawSymbol]))[rawSymbol];
@@ -374,6 +375,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
               : quote.mid <= firstTarget || quote.mid >= setup.stop;
           });
           if (expired.length > 0) {
+            expiredSetupCount = expired.length;
             requestedOutput.setups = requestedOutput.setups.filter((setup) => !expired.includes(setup));
             console.info(
               `[analyze] removed expired setups symbol=${rawSymbol} timeframe=${rawTimeframe} count=${expired.length} livePrice=${quote.mid}`,
@@ -440,8 +442,8 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ? await generateDeepLlmExplanation(requestedOutput, rawSymbol, rawTimeframe, deepAnalysisContext)
         : (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
           deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
-      const explanation = requestedOutput.setups.length === 0 && requestedOutput.marketQuote
-        ? `${baseExplanation} Any previously detected setup that had already reached its first target or stop at the latest quote has been excluded as no longer actionable.`
+      const explanation = expiredSetupCount > 0
+        ? `${baseExplanation} ${expiredSetupCount} previously detected setup(s) had already reached their first target or stop at the latest quote and were excluded as no longer actionable.`
         : baseExplanation;
 
       // Consume quota only after the analysis succeeded.
