@@ -131,10 +131,10 @@ export async function generateDeepLlmExplanation(
   const generated = await generateContentWithFallback({
     requireVision: false,
     // 90 seconds gives the 120B reasoning model enough time for a full explanation.
-    timeoutMs: 90_000,
+    timeoutMs: 120_000,
     model: 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.15, maxOutputTokens: 1_800 },
+    generationConfig: { temperature: 1, topP: 0.95, maxOutputTokens: 8_192 },
   });
   const explanation = generated.text.trim();
   if (explanation.length < 80) {
