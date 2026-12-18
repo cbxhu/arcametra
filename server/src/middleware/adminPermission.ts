@@ -129,13 +129,22 @@ export function createRequirePermission(
         .eq('user_id', user.id)
         .maybeSingle<{ permissions: AdminPermission[] }>();
 
-      if (adminRow?.permissions && Array.isArray(adminRow.permissions)) {
-        permissions = adminRow.permissions.filter((p): p is AdminPermission =>
-          ALL_ADMIN_PERMISSIONS.includes(p)
-        );
-      } else {
-        permissions = DEFAULT_ADMIN_PERMISSIONS;
+      if (adminRow) {
+        permissions = Array.isArray(adminRow.permissions)
+          ? adminRow.permissions.filter((p): p is AdminPermission => ALL_ADMIN_PERMISSIONS.includes(p))
+          : DEFAULT_ADMIN_PERMISSIONS;
       }
+    }
+
+    // Admin-role management is reserved for the super admin even if a
+    // malformed or stale admins row contains admins.manage.
+    if (isSuperAdminOnly(permission) && !profile.isSuperAdmin) {
+      res.status(403).json({
+        error: 'forbidden',
+        message: 'Only the super admin can manage admin roles.',
+        required: permission,
+      });
+      return;
     }
 
     // Check permission
