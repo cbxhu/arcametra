@@ -46,6 +46,7 @@ interface AuthContextType {
   authReady: boolean;
   meError: string | null;
   retryAccountLoad: () => void;
+  refreshAccount: () => void;
   isResettingPassword: boolean;
   setIsResettingPassword: (v: boolean) => void;
   handleSignOut: () => Promise<void>;
@@ -62,10 +63,10 @@ function PrivateLayout({ children }: { children: React.ReactElement }) {
 
 function PrivateRoute({
   children,
-  requireSuperAdmin = false,
+  requireAdmin = false,
 }: {
   children: React.ReactElement;
-  requireSuperAdmin?: boolean;
+  requireAdmin?: boolean;
 }) {
   const { session, me, authReady, meError, retryAccountLoad } = useAuthContext();
 
@@ -99,7 +100,7 @@ function PrivateRoute({
       </div>
     );
   }
-  if (requireSuperAdmin && !me.plan.isSuperAdmin) {
+  if (requireAdmin && !me.plan.isAdmin) {
     return <Navigate to="/analysis" replace />;
   }
   return <PrivateLayout>{children}</PrivateLayout>;
@@ -204,6 +205,11 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     void loadMe(session.access_token);
   }, [session, loadMe]);
 
+  const refreshAccount = useCallback(() => {
+    if (!session?.access_token) return;
+    void loadMe(session.access_token);
+  }, [session, loadMe]);
+
   const handleSignOut = async () => {
     if (supabase) {
       await supabase.auth.signOut();
@@ -213,7 +219,7 @@ function AuthProvider({ children }: { children: React.ReactElement }) {
     setMe(null);
   };
 
-  const value = { session, me, authReady, meError, retryAccountLoad, isResettingPassword, setIsResettingPassword, handleSignOut };
+  const value = { session, me, authReady, meError, retryAccountLoad, refreshAccount, isResettingPassword, setIsResettingPassword, handleSignOut };
   return (
     <AuthContext.Provider value={value}>
       {children}
@@ -243,7 +249,7 @@ function AppRoutes() {
       <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
       <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
       <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />
-      <Route path="/admin" element={<PrivateRoute requireSuperAdmin><AdminPage /></PrivateRoute>} />
+      <Route path="/admin" element={<PrivateRoute requireAdmin><AdminPage /></PrivateRoute>} />
 
       {/* 404 Not Found */}
       <Route path="*" element={<NotFoundPage />} />
