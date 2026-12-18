@@ -55,7 +55,7 @@ test('generateContent throws friendly error on HTTP 500 (no raw details leaked)'
   try {
     await assert.rejects(
       generateContent({ contents: [{ parts: [{ text: 'hi' }] }] }),
-      /Analysis is temporarily unavailable/,
+      /NVIDIA NIM is temporarily unavailable/,
     );
   } finally {
     restoreFetch();
@@ -67,7 +67,7 @@ test('generateContent throws friendly busy message on HTTP 429', async () => {
   try {
     await assert.rejects(
       generateContent({ contents: [{ parts: [{ text: 'hi' }] }] }),
-      /Analysis is busy/,
+      /NVIDIA NIM is rate limited/,
     );
   } finally {
     restoreFetch();
