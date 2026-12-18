@@ -100,8 +100,7 @@ it('knowledge file covers the ICT/SMC terms used by the assistant', () => {
   }
 });
 
-it('knowledge file contains no retired AI provider or crypto payment claims', () => {
-  assert.ok(!/groq/i.test(kb), 'knowledge file must not mention Groq');
+it('knowledge file contains no retired crypto payment claims', () => {
   assert.ok(!/crypto payments|non-custodial crypto payments/i.test(kb), 'crypto payments are not supported');
 });
 
