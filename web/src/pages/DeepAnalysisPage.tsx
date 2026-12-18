@@ -7,6 +7,7 @@ import { Button, Badge } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET } from '../config/markets.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
+import { MarkdownContent } from '../components/MarkdownContent.js';
 import { runAnalysis, type MarketOverviewResponse } from '../lib/api.js';
 import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 
@@ -223,8 +224,8 @@ export function DeepAnalysisPage() {
             <p className="mt-1 font-body text-body-sm text-dark-on-surface-variant">
               Full AI explanation grounded in detected evidence across timeframes.
             </p>
-            <div className="mt-5 whitespace-pre-wrap break-words font-body text-body-md leading-relaxed text-dark-on-surface">
-              {deepAnalysisResult.explanation}
+            <div className="mt-5 font-body text-body-md">
+              <MarkdownContent content={deepAnalysisResult.explanation} />
             </div>
           </section>
         )}
