@@ -172,7 +172,13 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
     // Super admin flag from profile cache (zero extra Supabase calls on hit).
     const cached = getCachedProfile(user.id);
     const injectedPlan = deps.getPlan?.(user.id);
-    let plan = injectedPlan?.plan ?? cached?.plan ?? 'free';
+    let plan = injectedPlan?.plan ?? (cached
+      ? resolveEffectivePlan({
+          plan: cached.plan,
+          plan_expires_at: cached.planExpiresAt,
+          is_super_admin: cached.isSuperAdmin,
+        }).effectivePlan
+      : 'free');
     let isSuperAdmin = injectedPlan?.isSuperAdmin ?? cached?.isSuperAdmin ?? false;
 
     // A chat request can arrive before /api/me has populated the profile cache.
