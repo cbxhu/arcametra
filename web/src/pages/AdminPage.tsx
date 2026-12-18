@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { Shield, ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { AdminDashboard } from '../components/AdminDashboard';
 import { Button } from '../components/ui';
