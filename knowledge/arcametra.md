@@ -43,7 +43,7 @@ The selected chart timeframe is the primary timeframe for an analysis. Higher-ti
 
 ## Payments
 
-Razorpay is the subscription payment provider for Pro and Max upgrades. Users should check the in-app billing page for current payment availability and subscription status. Do not claim that international payments are enabled unless the app explicitly confirms it.
+Razorpay is the intended subscription payment provider for Pro and Max upgrades. The current billing UI still reports the integration as in progress, so do not promise checkout availability until the app confirms it. Users should check the in-app billing page for current payment availability and subscription status. Do not claim that international payments are enabled unless the app explicitly confirms it.
 
 Arcametra does not offer crypto payments. BTCUSD and ETHUSD are supported chart markets, not payment methods.
 
