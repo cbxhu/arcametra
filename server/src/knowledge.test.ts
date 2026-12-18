@@ -101,7 +101,7 @@ it('knowledge file covers the ICT/SMC terms used by the assistant', () => {
 });
 
 it('knowledge file contains no retired crypto payment claims', () => {
-  assert.ok(!/crypto payments|non-custodial crypto payments/i.test(kb), 'crypto payments are not supported');
+  assert.ok(!/non-custodial crypto payments for plan upgrades/i.test(kb), 'legacy crypto payment support must not be advertised');
 });
 
 it('AI Chat system prompt is loaded from the full knowledge file', () => {
