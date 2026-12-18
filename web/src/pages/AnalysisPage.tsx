@@ -9,7 +9,6 @@ import {
   Badge,
   Chip,
 } from '../components/ui';
-import { AdminTab } from '../components/ui/AdminTab';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
 import { fetchMe, runAnalysis, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse } from '../lib/api.js';
 import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
@@ -175,9 +174,6 @@ export function AnalysisPage() {
             <Link to="/ai-chat" className="hover:text-dark-primary">AI Chat</Link>
             <Link to="/profile" className="hover:text-dark-primary">Profile</Link>
             <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
-            {isSuperAdmin && (
-              <AdminTab onClick={() => navigate('/admin')}>Admin</AdminTab>
-            )}
             <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
           </nav>
 
