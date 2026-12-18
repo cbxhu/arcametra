@@ -317,6 +317,32 @@ export function AnalysisPage() {
           </section>
         </section>
 
+        {/* Trade Idea Card */}
+        {overview && (
+          <section className="flex flex-col gap-gutter-md">
+            <TradeIdeaCard
+              market={overview.market}
+              direction={overview.direction}
+              entry={overview.entry}
+              stop={overview.stop}
+              targets={overview.targets}
+              rr={overview.rr}
+              confidence={overview.confidence}
+              bias={overview.bias}
+              explanation={overview.explanation}
+              updatedAt={overview.updatedAt}
+              dataStatus={overview.dataStatus}
+              unavailableReason={overview.unavailableReason}
+              news={overview.news}
+              onDeepAnalysis={() => {
+                // Navigate to deep analysis with the overview in state
+                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey, timeframe: selectedTimeframe, analysisResponse } });
+              }}
+            />
+          </section>
+        )}
+
+
         {fractalContexts && selectedContext && (
           <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
@@ -452,31 +478,6 @@ export function AnalysisPage() {
                 </p>
               )}
             </div>
-          </section>
-        )}
-
-        {/* Trade Idea Card */}
-        {overview && (
-          <section className="flex flex-col gap-gutter-md">
-            <TradeIdeaCard
-              market={overview.market}
-              direction={overview.direction}
-              entry={overview.entry}
-              stop={overview.stop}
-              targets={overview.targets}
-              rr={overview.rr}
-              confidence={overview.confidence}
-              bias={overview.bias}
-              explanation={overview.explanation}
-              updatedAt={overview.updatedAt}
-              dataStatus={overview.dataStatus}
-              unavailableReason={overview.unavailableReason}
-              news={overview.news}
-              onDeepAnalysis={() => {
-                // Navigate to deep analysis with the overview in state
-                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey, timeframe: selectedTimeframe, analysisResponse } });
-              }}
-            />
           </section>
         )}
 

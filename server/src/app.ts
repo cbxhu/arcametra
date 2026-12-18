@@ -15,7 +15,7 @@ import { createAnalyzeRouter, type AnalyzeRouteDeps } from './routes/analyze.js'
 import { createCalendarRouter } from './routes/calendar.js';
 import { createCandlesRouter, type CandlesRouteDeps } from './routes/candles.js';
 import { createCronRouter, handleTick, type CronRouteDeps } from './routes/cron.js';
-import { fetch15mCandles } from './services/marketData.js';
+import { fetchBiquoteOhlc } from './services/marketData.js';
 import { refreshCalendar } from './services/calendar.js';
 import { createMeRouter, type MeRouteDeps } from './routes/me.js';
 import { createAdminRouter, type AdminRouteDeps } from './routes/admin.js';
@@ -170,8 +170,7 @@ export function createApp(options: AppOptions = {}) {
       getCandles: options.analyzeDeps?.getCandles
         ? options.analyzeDeps.getCandles
         : async (symbol: string, timeframe: string, limit: number) => {
-            if (timeframe !== '15m') return [];
-            const result = await fetch15mCandles(symbol as any, limit);
+            const result = await fetchBiquoteOhlc(symbol, timeframe, limit);
             return result.candles;
           },
     }),
