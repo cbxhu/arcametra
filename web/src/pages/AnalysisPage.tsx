@@ -123,6 +123,10 @@ export function AnalysisPage() {
   const selectedMarket = MARKETS.find((m) => m.id === selectedMarketKey);
   const fractalContexts = analysisResponse?.multiTf?.fractal?.contexts;
   const selectedContext = fractalContexts?.[selectedTimeframe];
+  const parentContext = selectedContext?.parentTimeframe ? fractalContexts?.[selectedContext.parentTimeframe] : undefined;
+  const parentLiquidityConcepts = (parentContext?.concepts ?? [])
+    .filter((concept) => concept.kind === 'liquidity' || concept.kind === 'equal_level')
+    .slice(0, 6);
   const timeframeOrder = ['1m', '5m', '15m', '1h', '4h', '1d'];
   const selectedRank = timeframeOrder.indexOf(selectedTimeframe);
   const selectedOutput = analysisResponse?.multiTf?.timeframes?.[selectedTimeframe];
@@ -336,6 +340,28 @@ export function AnalysisPage() {
                   {selectedContext.parentTimeframe ? `Nearest context: ${selectedContext.parentTimeframe}` : 'Highest available timeframe'}
                 </span>
               </div>
+              {parentLiquidityConcepts.length > 0 && (
+                <div className="mt-2 rounded-md border border-dark-outline-variant/50 p-2">
+                  <p className="font-label text-label-sm text-dark-on-surface">
+                    {selectedContext.parentTimeframe} liquidity map
+                  </p>
+                  <div className="flex flex-col gap-2 mt-1">
+                    {parentLiquidityConcepts.map((concept) => (
+                      <div key={concept.id} className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-body text-body-xs text-dark-on-surface">{concept.label}</p>
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">
+                            {concept.status} · {concept.scope} · {concept.alignment}
+                          </p>
+                        </div>
+                        <p className="font-label text-label-sm text-dark-on-surface tabular-nums shrink-0">
+                          {formatPrice((concept.priceHigh + concept.priceLow) / 2)}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {higherLiquidityPools.length > 0 ? (
                 <div className="flex flex-col gap-2 mt-2">
                   {higherLiquidityPools.map((pool) => {
