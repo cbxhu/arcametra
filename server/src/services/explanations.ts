@@ -7,7 +7,7 @@ const MAX_EXPLANATION_CHARS = 900;
 // In-memory cache: one LLM explanation per unique analysis result.
 // Key = symbol:timeframe:hash(compactContext). Subsequent requests for the
 // same analysis return the cached text, so the LLM is called at most once
-// per distinct result (unlimited free WebLLM chats remain client-side).
+// per distinct result; AI Chat is handled separately by the server chat route.
 const llmExplanationCache = new Map<string, string>();
 const deepExplanationCache = new Map<string, string>();
 
