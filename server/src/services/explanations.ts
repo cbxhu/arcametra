@@ -136,7 +136,7 @@ export async function generateDeepLlmExplanation(
   });
   const explanation = generated.text.trim();
   if (explanation.length < 80) {
-    throw new Error('AI providers returned an incomplete deep-analysis explanation.');
+    throw new Error('NVIDIA NIM returned an incomplete deep-analysis explanation.');
   }
   deepExplanationCache.set(cacheKey, explanation.slice(0, 12_000));
   return deepExplanationCache.get(cacheKey)!;
