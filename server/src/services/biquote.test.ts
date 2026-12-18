@@ -125,7 +125,7 @@ test('empty 1m provider response returns a diagnostic instead of a silent empty 
   try {
     const result = await fetchBiquoteOhlc('XAUUSD', '1m', 500);
     assert.equal(result.candles.length, 0);
-    assert.match(result.error ?? '', /no 1m bars returned/i);
+    assert.match(result.error ?? '', /returned no 1m bars/i);
   } finally {
     globalThis.fetch = originalFetch;
   }
