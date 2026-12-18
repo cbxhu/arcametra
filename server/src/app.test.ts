@@ -357,7 +357,7 @@ test('GET /api/calendar never triggers a feed fetch (read-only snapshot)', async
 
 test('normalizeSecret strips quotes, zero-width chars, and accidental CRON_SECRET= prefix', () => {
   assert.equal(
-    normalizeSecret(' "CRON_SECRET=5c90f60fd9a7a859\\u200B" ', 'CRON_SECRET'),
+    normalizeSecret(' "CRON_SECRET=5c90f60fd9a7a859\u200B" ', 'CRON_SECRET'),
     '5c90f60fd9a7a859',
   );
 });
