@@ -32,7 +32,7 @@ interface BiquoteOhlcBar {
   close: number;
   volume: number;
   tickVolume: number;
-  isOpen: boolean;
+  isOpen?: boolean | string | number;
 }
 
 interface BiquoteOhlcResponse {
@@ -76,7 +76,7 @@ export async function fetchBiquoteOhlc(
         return { candles: [], delayed: true, error: `biquote HTTP ${retryRes.status}: ${retryRes.statusText}` };
       }
       const data = (await retryRes.json()) as BiquoteOhlcResponse;
-      return parseBiquoteOhlc(data, limit);
+      return parseBiquoteOhlc(data, limit, timeframe);
     }
 
     if (!res.ok) {
@@ -87,7 +87,7 @@ export async function fetchBiquoteOhlc(
     }
 
     const data = (await res.json()) as BiquoteOhlcResponse;
-    return parseBiquoteOhlc(data, limit);
+    return parseBiquoteOhlc(data, limit, timeframe);
   } catch (err) {
     return { candles: [], delayed: true, error: err instanceof Error ? err.message : 'Unknown error' };
   }
@@ -97,25 +97,63 @@ export async function fetchBiquoteOhlc(
  * Parses biquote OHLC response to our RawCandle format
  * Filters out the currently open (incomplete) candle
  */
-function parseBiquoteOhlc(data: BiquoteOhlcResponse, limit: number): FetchResult {
+function isBiquoteBarOpen(bar: BiquoteOhlcBar, timeframe: string, now = Date.now()): boolean {
+  if (typeof bar.isOpen === 'boolean') return bar.isOpen;
+  if (typeof bar.isOpen === 'string') {
+    const normalized = bar.isOpen.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+  }
+  if (typeof bar.isOpen === 'number') {
+    if (bar.isOpen === 1) return true;
+    if (bar.isOpen === 0) return false;
+  }
+
+  // Older/alternate feed payloads may omit isOpen. Infer closure from the
+  // candle's UTC open time instead of accidentally dropping every bar.
+  const intervalMs: Record<string, number> = {
+    '1m': 60_000, '5m': 300_000, '15m': 900_000,
+    '30m': 1_800_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
+  };
+  const openTime = Date.parse(bar.openTime);
+  const duration = intervalMs[timeframe];
+  if (!Number.isFinite(openTime) || !duration) return true;
+  return openTime + duration > now;
+}
+
+function parseBiquoteOhlc(data: BiquoteOhlcResponse, limit: number, timeframe: string): FetchResult {
   // biquote returns bars with isOpen: true for the current forming candle
   // We only want closed candles for analysis
   // Sort oldest -> newest: the API may return bars in descending order, which would
   // make slice(-limit) keep the OLDEST bars and the engine see reversed data.
-  const closedBars = [...data.bars]
-    .sort((a, b) => new Date(a.openTime).getTime() - new Date(b.openTime).getTime())
-    .filter((bar) => !bar.isOpen)
-    .slice(-limit) // Take the most recent closed candles
+  const bars = Array.isArray(data?.bars) ? data.bars : [];
+  const sorted = [...bars].sort((a, b) => Date.parse(a.openTime) - Date.parse(b.openTime));
+  const closedBars = sorted
+    .filter((bar) => !isBiquoteBarOpen(bar, timeframe))
+    .filter((bar) => {
+      const ts = Date.parse(bar.openTime);
+      const values = [bar.open, bar.high, bar.low, bar.close];
+      return Number.isFinite(ts) && values.every((value) => Number.isFinite(Number(value))) &&
+        Number(bar.high) >= Number(bar.low) &&
+        Number(bar.open) >= Number(bar.low) && Number(bar.open) <= Number(bar.high) &&
+        Number(bar.close) >= Number(bar.low) && Number(bar.close) <= Number(bar.high);
+    })
+    .slice(-limit)
     .map((bar) => ({
       ts: new Date(bar.openTime),
-      open: bar.open,
-      high: bar.high,
-      low: bar.low,
-      close: bar.close,
-      volume: bar.tickVolume, // biquote uses tickVolume for forex/cfd
+      open: Number(bar.open),
+      high: Number(bar.high),
+      low: Number(bar.low),
+      close: Number(bar.close),
+      volume: Number(bar.tickVolume ?? bar.volume ?? 0),
     }));
 
-  return { candles: closedBars, delayed: false, error: undefined };
+  const error = closedBars.length === 0
+    ? bars.length === 0
+      ? `biquote returned no ${timeframe} bars for ${data?.symbol ?? 'the requested symbol'}`
+      : `biquote returned ${bars.length} ${timeframe} bars but none were valid and closed`
+    : undefined;
+  return { candles: closedBars, delayed: false, error };
 }
 
 /**

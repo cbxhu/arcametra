@@ -60,3 +60,73 @@ test('forming candles are excluded while prior completed candles remain availabl
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test('1m candles with string isOpen flags retain completed bars', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    symbol: 'XAUUSD',
+    interval: '1m',
+    bars: [
+      {
+        openTime: '2026-12-18T03:10:00.000Z',
+        open: 4300, high: 4302, low: 4299, close: 4301,
+        volume: 0, tickVolume: 12, isOpen: 'false',
+      },
+      {
+        openTime: '2026-12-18T03:11:00.000Z',
+        open: 4301, high: 4304, low: 4300, close: 4303,
+        volume: 0, tickVolume: 8, isOpen: 'true',
+      },
+    ],
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+
+  try {
+    const result = await fetchBiquoteOhlc('XAUUSD', '1m', 500);
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles[0].close, 4301);
+    assert.equal(result.candles[0].volume, 12);
+    assert.equal(result.error, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('1m candles without isOpen use UTC interval boundaries', async () => {
+  const originalFetch = globalThis.fetch;
+  const now = Date.now();
+  const currentMinute = Math.floor(now / 60_000) * 60_000;
+  const closedOpenTime = new Date(currentMinute - 60_000).toISOString();
+  const openOpenTime = new Date(currentMinute).toISOString();
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    symbol: 'XAUUSD',
+    interval: '1m',
+    bars: [
+      { openTime: openOpenTime, open: 4301, high: 4304, low: 4300, close: 4303, volume: 0, tickVolume: 8 },
+      { openTime: closedOpenTime, open: 4300, high: 4302, low: 4299, close: 4301, volume: 0, tickVolume: 12 },
+    ],
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+
+  try {
+    const result = await fetchBiquoteOhlc('XAUUSD', '1m', 500);
+    assert.equal(result.candles.length, 1);
+    assert.equal(result.candles[0].ts.toISOString(), closedOpenTime);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('empty 1m provider response returns a diagnostic instead of a silent empty series', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    symbol: 'XAUUSD', interval: '1m', bars: [],
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } })) as typeof fetch;
+
+  try {
+    const result = await fetchBiquoteOhlc('XAUUSD', '1m', 500);
+    assert.equal(result.candles.length, 0);
+    assert.match(result.error ?? '', /returned no 1m bars/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
