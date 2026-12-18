@@ -86,6 +86,7 @@ export function createMeRouter(deps: MeRouteDeps = {}) {
           if (data) {
             adminPermissions = Array.isArray(data.permissions)
               ? data.permissions.filter((permission): permission is typeof ALL_ADMIN_PERMISSIONS[number] =>
+                  permission !== 'admins.manage' &&
                   ALL_ADMIN_PERMISSIONS.includes(permission as typeof ALL_ADMIN_PERMISSIONS[number]))
               : [...DEFAULT_ADMIN_PERMISSIONS];
           }
