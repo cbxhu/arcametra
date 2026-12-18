@@ -11,7 +11,7 @@
  * - Non-crypto candles stored in Supabase (15m only, prune >30 days)
  */
 
-import { fetchBiquoteOhlc } from './biquote.js';
+import { fetchBiquoteOhlc, fetchBiquoteLatest } from './biquote.js';
 import { env } from '../config/env.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { analyzeIctSmc, type EngineCandle, type EngineOutput, type EngineSetup } from '../engine/ictSmc.js';
@@ -211,6 +211,16 @@ async function fetchMarketCandles(config: MarketConfig, limit: number): Promise<
  * Check if a market is currently closed (for Twelve Data symbols).
  * Gold/Oil/Forex: closed weekends (Fri 22:00 - Sun 22:00 UTC).
  */
+export function classifyMarketDataStatus(
+  config: MarketConfig,
+  candleAgeMinutes: number,
+  providerMarketState?: string,
+): 'ok' | 'stale' | 'market_closed' {
+  const providerClosed = providerMarketState?.trim().toLowerCase() === 'closed';
+  if (providerClosed || isMarketClosed(config)) return 'market_closed';
+  return candleAgeMinutes > 45 ? 'stale' : 'ok';
+}
+
 function isMarketClosed(config: MarketConfig): boolean {
   if (!config.usesTwelveData) return false; // Crypto is 24/7
 
@@ -349,7 +359,6 @@ export async function computeMarketOverview(config: MarketConfig): Promise<Marke
 
   // A closed session is not a provider failure. Analyse the latest
   // completed candles and report the session state independently.
-  const marketClosed = isMarketClosed(config);
 
   // Fetch candles
   const candles = await fetchMarketCandles(config, 500);
@@ -374,6 +383,15 @@ export async function computeMarketOverview(config: MarketConfig): Promise<Marke
 
   const lastCandleTime = candles[candles.length - 1].ts.toISOString();
   const candleAgeMinutes = (now.getTime() - candles[candles.length - 1].ts.getTime()) / 60_000;
+
+  // When the last candle is old, ask the provider for its explicit session
+  // state before labelling the feed stale. A normal market close stops ticks;
+  // that does not make the last completed candle corrupt or unusable.
+  let providerMarketState: string | undefined;
+  if (candleAgeMinutes > 45 && !isMarketClosed(config)) {
+    const latest = await fetchBiquoteLatest([config.key]);
+    providerMarketState = latest[config.key]?.marketState;
+  }
 
   // Get calendar events for news layer
   const snapshot = getCalendarSnapshot();
@@ -438,7 +456,7 @@ export async function computeMarketOverview(config: MarketConfig): Promise<Marke
   }
 
   // Check if data is stale (>45 minutes since last candle close)
-  const dataStatus: 'ok' | 'stale' | 'market_closed' | 'unavailable' = marketClosed ? 'market_closed' : candleAgeMinutes > 45 ? 'stale' : 'ok';
+  const dataStatus = classifyMarketDataStatus(config, candleAgeMinutes, providerMarketState);
 
   return {
     market: config.key,
@@ -488,8 +506,12 @@ export async function getMarketOverview(marketKey: string): Promise<MarketOvervi
     const cachedCandleTime = new Date(cached.lastCandleTime).getTime();
     const candleAge = (now.getTime() - cachedCandleTime) / 60_000;
 
-    // Return cached if less than 45 minutes old (matches dataStatus logic)
-    if ((candleAge <= 45 && cached.overview.dataStatus !== 'market_closed') || (isMarketClosed(config) && cached.overview.dataStatus === 'market_closed')) {
+    // Return fresh results for up to 45 minutes. Provider-reported closed
+    // sessions are cached briefly and rechecked so a resumed session is noticed.
+    const computedAgeMs = now.getTime() - new Date(cached.overview.updatedAt).getTime();
+    if ((candleAge <= 45 && cached.overview.dataStatus !== 'market_closed') ||
+      (cached.overview.dataStatus === 'market_closed' &&
+        (isMarketClosed(config) || computedAgeMs < 5 * 60 * 1000))) {
       return cached.overview;
     }
   }
