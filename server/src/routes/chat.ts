@@ -237,7 +237,6 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
     const start = Date.now();
     try {
       const result = await generateContent({
-        systemPrompt,
         messages: llmMessages,
         generationConfig: { temperature: 0.3, maxOutputTokens: 500 },
         requireVision: false,
