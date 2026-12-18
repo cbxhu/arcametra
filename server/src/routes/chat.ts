@@ -22,6 +22,7 @@ export interface ChatRouteDeps {
 /** Per-user daily chat message caps (in-memory, reset on process restart).
  *  Flat 10 messages/day for everyone, regardless of plan. */
 export const CHAT_DAILY_CAP = 10;
+export const CHAT_DAILY_CAPS = { free: 10, pro: 25, max: 40 } as const;
 
 const perUserDailyChatCount = new Map<string, { date: string; count: number }>();
 
@@ -33,11 +34,11 @@ function resetUserDailyIfNewDay(entry: { date: string; count: number }): void {
   }
 }
 
-function userChatCapRemaining(userId: string): number {
+function userChatCapRemaining(userId: string, cap: number): number {
   const entry = perUserDailyChatCount.get(userId) ?? { date: new Date().toDateString(), count: 0 };
   resetUserDailyIfNewDay(entry);
   perUserDailyChatCount.set(userId, entry);
-  return Math.max(0, CHAT_DAILY_CAP - entry.count);
+  return Math.max(0, cap - entry.count);
 }
 
 function incrementUserChatCount(userId: string): void {
@@ -56,18 +57,17 @@ let knowledgeBase: string | null = null;
 let knowledgeBaseShort: string | null = null;
 
 /** Inline fallback prompt used when the knowledge base file is missing. */
-const FALLBACK_KNOWLEDGE_BASE = `# Arcametra Trading Assistant
+const FALLBACK_KNOWLEDGE_BASE = `# Arcametra — Assistant Knowledge
 
-Arcametra is an ICT/SMC (Inner Circle Trader / Smart Money Concepts) trading signal web app. Users view live charts for crypto (BTCUSDT, ETHUSDT and more), pay monthly for analysis quota (Free 5/mo, Pro 15/mo, Max unlimited), get AI explanations, news, an economic calendar, and an admin panel.
+Arcametra is a rule-based ICT/SMC chart-analysis platform for XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD and USDJPY. Supported timeframes: 1m, 15m, 1h, 4h and 1d.
 
-Key features:
-- Live chart analysis with ICT/SMC markers (FVG, Order Blocks, BOS, CHoCH, liquidity, etc.)
-- Screenshot chart analysis via vision model
-- AI chat for trading questions (not financial advice)
-- Economic calendar with Previous/Forecast/Actual
-- Non-custodial crypto payments for plan upgrades
+Plans: Free has 3 analyses/day and 10 AI chats/day; Pro has 350 analyses/month and 25 AI chats/day; Max has unlimited analyses and 40 AI chats/day. Prices: Pro $10/month; Max $50/month. Contact support through /contact. Razorpay is the subscription payment provider.
 
-Plans: Free (5 analyses/month), Pro (15/month, $10), Max (unlimited, $50).`;
+The analysis engine, not the language model, determines whether a setup qualifies. AI Chat answers product and educational ICT/SMC questions using this knowledge. Deep Analysis is a separate feature that explains the actual engine output and supplied multi-timeframe evidence.
+
+Concepts include BOS, CHoCH, MSS, CISD, FVG, order blocks, liquidity pools and sweeps, internal/external range liquidity, premium/discount, displacement and mitigation. Never invent live prices, levels, signals or detected patterns. Market data can be delayed or wrong; XAUUSD tick volume is not centralized traded volume and does not provide order-book depth.
+
+Nothing is financial advice. Never issue buy/sell instructions, price predictions or guarantees. If a product fact is unknown, say so and direct the user to /contact.`;
 
 function loadKnowledgeBase(): void {
   try {
@@ -169,11 +169,11 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
       .slice(-6);
 
     // Super admin flag from profile cache (zero extra Supabase calls on hit).
-    let isSuperAdmin = false;
     const cached = getCachedProfile(user.id);
-    if (cached) {
-      isSuperAdmin = cached.isSuperAdmin;
-    }
+    const injectedPlan = deps.getPlan?.(user.id);
+    const plan = injectedPlan?.plan ?? cached?.plan ?? 'free';
+    const isSuperAdmin = injectedPlan?.isSuperAdmin ?? cached?.isSuperAdmin ?? false;
+    const chatDailyCap = CHAT_DAILY_CAPS[plan];
 
     // Validate chartSummary: max 4 KB
     const chartSummary = rawChartSummary ? truncate(rawChartSummary, 4096) : undefined;
@@ -194,12 +194,12 @@ export function createChatRouter(deps: ChatRouteDeps = {}) {
       }
 
       // Per-user daily chat cap: 10 messages/day for everyone.
-      const remaining = userChatCapRemaining(user.id);
+      const remaining = userChatCapRemaining(user.id, chatDailyCap);
       if (remaining === 0) {
         res.status(429).json({
           error: 'daily_limit',
-          message: `Daily chat limit reached (${CHAT_DAILY_CAP} messages/day). Try again tomorrow.`,
-          limit: CHAT_DAILY_CAP,
+          message: `Daily chat limit reached (${chatDailyCap} messages/day). Try again tomorrow.`,
+          limit: chatDailyCap,
         });
         return;
       }
