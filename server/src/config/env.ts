@@ -82,7 +82,7 @@ export const env = {
     normalizeSecret(process.env.NVIDIA_API_KEY, 'NVIDIA_API_KEY'),
     normalizeSecret(process.env.NVIDIA_API_KEY_2, 'NVIDIA_API_KEY_2'),
     normalizeSecret(process.env.NVIDIA_API_KEY_3, 'NVIDIA_API_KEY_3'),
-  ].filter(Boolean),
+  ],
   nvidiaBaseUrl: process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1',
   nvidiaVisionModel: process.env.NVIDIA_VISION_MODEL?.trim() || '',
   nvidiaTextModel: process.env.NVIDIA_TEXT_MODEL?.trim() || '',
