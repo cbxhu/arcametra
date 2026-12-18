@@ -555,7 +555,9 @@ export async function generateContent(options: LLMGenerateOptions): Promise<LLMG
   }
 
   const configuredKeys = env.nvidiaApiKeys.length > 0 ? env.nvidiaApiKeys : [''];
-  const candidates = getNvidiaKeyCandidates(configuredKeys, rejectedNvidiaKeySlots);
+  const candidates = env.nvidiaApiKeys.length > 0
+    ? getNvidiaKeyCandidates(configuredKeys, rejectedNvidiaKeySlots)
+    : [{ slot: 1, apiKey: '' }];
   if (candidates.length === 0) {
     throw new LLMProviderError('All configured NVIDIA API keys were rejected. Replace an expired key in Render and restart the service.', { statusCode: 503, friendly: true });
   }
