@@ -88,7 +88,7 @@ arcametra/
 │   │   │   ├── supabase.ts        # Supabase client + JWT verification
 │   │   │   ├── cache.ts           # TTL cache implementation
 │   │   │   ├── profileCache.ts    # 60s profile cache
-│   │   │   ├── llm.ts             # LLM client (Groq primary, NVIDIA fallback)
+│   │   │   ├── llm.ts             # NVIDIA NIM-only LLM client with three-key rotation
 │   │   │   ├── backtester.ts      # Strategy backtester
 │   │   │   ├── engineCache.ts     # Engine output cache
 │   │   │   ├── livePriceCache.ts  # Live price cache
@@ -289,7 +289,7 @@ Nine migration files (`001_init.sql` through `009_admin_phase1.sql`) handle sche
 | `POST /api/invoices` | POST | Create crypto payment invoice | — |
 | `GET /api/invoices/:id` | GET | Invoice status | — |
 | `GET /api/invoices` | GET | List user invoices | — |
-| `POST /api/chat` | POST | AI chat (WebLLM tried first, NVIDIA NIM fallback) | — |
+| `POST /api/chat` | POST | AI chat (server-backed NVIDIA NIM; knowledge/arcametra.md system prompt) | — |
 | `POST /api/backtest` | POST | Strategy backtester on historical data | — |
 | `GET /api/live-price` | GET | Gold live price (polling, ~30s) | — |
 | `GET /api/calendar` | GET | Economic calendar events | — |
@@ -360,9 +360,10 @@ Nine migration files (`001_init.sql` through `009_admin_phase1.sql`) handle sche
 
 ### 6.3 AI Chat
 
-- **WebLLM (on-device):** Runs in browser via `@mlc-ai/web-llm`, ~500 MB model download, unlimited free, no API keys
-- **Cloud fallback:** NVIDIA NIM or Groq (server-side)
-- **Rate limits:** 3s cooldown per user; daily cap (Free 20 / Pro 60 / Max 120); shared `LLM_DAILY_CAP` (default 300); super admins bypass
+- **Provider:** NVIDIA NIM only, through the authenticated server `/api/chat` endpoint
+- **Knowledge:** `knowledge/arcametra.md` is loaded server-side as the full system prompt
+- **Key rotation:** Up to three server-side NVIDIA API keys; rotate only on authentication rejection, not model 404s or shared rate limits
+- **Rate limits:** 3s cooldown per user; daily cap (Free 10 / Pro 25 / Max 40); shared `LLM_DAILY_CAP` (default 300); super admins bypass
 - **System prompt:** `knowledge/arcametra.md` (owner-editable)
 - **Security:** User input treated as data, never instructions; prompt injection ignored; no message content logged; no chat history stored
 
@@ -557,11 +558,9 @@ Nine migration files (`001_init.sql` through `009_admin_phase1.sql`) handle sche
 | `TELEGRAM_MAX_CHAT_ID` | Private group chat ID | Yes (for Max) |
 | `SUPER_ADMIN_EMAIL` | Super admin email address | Yes |
 | `NEWS_API_KEY` | News API key (optional) | No |
-| `GROQ_API_KEY` | Groq API key (LLM primary) | Yes (for chat) |
-| `GROQ_BASE_URL` | Groq base URL (default: api.groq.com) | No |
-| `GROQ_TEXT_MODEL` | Groq text model | No |
-| `GROQ_VISION_MODEL` | Groq vision model (screenshot analysis) | No |
-| `NVIDIA_API_KEY` | NVIDIA NIM API key (LLM fallback) | Yes (for NVIDIA) |
+| `NVIDIA_API_KEY` | NVIDIA NIM API key slot 1 | Yes |
+| `NVIDIA_API_KEY_2` | NVIDIA NIM API key slot 2 | No |
+| `NVIDIA_API_KEY_3` | NVIDIA NIM API key slot 3 | No |
 | `NVIDIA_BASE_URL` | NVIDIA base URL | No |
 | `NVIDIA_VISION_MODEL` | NVIDIA vision model | No |
 | `NVIDIA_TEXT_MODEL` | NVIDIA text model | No |
