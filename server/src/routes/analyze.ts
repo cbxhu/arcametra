@@ -241,12 +241,16 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         sourceCandles15m = [];
       }
 
-      if (sourceCandles15m.length === 0) {
-        res.status(404).json({ error: 'no_data', message: 'No candle data available for this symbol' });
+      // 15m is required only when it is the selected execution timeframe.
+      // Native 1m/1h/4h/1d analysis must not be blocked by a missing 15m context feed.
+      if (rawTimeframe === '15m' && sourceCandles15m.length === 0) {
+        res.status(404).json({ error: 'no_data', message: 'No completed 15m candle data available for this symbol' });
         return;
       }
 
-      const lastCandleTime15m = sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString();
+      const lastCandleTime15m = sourceCandles15m.length > 0
+        ? sourceCandles15m[sourceCandles15m.length - 1].ts.toISOString()
+        : 'no-15m-context';
       let sourceCandles1m: EngineCandle[] | undefined;
       let sourceCandles1h: EngineCandle[] | undefined;
       let sourceCandles4h: EngineCandle[] | undefined;
