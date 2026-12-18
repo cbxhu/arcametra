@@ -147,7 +147,7 @@ export async function generateLlmExplanation(
   symbol: string,
   timeframe: string,
 ): Promise<string | null> {
-  if (env.nvidiaApiKeys.length === 0) return null;
+  if (!env.nvidiaApiKeys.some(Boolean)) return null;
 
   // Return cached explanation if we already generated one for this exact result.
   const cacheKey = `${symbol}:${timeframe}:${stableHash(JSON.stringify(compactContext(result)))}`;
