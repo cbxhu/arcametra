@@ -38,6 +38,13 @@ export class BiquoteTickStream extends EventEmitter {
       const tick = parseTick(data);
       if (tick) this.emit('tick', tick);
     });
+    // The provider also invokes this callback after Subscribe(). Register it
+    // explicitly so SignalR does not report an unhandled client method. Keep
+    // the raw acknowledgement available to diagnostics without coupling the
+    // tick pipeline to the provider's response shape.
+    hub.on('ReceiveSubscriptionState', (state: unknown) => {
+      this.emit('subscriptionState', state);
+    });
     // Retry forever; subscriptions do not survive a reconnect, so connect() resubscribes.
     hub.onclose((err?: Error) => {
       console.warn('[biquote] stream closed:', err?.message);
