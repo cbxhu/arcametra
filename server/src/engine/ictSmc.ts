@@ -86,6 +86,8 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  /** Independent ICT/SMC model candidates for the selected timeframe. */
+  entryModelCandidates?: EntryModelCandidate[];
   news: EngineNews;
 }
 
@@ -113,6 +115,7 @@ interface InternalLiquidity extends EngineLiquidity {
 }
 
 import { newsState, type NewsEventLike, type NewsState } from './news.js';
+import { scanEntryModels, type EntryModelCandidate } from './entryModelScanner.js';
 
 function roundPrice(value: number): number {
   return Number(value.toFixed(8));
@@ -833,7 +836,7 @@ export function analyzeIctSmc(
     blocked: newsResult.blocked,
   };
 
-  return {
+  const result: EngineOutput = {
     symbol,
     timeframe,
     trend,
@@ -845,4 +848,6 @@ export function analyzeIctSmc(
     volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
   };
+  result.entryModelCandidates = scanEntryModels(candles, result);
+  return result;
 }
