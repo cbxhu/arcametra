@@ -374,6 +374,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             requestedOutput.entryModelCandidates ?? [],
             marketQuote,
             rawTimeframe,
+            candles,
           );
           requestedOutput.setups = liveScan.setups;
           requestedOutput.entryModelCandidates = liveScan.candidates;
@@ -659,7 +660,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const output = deps.runEngine
         ? deps.runEngine(symbol, timeframe, candles)
         : analyzeIctSmc(symbol, timeframe, candles);
-      const scan = filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe);
+      const scan = filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe, candles);
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
         symbol,
