@@ -415,6 +415,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ),
         fractal: multiTfResult.fractal,
         marketQuote: requestedOutput.marketQuote ?? null,
+        projectedEntries,
         volumeAnalysis: requestedOutput.volumeAnalysis ?? null,
         liquidity: {
           pools: multiTfResult.liquidity.liquidityPools.slice(0, 40),
@@ -434,6 +435,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const resultJson = {
         ...requestedOutput,
         markers: requestedMarkers,
+        projectedEntries,
         multiTfMeta: {
           lastCandleTime: Object.fromEntries(multiTfResult.meta.lastCandleTime),
           cpuTimeMs: multiTfResult.meta.cpuTimeMs,
