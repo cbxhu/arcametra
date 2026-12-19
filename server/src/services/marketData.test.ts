@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   aggregateCandles,
+  upsertCandles,
+  type CandleRow,
   type RawCandle,
 } from './marketData.js';
 
@@ -180,4 +182,41 @@ test('aggregateCandles with 5000 source candles yields enough history for 1d', (
   assert.ok(result4h.length >= 300, `expected >= 300 4h candles, got ${result4h.length}`);
   // 5000 / 96 = 52 1d candles
   assert.ok(result1d.length >= 30, `expected >= 30 1d candles, got ${result1d.length}`);
+});
+
+test('upsertCandles sends a whole tick batch in one idempotent PostgREST request', async () => {
+  const rows: CandleRow[] = [
+    {
+      symbol: 'XAUUSD', timeframe: '15m', ts: '2026-12-18T10:00:00.000Z',
+      open: 2000, high: 2005, low: 1998, close: 2003, volume: 12, delayed: false,
+    },
+    {
+      symbol: 'WTIUSD', timeframe: '1h', ts: '2026-12-18T10:00:00.000Z',
+      open: 70, high: 71, low: 69, close: 70.5, volume: 8, delayed: false,
+    },
+  ];
+
+  let calls = 0;
+  let receivedRows: CandleRow[] = [];
+  let receivedConflict = '';
+  const client = {
+    from: (table: string) => {
+      assert.equal(table, 'candles');
+      return {
+        upsert: async (payload: CandleRow[], options: { onConflict: string }) => {
+          calls += 1;
+          receivedRows = payload;
+          receivedConflict = options.onConflict;
+          return { error: null };
+        },
+      };
+    },
+  };
+
+  const stored = await upsertCandles(client as never, rows);
+
+  assert.equal(stored, 2);
+  assert.equal(calls, 1);
+  assert.equal(receivedRows.length, 2);
+  assert.equal(receivedConflict, 'symbol,timeframe,ts');
 });
