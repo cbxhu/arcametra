@@ -116,6 +116,7 @@ export interface EngineStructure {
   type: 'BOS' | 'CHoCH';
   price: number;
   ts: string;
+  direction?: 'long' | 'short';
 }
 
 export interface EngineSetup {
@@ -126,6 +127,31 @@ export interface EngineSetup {
   rr: number;
   confidence?: number;
   postNews?: boolean;
+}
+
+export type EntryModelId =
+  | 'sweep_mss_fvg'
+  | 'sweep_rejection_engulf'
+  | 'fvg_mitigation'
+  | 'deep_fvg_ob'
+  | 'ob_retest'
+  | 'breaker_retest'
+  | 'unicorn'
+  | 'turtle_soup'
+  | 'silver_bullet'
+  | 'ote_displacement';
+
+export interface EntryModelCandidate {
+  model: EntryModelId;
+  label: string;
+  direction: 'long' | 'short';
+  status: 'confirmed' | 'developing';
+  /** Heuristic ranking score; not a probability or historical win rate. */
+  score: number;
+  entryZone: { top: number; bottom: number } | null;
+  invalidation: number | null;
+  target: number | null;
+  reasons: string[];
 }
 
 export interface EngineOutput {
@@ -169,6 +195,7 @@ export interface MultiTfTimeframeOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  entryModelCandidates?: EntryModelCandidate[];
 }
 
 export interface EngineMarker {
