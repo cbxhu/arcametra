@@ -305,6 +305,10 @@ export async function tickFetchAndStore(
   let signalsCreated = 0;
   const delayed: string[] = [];
   const errors: string[] = [];
+  // Collect all symbols/timeframes and send one bulk PostgREST upsert after
+  // upstream fetching. This replaces up to 28 sequential writes per tick.
+  const pendingCandleRows: CandleRow[] = [];
+  const pendingRowsBySymbol = new Map<string, number>();
 
   // Fetch latest prices for all symbols in one batch (for live price cache)
   const latestTicks = await fetchBiquoteLatest(symbols);
@@ -358,8 +362,8 @@ export async function tickFetchAndStore(
         continue;
       }
 
-      // Store 15m candles in Supabase for all 7 markets
-      const rows15m = candles.map((c) => ({
+      // Queue 15m and aggregated rows for the single bulk PostgREST write.
+      const symbolRows: CandleRow[] = candles.map((c) => ({
         symbol,
         timeframe: '15m',
         ts: c.ts.toISOString(),
@@ -370,15 +374,11 @@ export async function tickFetchAndStore(
         volume: c.volume,
         delayed: result.delayed,
       }));
-      const stored15m = await upsertCandles(supabase, rows15m);
-      totalStored += stored15m;
-      health.rowsUpserted = stored15m;
 
-      // Also store aggregated higher timeframes (1h, 4h, 1d)
       for (const tf of ['1h', '4h', '1d'] as SupportedTimeframe[]) {
         const aggregated = aggregateCandles(candles, tf);
-        if (aggregated.length > 0) {
-          const rows = aggregated.map((c) => ({
+        for (const c of aggregated) {
+          symbolRows.push({
             symbol,
             timeframe: tf,
             ts: c.ts.toISOString(),
@@ -388,10 +388,12 @@ export async function tickFetchAndStore(
             close: c.close,
             volume: c.volume,
             delayed: result.delayed,
-          }));
-          totalStored += await upsertCandles(supabase, rows);
+          });
         }
       }
+
+      pendingRowsBySymbol.set(symbol, symbolRows.length);
+      pendingCandleRows.push(...symbolRows);
 
       // Run ICT/SMC engine on 15m series for all symbols.
       try {
@@ -419,6 +421,32 @@ export async function tickFetchAndStore(
       console.error(`[tick] ${symbol}: FATAL ${message}`);
     } finally {
       tickHealth.set(symbol, health);
+    }
+  }
+
+  // One PostgREST upsert for all symbols and timeframes. The database's
+  // (symbol,timeframe,ts) conflict key preserves idempotent tick retries.
+  if (pendingCandleRows.length > 0) {
+    try {
+      totalStored = await upsertCandles(supabase, pendingCandleRows);
+      for (const [symbol, count] of pendingRowsBySymbol) {
+        const health = tickHealth.get(symbol);
+        if (health) {
+          health.rowsUpserted = count;
+          tickHealth.set(symbol, health);
+        }
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown bulk upsert error';
+      errors.push(`bulk candle upsert: ${message}`);
+      for (const symbol of pendingRowsBySymbol.keys()) {
+        const health = tickHealth.get(symbol);
+        if (health) {
+          health.lastError = message;
+          health.rowsUpserted = 0;
+          tickHealth.set(symbol, health);
+        }
+      }
     }
   }
 
