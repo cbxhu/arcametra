@@ -1,0 +1,163 @@
+import { analyzeIctSmc, type EngineCandle, type EntryModelCandidate } from './ictSmc.js';
+
+export interface HistoricalBacktestOptions {
+  warmupCandles?: number;
+  maxHoldingBars?: number;
+  maxSignals?: number;
+}
+
+export interface ModelBacktestStats {
+  model: EntryModelCandidate['model'];
+  trades: number;
+  wins: number;
+  losses: number;
+  unfilled: number;
+  expired: number;
+  winRate: number | null;
+  averageR: number | null;
+  netR: number;
+  maxDrawdownR: number;
+}
+
+export interface HistoricalBacktestResult {
+  symbol: string;
+  timeframe: string;
+  candlesTested: number;
+  stats: ModelBacktestStats[];
+  warnings: string[];
+}
+
+interface RecordedSignal {
+  model: EntryModelCandidate['model'];
+  direction: EntryModelCandidate['direction'];
+  signalIndex: number;
+  entry: number;
+  stop: number;
+  target: number;
+  key: string;
+}
+
+function round(value: number, places = 6): number {
+  return Number(value.toFixed(places));
+}
+
+function evaluateSignal(
+  candles: EngineCandle[],
+  signal: RecordedSignal,
+  maxHoldingBars: number,
+): 'win' | 'loss' | 'unfilled' | 'expired' {
+  const end = Math.min(candles.length - 1, signal.signalIndex + maxHoldingBars);
+  let filled = false;
+  for (let i = signal.signalIndex + 1; i <= end; i += 1) {
+    const candle = candles[i];
+    if (!filled) {
+      if (candle.low <= signal.entry && candle.high >= signal.entry) filled = true;
+      else continue;
+    }
+    const stopHit = signal.direction === 'long'
+      ? candle.low <= signal.stop
+      : candle.high >= signal.stop;
+    const targetHit = signal.direction === 'long'
+      ? candle.high >= signal.target
+      : candle.low <= signal.target;
+    // OHLC cannot reveal which level was hit first within the same candle.
+    // Resolve ambiguous bars against the strategy (conservative assumption).
+    if (stopHit && targetHit) return 'loss';
+    if (stopHit) return 'loss';
+    if (targetHit) return 'win';
+  }
+  if (!filled) return 'unfilled';
+  return end < candles.length - 1 ? 'expired' : 'expired';
+}
+
+/**
+ * Walk-forward historical simulation. Every signal is generated using only
+ * candles available at that candle's close; future candles are used solely
+ * to score the resulting hypothetical fill/outcome.
+ */
+export function runHistoricalBacktest(
+  symbol: string,
+  timeframe: string,
+  input: EngineCandle[],
+  options: HistoricalBacktestOptions = {},
+): HistoricalBacktestResult {
+  const candles = [...input]
+    .filter((c) =>
+      Number.isFinite(c.ts.getTime()) &&
+      Number.isFinite(c.open) && Number.isFinite(c.high) &&
+      Number.isFinite(c.low) && Number.isFinite(c.close) &&
+      c.high >= Math.max(c.open, c.close, c.low) &&
+      c.low <= Math.min(c.open, c.close, c.high))
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  const warmup = Math.max(30, options.warmupCandles ?? 100);
+  const maxHoldingBars = Math.max(1, options.maxHoldingBars ?? 48);
+  const maxSignals = Math.max(1, options.maxSignals ?? 5000);
+  const warnings: string[] = [];
+  if (candles.length <= warmup + 1) {
+    return { symbol, timeframe, candlesTested: 0, stats: [], warnings: ['Not enough valid OHLC candles for the requested warm-up period.'] };
+  }
+
+  const signals: RecordedSignal[] = [];
+  const seen = new Set<string>();
+  for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
+    const prefix = candles.slice(0, i + 1);
+    const analysis = analyzeIctSmc(symbol, timeframe, prefix, 3, [], candles[i].ts);
+    for (const candidate of analysis.entryModelCandidates ?? []) {
+      if (candidate.status !== 'confirmed' || !candidate.entryZone ||
+          candidate.invalidation === null || candidate.target === null) continue;
+      const entry = round((candidate.entryZone.top + candidate.entryZone.bottom) / 2);
+      const stop = round(candidate.invalidation);
+      const target = round(candidate.target);
+      const risk = candidate.direction === 'long' ? entry - stop : stop - entry;
+      const reward = candidate.direction === 'long' ? target - entry : entry - target;
+      if (!(risk > 0) || !(reward > 0)) continue;
+      const key = [candidate.model, candidate.direction, round(entry), round(stop), round(target)].join(':');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      signals.push({ model: candidate.model, direction: candidate.direction, signalIndex: i, entry, stop, target, key });
+    }
+  }
+
+  const modelIds = [
+    'sweep_mss_fvg', 'sweep_rejection_engulf', 'fvg_mitigation', 'deep_fvg_ob',
+    'ob_retest', 'breaker_retest', 'unicorn', 'turtle_soup', 'silver_bullet', 'ote_displacement',
+  ] as const;
+  const stats = modelIds.map((model): ModelBacktestStats => {
+    const outcomes = signals.filter((signal) => signal.model === model)
+      .map((signal) => ({ signal, outcome: evaluateSignal(candles, signal, maxHoldingBars) }));
+    const wins = outcomes.filter((item) => item.outcome === 'win').length;
+    const losses = outcomes.filter((item) => item.outcome === 'loss').length;
+    const unfilled = outcomes.filter((item) => item.outcome === 'unfilled').length;
+    const expired = outcomes.filter((item) => item.outcome === 'expired').length;
+    const rValues = outcomes.flatMap((item) => {
+      if (item.outcome !== 'win' && item.outcome !== 'loss') return [];
+      const risk = item.signal.direction === 'long'
+        ? item.signal.entry - item.signal.stop
+        : item.signal.stop - item.signal.entry;
+      const reward = item.signal.direction === 'long'
+        ? item.signal.target - item.signal.entry
+        : item.signal.entry - item.signal.target;
+      return [item.outcome === 'win' ? reward / risk : -1];
+    });
+    let equity = 0;
+    let peak = 0;
+    let maxDrawdownR = 0;
+    for (const value of rValues) {
+      equity += value;
+      peak = Math.max(peak, equity);
+      maxDrawdownR = Math.max(maxDrawdownR, peak - equity);
+    }
+    return {
+      model, trades: wins + losses, wins, losses, unfilled, expired,
+      winRate: wins + losses ? round(wins / (wins + losses) * 100, 2) : null,
+      averageR: rValues.length ? round(rValues.reduce((sum, value) => sum + value, 0) / rValues.length, 3) : null,
+      netR: round(rValues.reduce((sum, value) => sum + value, 0), 3),
+      maxDrawdownR: round(maxDrawdownR, 3),
+    };
+  });
+
+  warnings.push('OHLC backtests cannot determine intrabar ordering; bars touching stop and target are counted as losses.');
+  warnings.push('Fees, spread, slippage, funding and partial fills are not included in this first-pass harness.');
+  warnings.push('Signals are deduplicated by model, direction, entry, stop and target; this may merge repeated identical setups.');
+  return { symbol, timeframe, candlesTested: candles.length - warmup, stats, warnings };
+}
