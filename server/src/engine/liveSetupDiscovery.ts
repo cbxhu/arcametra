@@ -7,6 +7,7 @@ export type SetupLifecycleStatus =
   | 'invalidated'
   | 'stop_hit'
   | 'target_hit'
+  | 'expired'
   | 'unavailable';
 
 export interface SetupLifecycleRecord {
@@ -24,10 +25,35 @@ export interface LiveSetupScan {
   lifecycle: SetupLifecycleRecord[];
 }
 
-function classifySetup(setup: EngineSetup, quote: EngineMarketQuote): SetupLifecycleStatus {
+const TIMEFRAME_MS: Record<string, number> = {
+  '1m': 60_000,
+  '15m': 15 * 60_000,
+  '1h': 60 * 60_000,
+  '4h': 4 * 60 * 60_000,
+  '1d': 24 * 60 * 60_000,
+};
+const MAX_SETUP_AGE_BARS = 12;
+
+function classifySetup(
+  setup: EngineSetup,
+  quote: EngineMarketQuote,
+  timeframe?: string,
+): SetupLifecycleStatus {
   const firstTarget = setup.targets[0];
   if (!Number.isFinite(setup.entry) || !Number.isFinite(setup.stop) || !Number.isFinite(firstTarget)) {
     return 'invalidated';
+  }
+
+  // Use the CHoCH timestamp as setup birth. Twelve bars matches the engine's
+  // existing structure-recency window; unknown/legacy timestamps are not guessed.
+  const barMs = timeframe ? TIMEFRAME_MS[timeframe] : undefined;
+  if (setup.formedAt && barMs) {
+    const formedAtMs = Date.parse(setup.formedAt);
+    const quoteAtMs = Date.parse(quote.timestamp);
+    if (Number.isFinite(formedAtMs) && Number.isFinite(quoteAtMs) &&
+        quoteAtMs - formedAtMs > MAX_SETUP_AGE_BARS * barMs) {
+      return 'expired';
+    }
   }
 
   if (setup.direction === 'long') {
@@ -56,14 +82,14 @@ function classifySetup(setup: EngineSetup, quote: EngineMarketQuote): SetupLifec
 }
 
 /**
- * Classifies every setup against the latest quote, then returns only setups
- * that are still pending or have reached their POI. This is a deterministic
- * live snapshot, not persisted trade-state history.
+ * Classifies every setup against the latest quote. This is a deterministic
+ * snapshot, not persisted trade-state history or intrabar structure confirmation.
  */
 export function filterLiveSetups(
   setups: EngineSetup[],
   candidates: EntryModelCandidate[],
   quote: EngineMarketQuote,
+  timeframe?: string,
 ): LiveSetupScan {
   if (quote.status !== 'normal' && quote.status !== 'wide') {
     return {
@@ -81,12 +107,12 @@ export function filterLiveSetups(
   }
 
   const lifecycle = setups.map((setup, setupIndex): SetupLifecycleRecord => {
-    const status = classifySetup(setup, quote);
+    const status = classifySetup(setup, quote, timeframe);
     return {
       setupIndex,
       direction: setup.direction,
       status,
-      terminal: status === 'invalidated' || status === 'stop_hit' || status === 'target_hit',
+      terminal: status !== 'pending' && status !== 'poi_touched' && status !== 'unavailable',
     };
   });
   const liveSetups = setups.filter((_setup, index) => {
