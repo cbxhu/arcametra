@@ -42,6 +42,8 @@ export interface EngineSetup {
   entry: number;
   /** Original POI bounds let live monitoring distinguish a valid retracement from a missed zone. */
   entryZone?: { top: number; bottom: number };
+  /** Timestamp of the CHoCH that created this setup, used for timeframe-native expiry. */
+  formedAt?: string;
   stop: number;
   targets: number[];
   rr: number;
@@ -653,6 +655,7 @@ function buildSetup(
       direction,
       entry: roundPrice(entry),
       entryZone: { top: roundPrice(zone.top), bottom: roundPrice(zone.bottom) },
+      formedAt: choch.ts,
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
       rr,
