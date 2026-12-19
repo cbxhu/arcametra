@@ -645,6 +645,16 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       const quote = assessMarketQuote(rawQuote, timeframe, averageTrueRange(candles, 14));
+      if (!quote) {
+        res.status(503).json({
+          error: 'invalid_live_quote',
+          message: 'The latest quote failed validation; no previous setup is being treated as live.',
+          scannedAt: new Date().toISOString(),
+          setups: [],
+          entryModelCandidates: [],
+        });
+        return;
+      }
       const output = deps.runEngine
         ? deps.runEngine(symbol, timeframe, candles)
         : analyzeIctSmc(symbol, timeframe, candles);
