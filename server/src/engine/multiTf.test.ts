@@ -160,7 +160,7 @@ describe('runMultiTfAnalysis', () => {
     assert.ok(result.timeframes.has('5m'), 'derives a 5m execution-context series from 1m candles');
     assert.equal(result.timeframes.get('5m')?.timeframe, '5m');
     assert.equal(result.fractal.primaryTimeframe, '1m');
-    assert.equal(result.fractal.contexts['1m']?.parentTimeframe, '15m');
+    assert.equal(result.fractal.contexts['1m']?.parentTimeframe, '5m', 'uses the nearest available higher execution context');
     assert.ok(result.markers.has('1m'));
   });
 
