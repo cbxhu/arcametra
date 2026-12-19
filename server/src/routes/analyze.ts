@@ -380,16 +380,19 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Project higher-timeframe POIs against the fresh quote captured for this
       // request. This is intentionally computed after the cached structure scan
       // so a warm structure cache never freezes the live entry snapshot.
-      const snapshotPrice = requestedOutput.marketQuote?.mid
-        ?? selectedNativeCandles?.at(-1)?.close
-        ?? sourceCandles15m.at(-1)?.close
-        ?? Number.NaN;
-      const snapshotAt = requestSnapshotAt;
+      const freshQuote = requestedOutput.marketQuote &&
+        (requestedOutput.marketQuote.status === 'normal' || requestedOutput.marketQuote.status === 'wide')
+        ? requestedOutput.marketQuote
+        : null;
+      const lastClosedCandle = selectedNativeCandles?.at(-1) ?? sourceCandles15m.at(-1);
+      const snapshotPrice = freshQuote?.mid ?? lastClosedCandle?.close ?? Number.NaN;
+      const snapshotAt = freshQuote ? requestSnapshotAt : lastClosedCandle?.ts.toISOString() ?? requestSnapshotAt;
       const projectedEntries = scanProjectedEntries(
         multiTfResult.timeframes,
         snapshotPrice,
         rawTimeframe,
         snapshotAt,
+        freshQuote ? 'live_quote' : 'last_closed_candle',
       );
 
       // Prepare markers for the requested timeframe (and optionally all)
