@@ -59,6 +59,7 @@ export function AnalysisPage() {
   const [meData, setMeData] = useState<MeResponse | null>(me);
   const [liveSetups, setLiveSetups] = useState<LiveSetupRefreshResponse['setups'] | null>(null);
   const [liveCandidates, setLiveCandidates] = useState<LiveSetupRefreshResponse['entryModelCandidates'] | null>(null);
+  const [liveLifecycle, setLiveLifecycle] = useState<LiveSetupRefreshResponse['setupLifecycle'] | null>(null);
   const [liveScanStatus, setLiveScanStatus] = useState<'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused'>('idle');
   const [liveScannedAt, setLiveScannedAt] = useState<string | null>(null);
 
@@ -90,6 +91,7 @@ export function AnalysisPage() {
       setAnalysisResponse(data);
       setLiveSetups(data.multiTf?.timeframes?.[timeframe]?.setups ?? null);
       setLiveCandidates(data.multiTf?.timeframes?.[timeframe]?.entryModelCandidates ?? null);
+      setLiveLifecycle(null);
       setLiveScanStatus('monitoring');
       setLiveScannedAt(new Date().toISOString());
       setOverview(toDeepAnalysisOverview(data, marketKey));
@@ -105,6 +107,7 @@ export function AnalysisPage() {
       setAnalysisResponse(null);
       setLiveSetups(null);
       setLiveCandidates(null);
+      setLiveLifecycle(null);
       setLiveScanStatus('idle');
       setLiveScannedAt(null);
     } finally {
@@ -126,6 +129,7 @@ export function AnalysisPage() {
         if (!active) return;
         setLiveSetups(fresh.setups);
         setLiveCandidates(fresh.entryModelCandidates);
+        setLiveLifecycle(fresh.setupLifecycle);
         setLiveScannedAt(fresh.scannedAt);
         setLiveScanStatus(fresh.marketQuote?.status === 'closed' ? 'closed' :
           fresh.marketQuote?.status === 'normal' || fresh.marketQuote?.status === 'wide' ? 'monitoring' : 'unavailable');
@@ -133,6 +137,7 @@ export function AnalysisPage() {
         if (!active) return;
         setLiveSetups([]);
         setLiveCandidates([]);
+        setLiveLifecycle(null);
         setLiveScanStatus('unavailable');
       } finally {
         inFlight = false;
@@ -523,6 +528,11 @@ export function AnalysisPage() {
 
             <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
               <span className="font-label text-label-sm text-dark-on-surface">4 · {selectedTimeframe} trade plan</span>
+              {liveLifecycle && liveLifecycle.length > 0 && (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
+                  Lifecycle · {liveLifecycle.filter((item) => item.status === 'pending').length} pending · {liveLifecycle.filter((item) => item.status === 'poi_touched').length} POI touched · {liveLifecycle.filter((item) => item.status === 'expired').length} expired · {liveLifecycle.filter((item) => item.status === 'invalidated' || item.status === 'stop_hit' || item.status === 'target_hit').length} invalidated / completed
+                </p>
+              )}
               {selectedSetups.length > 0 ? (
                 <div className="flex flex-col gap-2 mt-2">
                   {selectedSetups.slice(0, 3).map((setup, index) => (
