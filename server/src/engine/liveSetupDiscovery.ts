@@ -31,10 +31,23 @@ export function filterLiveSetups(
     if (!Number.isFinite(setup.entry) || !Number.isFinite(setup.stop)) return false;
     const firstTarget = setup.targets[0];
     if (!Number.isFinite(firstTarget)) return false;
-    if (setup.direction === 'long') {
-      return quote.ask >= setup.entry && quote.bid > setup.stop && quote.bid < firstTarget;
+    if (setup.entryZone) {
+      const { top, bottom } = setup.entryZone;
+      if (![top, bottom].every(Number.isFinite) || top < bottom) return false;
+      // A setup remains actionable while price is above a long POI (waiting)
+      // or trading inside it (mitigation). It is missed only after price
+      // trades through the far edge. Short setups are symmetric.
+      if (setup.direction === 'long' && quote.ask < bottom) return false;
+      if (setup.direction === 'short' && quote.bid > top) return false;
+    } else {
+      // Compatibility for setups produced by older/custom engines without POI bounds.
+      if (setup.direction === 'long' && quote.ask < setup.entry) return false;
+      if (setup.direction === 'short' && quote.bid > setup.entry) return false;
     }
-    return quote.bid <= setup.entry && quote.ask < setup.stop && quote.ask > firstTarget;
+    if (setup.direction === 'long') {
+      return quote.bid > setup.stop && quote.bid < firstTarget;
+    }
+    return quote.ask < setup.stop && quote.ask > firstTarget;
   });
 
   const liveCandidates = candidates.filter((candidate) => {
