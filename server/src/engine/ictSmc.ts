@@ -275,8 +275,11 @@ function findZones(candles: EngineCandle[], structure: InternalStructure[]): Int
 
   for (let i = 0; i < candles.length - 2; i += 1) {
     const first = candles[i];
+    const middle = candles[i + 1];
     const third = candles[i + 2];
-    if (first.high < third.low) {
+    // Arcametra's bullish FVG rule: the third candle must close below
+    // the middle candle's high. A wick gap alone is not sufficient.
+    if (first.high < third.low && third.close < middle.high) {
       zones.push({
         type: 'fvg',
         top: roundPrice(third.low),
