@@ -119,6 +119,7 @@ export function scanProjectedEntries(
             distance: Math.abs(currentPrice - entry),
             snapshotPrice: currentPrice,
             snapshotAt,
+            snapshotSource,
             reasons: [
               `Projected 62–79% retracement band from recent ${timeframe} swing extremes.`,
               'Impulse-leg quality is not independently confirmed; treat this as a watch zone.',
