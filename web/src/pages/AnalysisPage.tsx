@@ -103,6 +103,10 @@ export function AnalysisPage() {
       }
       setOverview(null);
       setAnalysisResponse(null);
+      setLiveSetups(null);
+      setLiveCandidates(null);
+      setLiveScanStatus('idle');
+      setLiveScannedAt(null);
     } finally {
       setLoading(false);
     }
@@ -111,7 +115,7 @@ export function AnalysisPage() {
   // Refresh setup discovery only while this analysis screen is mounted and visible.
   // Refresh requests are quota-free and never save a second analysis.
   useEffect(() => {
-    if (!analysisResponse) return;
+    if (!analysisResponse || loading) return;
     let active = true;
     let inFlight = false;
     const poll = async () => {
@@ -146,7 +150,7 @@ export function AnalysisPage() {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [accessToken, analysisResponse?.analysis.id, selectedMarketKey, selectedTimeframe]);
+  }, [accessToken, analysisResponse?.analysis.id, selectedMarketKey, selectedTimeframe, loading]);
 
   const handleMarketChange = (marketKey: string) => {
     // Clear overview when switching markets
@@ -591,7 +595,7 @@ export function AnalysisPage() {
               {entryModelCandidates.length > 0 ? (
                 <div className="flex flex-col gap-2 mt-2">
                   {entryModelCandidates.map((candidate) => (
-                    <div key={candidate.model} className="border-t border-dark-outline-variant/40 pt-2">
+                    <div key={`${candidate.model}-${candidate.direction}-${candidate.entryZone?.bottom ?? 'none'}-${candidate.entryZone?.top ?? 'none'}`} className="border-t border-dark-outline-variant/40 pt-2">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="font-label text-label-sm text-dark-on-surface">{candidate.label}</p>
