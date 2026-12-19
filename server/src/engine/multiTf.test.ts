@@ -7,6 +7,7 @@ import assert from 'node:assert';
 import type { EngineCandle } from './ictSmc.js';
 import {
   aggregateCandlesToTimeframe,
+  aggregateCandles1mTo5m,
   runMultiTfAnalysis,
   getCachedMultiTfAnalysis,
   setCachedMultiTfAnalysis,
@@ -39,6 +40,27 @@ function createCandles15m(count: number, basePrice = 2000): EngineCandle[] {
   }
   return candles;
 }
+
+describe('aggregateCandles1mTo5m', () => {
+  it('aggregates only complete five-candle buckets', () => {
+    const start = Date.UTC(2025, 0, 1);
+    const candles = Array.from({ length: 12 }, (_, index) => ({
+      ts: new Date(start + index * 60_000),
+      open: 100 + index,
+      high: 102 + index,
+      low: 99 + index,
+      close: 101 + index,
+      volume: 10,
+    }));
+    const result = aggregateCandles1mTo5m(candles);
+    assert.equal(result.length, 2);
+    assert.equal(result[0].open, 100);
+    assert.equal(result[0].close, 105);
+    assert.equal(result[0].high, 106);
+    assert.equal(result[0].low, 99);
+    assert.equal(result[0].volume, 50);
+  });
+});
 
 describe('aggregateCandlesToTimeframe', () => {
   it('aggregates 15m to 1h (4 candles per hour)', () => {
