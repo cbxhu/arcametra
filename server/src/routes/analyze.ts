@@ -217,6 +217,17 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
+      // Capture the live quote before candle loading and engine work so the
+      // projected entry map is anchored to the price near the user's click.
+      const requestSnapshotAt = new Date().toISOString();
+      let liveQuote: MarketQuoteInput | undefined;
+      try {
+        const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
+        liveQuote = (await quoteSource([rawSymbol]))[rawSymbol];
+      } catch (quoteError) {
+        console.warn('[analyze] early Biquote quote snapshot unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
+      }
+
       // Fetch 15m source candles (500 bars max for free-tier compliance)
       let sourceCandles15m: EngineCandle[];
       if (deps.getCandles) {
@@ -334,8 +345,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
       let expiredSetupCount = 0;
       try {
-        const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
-        const quote = (await quoteSource([rawSymbol]))[rawSymbol];
+        const quote = liveQuote;
         const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
         const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
         if (marketQuote) {
@@ -374,7 +384,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ?? selectedNativeCandles?.at(-1)?.close
         ?? sourceCandles15m.at(-1)?.close
         ?? Number.NaN;
-      const snapshotAt = requestedOutput.marketQuote?.timestamp ?? new Date().toISOString();
+      const snapshotAt = requestSnapshotAt;
       const projectedEntries = scanProjectedEntries(
         multiTfResult.timeframes,
         snapshotPrice,
