@@ -66,7 +66,7 @@ function classifyFromCandlePath(
 
     // OHLC cannot reveal the order of events inside one candle. Never guess.
     if ((stopHit && targetHit) || (zoneTouched && (stopHit || targetHit))) return 'ambiguous';
-    if (!touched && farEdgeCrossed) return 'invalidated';
+    if (!touched && farEdgeCrossed && zoneTouched) return 'ambiguous';\n    if (!touched && farEdgeCrossed) return 'invalidated';
     if (!touched && targetHit) return 'invalidated'; // target passed before the POI entry
     if (!touched && stopHit) return 'invalidated'; // stop traded before the POI entry
     if (zoneTouched) touched = true;
