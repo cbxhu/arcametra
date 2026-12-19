@@ -14,15 +14,16 @@ export interface ProjectedEntryCandidate {
   snapshotPrice: number;
   snapshotAt: string;
   snapshotSource: 'live_quote' | 'last_closed_candle';
+  priority: 'primary' | 'major' | 'context';
   reasons: string[];
 }
 
 const FORWARD_TIMEFRAMES: Record<string, string[]> = {
   '1m': ['5m', '15m'],
-  '5m': ['15m', '1h'],
-  '15m': ['1h', '4h'],
-  '1h': ['4h', '1d'],
-  '4h': ['1d'],
+  '5m': ['15m'],
+  '15m': [],
+  '1h': [],
+  '4h': [],
   '1d': [],
 };
 
@@ -55,7 +56,11 @@ export function scanProjectedEntries(
   snapshotSource: ProjectedEntryCandidate['snapshotSource'] = 'live_quote',
 ): ProjectedEntryCandidate[] {
   if (!Number.isFinite(currentPrice) || currentPrice <= 0) return [];
-  const sourceTimeframes = FORWARD_TIMEFRAMES[selectedTimeframe] ?? [];
+  // FVG/OTE watch zones come from the next execution-context timeframes.
+  // Order blocks are deliberately sourced ONLY from 1H and 4H, regardless
+  // of the user's selected execution timeframe.
+  const forwardTimeframes = FORWARD_TIMEFRAMES[selectedTimeframe] ?? [];
+  const sourceTimeframes = [...new Set([...forwardTimeframes, '1h', '4h'])];
   const candidates: ProjectedEntryCandidate[] = [];
 
   for (const timeframe of sourceTimeframes) {
@@ -63,7 +68,7 @@ export function scanProjectedEntries(
     if (!output) continue;
 
     for (const zone of output.zones) {
-      if (zone.mitigated || (zone.direction !== 'long' && zone.direction !== 'short')) continue;
+      if (zone.mitigated || (zone.direction !== 'long' && zone.direction !== 'short')) continue;\n      const isOrderBlock = zone.type === 'ob';\n      if (isOrderBlock && timeframe !== '1h' && timeframe !== '4h') continue;\n      if (!isOrderBlock && !forwardTimeframes.includes(timeframe)) continue;
       const status = classifyZone(zone, currentPrice);
       if (!status) continue;
       const entry = (zone.top + zone.bottom) / 2;
@@ -81,8 +86,9 @@ export function scanProjectedEntries(
         snapshotPrice: currentPrice,
         snapshotAt,
         snapshotSource,
+        priority: isOrderBlock ? (timeframe === '1h' ? 'primary' : 'major') : 'context',
         reasons: [
-          `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}.`,
+          isOrderBlock && timeframe === '1h'\n            ? `Primary 1H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; prioritized for trade-entry planning.`\n            : isOrderBlock\n              ? `Major 4H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; higher-timeframe structural zone.`\n              : `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}.`,
           status === 'at_price'
             ? 'The live quote is inside this zone; lower-timeframe confirmation is still required.'
             : 'The zone is ahead of price in the expected retracement direction; it is a pending scenario, not an active trade.',
@@ -120,6 +126,7 @@ export function scanProjectedEntries(
             snapshotPrice: currentPrice,
             snapshotAt,
             snapshotSource,
+            priority: 'context',
             reasons: [
               `Projected 62–79% retracement band from recent ${timeframe} swing extremes.`,
               'Impulse-leg quality is not independently confirmed; treat this as a watch zone.',
@@ -130,7 +137,6 @@ export function scanProjectedEntries(
     }
   }
 
-  return candidates
-    .sort((a, b) => (a.status === b.status ? a.distance - b.distance : a.status === 'at_price' ? -1 : 1))
+  const priorityRank = { primary: 0, major: 1, context: 2 } as const;\n  return candidates\n    .sort((a, b) => (a.status === b.status\n      ? priorityRank[a.priority] - priorityRank[b.priority] || a.distance - b.distance\n      : a.status === 'at_price' ? -1 : 1))
     .slice(0, 12);
 }
