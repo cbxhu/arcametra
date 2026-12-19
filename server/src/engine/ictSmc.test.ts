@@ -88,7 +88,7 @@ test('detects bullish and bearish FVGs and accurately tracks filled status', () 
   const bullishOpen = [
     candle(0, 100, 101, 99, 100),
     candle(1, 100, 106, 100, 105),
-    candle(2, 105, 109, 104, 108), // c0.high (101) < c2.low (104) -> FVG [101, 104]
+    candle(2, 105, 109, 104, 105.5), // c0.high (101) < c2.low (104), and c2.close < c1.high -> valid FVG [101, 104]
   ];
   const openRes = analyzeIctSmc('BTCUSDT', '15m', bullishOpen, 1);
   const fvg = openRes.zones.find((z) => z.type === 'fvg' && z.direction === 'long');
