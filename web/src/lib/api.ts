@@ -163,6 +163,7 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  entryModelCandidates?: EntryModelCandidate[];
 }
 
 export interface CandlesResponse {
