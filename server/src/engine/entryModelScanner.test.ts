@@ -83,3 +83,38 @@ test('stale sweeps and directionless CHoCH do not confirm the sweep-MSS-FVG mode
   const candidates = scanEntryModels(candles, output);
   assert.equal(candidates.some((candidate) => candidate.model === 'sweep_mss_fvg' && candidate.status === 'confirmed'), false);
 });
+
+
+test('unmitigated FVG and OB zones surface as developing candidates before a retest', () => {
+  const candles = [
+    candle(0, 10, 10.2, 9.8, 10.1),
+    candle(1, 10.1, 10.3, 9.9, 10.2),
+    candle(2, 10.2, 10.4, 10.0, 10.3),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    zones: [
+      { type: 'fvg', direction: 'long', top: 10.0, bottom: 9.8, mitigated: false, startTs: candles[0].ts.toISOString() },
+      { type: 'ob', direction: 'long', top: 9.9, bottom: 9.7, mitigated: false, startTs: candles[0].ts.toISOString() },
+    ],
+  };
+  const candidates = scanEntryModels(candles, output);
+  assert.equal(candidates.find(c => c.model === 'fvg_mitigation')?.status, 'developing');
+  assert.equal(candidates.find(c => c.model === 'ob_retest')?.status, 'developing');
+});
+
+test('a recent sweep without MSS is surfaced as developing, never confirmed', () => {
+  const candles = [
+    candle(0, 10, 10.5, 9.8, 10.1),
+    candle(1, 10.1, 10.3, 9.7, 9.9),
+    candle(2, 9.9, 10.0, 9.4, 9.8),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    liquidity: [{ price: 9.5, swept: true }],
+  };
+  const candidate = scanEntryModels(candles, output).find(c => c.model === 'sweep_mss_fvg');
+  assert.ok(candidate);
+  assert.equal(candidate.status, 'developing');
+  assert.match(candidate.reasons.join(' '), /Waiting for a same-direction MSS/);
+});
