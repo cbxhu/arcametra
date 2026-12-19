@@ -52,6 +52,32 @@ export interface MultiTfResult {
  * Aggregate lower-timeframe candles to a higher timeframe.
  * Uses standard OHLCV aggregation: open=first, high=max, low=min, close=last, volume=sum.
  */
+/** Aggregate only complete five-minute buckets from closed 1m candles. */
+export function aggregateCandles1mTo5m(sourceCandles: EngineCandle[]): EngineCandle[] {
+  if (sourceCandles.length === 0) return [];
+  const buckets = new Map<number, EngineCandle[]>();
+  for (const candle of sourceCandles) {
+    const key = Math.floor(candle.ts.getTime() / 300_000) * 300_000;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(candle);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.entries()]
+    .filter(([, bucket]) => bucket.length === 5)
+    .map(([key, bucket]) => {
+      bucket.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+      return {
+        ts: new Date(key),
+        open: bucket[0].open,
+        high: Math.max(...bucket.map((c) => c.high)),
+        low: Math.min(...bucket.map((c) => c.low)),
+        close: bucket[bucket.length - 1].close,
+        volume: bucket.reduce((sum, c) => sum + c.volume, 0),
+      };
+    })
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+}
+
 export function aggregateCandlesToTimeframe(
   sourceCandles: EngineCandle[],
   targetTimeframe: SupportedTimeframe,
@@ -156,6 +182,10 @@ export function runMultiTfAnalysis(
   // 15m has no HTF (it's the base), 1h uses 4h, 4h uses 1d, 1d uses 1d
   const outputs = new Map<string, EngineOutput>();
   const recent1m = options?.sourceCandles1m?.slice(-cappedLookback) ?? [];
+  const recent5m = aggregateCandles1mTo5m(recent1m).slice(-cappedLookback);
+  if (recent5m.length > 0) {
+    outputs.set('5m', analyzeIctSmcWithHtfBias(symbol, '5m', recent5m, recent15m, swingSize, newsEvents, nowTime, false));
+  }
   if (recent1m.length > 0) {
     outputs.set('1m', analyzeIctSmcWithHtfBias(symbol, '1m', recent1m, recent15m, swingSize, newsEvents, nowTime, false));
   }
@@ -181,6 +211,7 @@ export function runMultiTfAnalysis(
   // Build candles map for marker extraction
   const candlesMap = new Map<string, EngineCandle[]>([
     ...(recent1m.length > 0 ? [['1m', recent1m] as [string, EngineCandle[]]] : []),
+    ...(recent5m.length > 0 ? [['5m', recent5m] as [string, EngineCandle[]]] : []),
     ...(recent15m.length > 0 ? [['15m', recent15m] as [string, EngineCandle[]]] : []),
     ['1h', candles1h],
     ['4h', candles4h],

@@ -138,6 +138,7 @@ export function AnalysisPage() {
     .sort((left, right) => left.confirmedAt.localeCompare(right.confirmedAt));
   const selectedSetups = selectedOutput?.setups ?? [];
   const entryModelCandidates = selectedOutput?.entryModelCandidates ?? [];
+  const projectedEntries = analysisResponse?.multiTf?.projectedEntries ?? [];
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
@@ -482,7 +483,50 @@ export function AnalysisPage() {
 
             <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-label text-label-sm text-dark-on-surface">5 · Independent entry-model scan</span>
+                <span className="font-label text-label-sm text-dark-on-surface">5 · Projected higher-timeframe entries</span>
+                <span className="font-body text-body-xs text-dark-on-surface-variant">Live quote anchored · not trade signals</span>
+              </div>
+              {projectedEntries.length > 0 ? (
+                <div className="flex flex-col gap-2 mt-2">
+                  {projectedEntries.map((candidate) => (
+                    <div key={candidate.id} className="border-t border-dark-outline-variant/40 pt-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-label text-label-sm text-dark-on-surface">
+                            {candidate.label} · {candidate.timeframe}
+                            {candidate.priority === 'primary' ? ' · PRIMARY' : candidate.priority === 'major' ? ' · MAJOR HTF' : ''}
+                          </p>
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">
+                            {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · {candidate.snapshotSource === 'live_quote' ? 'Live quote' : 'Last closed candle'} {formatPrice(candidate.snapshotPrice)} · {formatTime(candidate.snapshotAt)}
+                          </p>
+                        </div>
+                        <Badge variant={candidate.status === 'at_price' ? 'status-active' : 'usage'}>
+                          {candidate.status === 'at_price' ? 'At current price' : 'Pending'}
+                        </Badge>
+                      </div>
+                      <p className="font-body text-body-xs text-dark-on-surface-variant mt-1 tabular-nums">
+                        Entry zone {formatPrice(candidate.entryZone.bottom)} – {formatPrice(candidate.entryZone.top)}
+                        {' · Invalidation '}{formatPrice(candidate.invalidation)}
+                        {candidate.target !== null ? ` · Target ${formatPrice(candidate.target)}` : ''}
+                      </p>
+                      <ul className="mt-1 list-disc pl-4">
+                        {candidate.reasons.map((reason, index) => (
+                          <li key={index} className="font-body text-body-xs text-dark-on-surface-variant">{reason}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  No unmitigated higher-timeframe entry zones are currently positioned at or ahead of price. The scanner will not invent a future setup.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-label text-label-sm text-dark-on-surface">6 · Independent entry-model scan</span>
                 <span className="font-body text-body-xs text-dark-on-surface-variant">Rank score is not win probability</span>
               </div>
               {entryModelCandidates.length > 0 ? (

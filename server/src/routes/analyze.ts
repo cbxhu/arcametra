@@ -9,6 +9,7 @@ import {
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -87,6 +88,7 @@ interface AnalyzeResponse {
   multiTf?: {
     timeframes: Record<string, EngineOutput>;
     markers: Record<string, EngineMarker[]>;
+    projectedEntries: ProjectedEntryCandidate[];
     meta: MultiTfResult['meta'];
     // Top-down liquidity model
     fractal: MultiTfResult['fractal'];
@@ -215,6 +217,17 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
+      // Capture the live quote before candle loading and engine work so the
+      // projected entry map is anchored to the price near the user's click.
+      const requestSnapshotAt = new Date().toISOString();
+      let liveQuote: MarketQuoteInput | undefined;
+      try {
+        const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
+        liveQuote = (await quoteSource([rawSymbol]))[rawSymbol];
+      } catch (quoteError) {
+        console.warn('[analyze] early Biquote quote snapshot unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
+      }
+
       // Fetch 15m source candles (500 bars max for free-tier compliance)
       let sourceCandles15m: EngineCandle[];
       if (deps.getCandles) {
@@ -332,11 +345,10 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Biquote currently provides bid/ask prices only, not multi-level DOM sizes.
       let expiredSetupCount = 0;
       try {
-        const quoteSource = deps.getLatestQuote ?? fetchBiquoteLatest;
-        const quote = (await quoteSource([rawSymbol]))[rawSymbol];
+        const quote = liveQuote;
         const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
         const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
-        if (marketQuote) {
+        if (marketQuote && quote) {
           requestedOutput.marketQuote = marketQuote;
           // Do not present a setup as actionable after its first target or stop
           // has already been traded by the live market.
@@ -365,6 +377,24 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
       }
 
+      // Project higher-timeframe POIs against the fresh quote captured for this
+      // request. This is intentionally computed after the cached structure scan
+      // so a warm structure cache never freezes the live entry snapshot.
+      const freshQuote = requestedOutput.marketQuote &&
+        (requestedOutput.marketQuote.status === 'normal' || requestedOutput.marketQuote.status === 'wide')
+        ? requestedOutput.marketQuote
+        : null;
+      const lastClosedCandle = selectedNativeCandles?.at(-1) ?? sourceCandles15m.at(-1);
+      const snapshotPrice = freshQuote?.mid ?? lastClosedCandle?.close ?? Number.NaN;
+      const snapshotAt = freshQuote ? requestSnapshotAt : lastClosedCandle?.ts.toISOString() ?? requestSnapshotAt;
+      const projectedEntries = scanProjectedEntries(
+        multiTfResult.timeframes,
+        snapshotPrice,
+        rawTimeframe,
+        snapshotAt,
+        freshQuote ? 'live_quote' : 'last_closed_candle',
+      );
+
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
 
@@ -385,6 +415,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ),
         fractal: multiTfResult.fractal,
         marketQuote: requestedOutput.marketQuote ?? null,
+        projectedEntries,
         volumeAnalysis: requestedOutput.volumeAnalysis ?? null,
         liquidity: {
           pools: multiTfResult.liquidity.liquidityPools.slice(0, 40),
@@ -404,6 +435,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const resultJson = {
         ...requestedOutput,
         markers: requestedMarkers,
+        projectedEntries,
         multiTfMeta: {
           lastCandleTime: Object.fromEntries(multiTfResult.meta.lastCandleTime),
           cpuTimeMs: multiTfResult.meta.cpuTimeMs,
@@ -497,6 +529,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             ]),
           ),
           markers: Object.fromEntries(multiTfResult.markers),
+          projectedEntries,
           meta: multiTfResult.meta,
           fractal: multiTfResult.fractal,
           liquidity: {

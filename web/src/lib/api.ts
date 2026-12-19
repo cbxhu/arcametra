@@ -199,6 +199,24 @@ export interface MultiTfTimeframeOutput {
   entryModelCandidates?: EntryModelCandidate[];
 }
 
+export interface ProjectedEntryCandidate {
+  id: string;
+  model: 'fvg' | 'order_block' | 'ote';
+  label: string;
+  timeframe: string;
+  direction: 'long' | 'short';
+  status: 'at_price' | 'pending';
+  entryZone: { top: number; bottom: number };
+  invalidation: number;
+  target: number | null;
+  distance: number;
+  snapshotPrice: number;
+  snapshotAt: string;
+  snapshotSource: 'live_quote' | 'last_closed_candle';
+  priority: 'primary' | 'major' | 'context';
+  reasons: string[];
+}
+
 export interface EngineMarker {
   id: string;
   kind: string;
@@ -298,6 +316,7 @@ export interface MultiTfFractal {
 export interface MultiTfResult {
   timeframes: Record<string, MultiTfTimeframeOutput>;
   markers: Record<string, EngineMarker[]>;
+  projectedEntries: ProjectedEntryCandidate[];
   meta: MultiTfMeta;
   liquidity: MultiTfLiquidity;
   fractal: MultiTfFractal;
