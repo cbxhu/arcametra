@@ -212,6 +212,7 @@ export interface ProjectedEntryCandidate {
   distance: number;
   snapshotPrice: number;
   snapshotAt: string;
+  snapshotSource: 'live_quote' | 'last_closed_candle';
   reasons: string[];
 }
 
