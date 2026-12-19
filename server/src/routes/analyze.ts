@@ -351,28 +351,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
         if (marketQuote && quote) {
           requestedOutput.marketQuote = marketQuote;
-          // Do not present a setup as actionable after its first target or stop
-          // has already been traded by the live market.
-          const expired = requestedOutput.setups.filter((setup) => {
-            const firstTarget = setup.targets[0];
-            if (!Number.isFinite(firstTarget)) return false;
-            return setup.direction === 'long'
-              ? quote.mid >= firstTarget || quote.mid <= setup.stop
-              : quote.mid <= firstTarget || quote.mid >= setup.stop;
-          });
-          if (expired.length > 0) {
-            expiredSetupCount = expired.length;
-            requestedOutput.setups = requestedOutput.setups.filter((setup) => !expired.includes(setup));
-            console.info(
-              `[analyze] removed expired setups symbol=${rawSymbol} timeframe=${rawTimeframe} count=${expired.length} livePrice=${quote.mid}`,
-            );
-          }
           // Reject entries that have already been crossed, invalidated, or
           // reached their first target. This uses side-aware bid/ask prices.
           const liveScan = filterLiveSetups(
             requestedOutput.setups,
             requestedOutput.entryModelCandidates ?? [],
             marketQuote,
+            rawTimeframe,
+            selectedNativeCandles ?? sourceCandles15m,
           );
           requestedOutput.setups = liveScan.setups;
           requestedOutput.entryModelCandidates = liveScan.candidates;
@@ -658,7 +644,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const output = deps.runEngine
         ? deps.runEngine(symbol, timeframe, candles)
         : analyzeIctSmc(symbol, timeframe, candles);
-      const scan = filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote);
+      const scan = filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe, candles);
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
         symbol,
@@ -670,6 +656,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         entryModelCandidates: scan.candidates,
         rejectedSetups: scan.rejectedSetups,
         rejectedCandidates: scan.rejectedCandidates,
+        setupLifecycle: scan.lifecycle,
       });
     } catch (err) {
       console.error('[analyze/refresh] live setup scan failed:', err instanceof Error ? err.message : err);

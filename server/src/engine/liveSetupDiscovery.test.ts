@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { filterLiveSetups } from './liveSetupDiscovery.js';
-import type { EngineMarketQuote, EngineSetup } from './ictSmc.js';
+import type { EngineCandle, EngineMarketQuote, EngineSetup } from './ictSmc.js';
 import type { EntryModelCandidate } from './entryModelScanner.js';
 
 const quote = (bid: number, ask: number, status: EngineMarketQuote['status'] = 'normal'): EngineMarketQuote => ({
@@ -10,7 +10,7 @@ const quote = (bid: number, ask: number, status: EngineMarketQuote['status'] = '
 });
 const setup = (direction: 'long' | 'short', entry: number, stop: number, target: number): EngineSetup => ({
   direction, entry,
-  entryZone: direction === 'long' ? { bottom: entry - 2, top: entry + 2 } : { bottom: entry - 2, top: entry + 2 },
+  entryZone: { bottom: entry - 2, top: entry + 2 },
   stop, targets: [target], rr: 2, confidence: 80, postNews: false,
 });
 const candidate = (direction: 'long' | 'short', bottom: number, top: number, invalidation: number, target: number): EntryModelCandidate => ({
@@ -19,47 +19,118 @@ const candidate = (direction: 'long' | 'short', bottom: number, top: number, inv
 });
 
 describe('filterLiveSetups', () => {
-  it('keeps unpassed long and short entries and rejects entries already crossed', () => {
+  it('keeps pending long and short setups and rejects already crossed legacy entries', () => {
     const result = filterLiveSetups([
       setup('long', 100, 95, 110),
       setup('short', 110, 115, 100),
-      setup('long', 105, 95, 110),
-      setup('short', 95, 105, 90),
+      { ...setup('long', 105, 95, 110), entryZone: undefined },
+      { ...setup('short', 95, 105, 90), entryZone: undefined },
     ], [], quote(99.9, 100.1));
     assert.equal(result.setups.length, 2);
     assert.equal(result.rejectedSetups, 2);
   });
 
-  it('keeps long and short setups while price retraces into their POI', () => {
+  it('keeps long and short setups while price retraces into their POI and marks them touched', () => {
     const result = filterLiveSetups([
       { ...setup('long', 100, 95, 110), entryZone: { bottom: 98, top: 102 } },
       { ...setup('short', 100, 105, 90), entryZone: { bottom: 98, top: 102 } },
     ], [], quote(99.9, 100.1));
     assert.equal(result.setups.length, 2);
-    assert.equal(result.rejectedSetups, 0);
+    assert.deepEqual(result.lifecycle.map((item) => item.status), ['poi_touched', 'poi_touched']);
   });
 
-  it('rejects setups only after price has traded through the far side of the POI', () => {
+  it('marks a POI invalidated only after price trades through its far edge', () => {
     const result = filterLiveSetups([
       { ...setup('long', 100, 95, 110), entryZone: { bottom: 98, top: 102 } },
       { ...setup('short', 100, 105, 90), entryZone: { bottom: 98, top: 102 } },
     ], [], quote(97.8, 97.9));
     assert.equal(result.setups.length, 1);
     assert.equal(result.setups[0].direction, 'short');
+    assert.equal(result.lifecycle[0].status, 'invalidated');
+    assert.equal(result.lifecycle[1].status, 'pending');
   });
 
-  it('rejects setups whose stop or first target has already traded', () => {
+  it('records stop and target hits as terminal lifecycle states', () => {
     const result = filterLiveSetups([
       setup('long', 100, 95, 110),
       setup('short', 100, 105, 90),
     ], [], quote(110.1, 110.2));
     assert.equal(result.setups.length, 0);
+    assert.deepEqual(result.lifecycle.map((item) => item.status), ['target_hit', 'stop_hit']);
+    assert.ok(result.lifecycle.every((item) => item.terminal));
   });
 
-  it('rejects stale/closed quotes instead of falling back to an old candle price', () => {
+  it('expires setups after twelve bars of their selected timeframe', () => {
+    const formedAt = '2026-12-19T00:00:00.000Z';
+    const expiredQuote = {
+      ...quote(100, 100.1),
+      timestamp: '2026-12-19T00:13:00.000Z',
+    };
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt },
+    ], [], expiredQuote, '1m');
+    assert.equal(result.setups.length, 0);
+    assert.equal(result.lifecycle[0].status, 'expired');
+    assert.equal(result.lifecycle[0].terminal, true);
+  });
+
+  it('does not expire a setup early on a slower selected timeframe', () => {
+    const formedAt = '2026-12-19T00:00:00.000Z';
+    const currentQuote = {
+      ...quote(103, 103.1),
+      timestamp: '2026-12-19T02:00:00.000Z',
+    };
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt },
+    ], [], currentQuote, '15m');
+    assert.equal(result.setups.length, 1);
+    assert.equal(result.lifecycle[0].status, 'pending');
+  });
+
+  it('marks setups unavailable rather than using an old candle price when quote is stale/closed', () => {
     const result = filterLiveSetups([setup('long', 100, 95, 110)], [], quote(100, 100.1, 'closed'));
     assert.equal(result.setups.length, 0);
-    assert.equal(result.rejectedSetups, 1);
+    assert.equal(result.lifecycle[0].status, 'unavailable');
+    assert.equal(result.lifecycle[0].terminal, false);
+  });
+
+  it('remembers a POI touch after price has bounced away from the zone', () => {
+    const formedAt = '2026-12-19T11:55:00.000Z';
+    const candles: EngineCandle[] = [{
+      ts: new Date('2026-12-19T11:56:00.000Z'),
+      open: 104, high: 105, low: 99, close: 103, volume: 1,
+    }];
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt, entryZone: { bottom: 98, top: 102 } },
+    ], [], quote(103.9, 104.1), '1m', candles);
+    assert.equal(result.lifecycle[0].status, 'poi_touched');
+    assert.equal(result.setups.length, 1);
+  });
+
+  it('marks a setup invalidated when the candle path trades through the far POI edge', () => {
+    const formedAt = '2026-12-19T11:55:00.000Z';
+    const candles: EngineCandle[] = [{
+      ts: new Date('2026-12-19T11:56:00.000Z'),
+      open: 104, high: 105, low: 97, close: 99, volume: 1,
+    }];
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt, entryZone: { bottom: 98, top: 102 } },
+    ], [], quote(99.9, 100.1), '1m', candles);
+    assert.equal(result.lifecycle[0].status, 'invalidated');
+    assert.equal(result.setups.length, 0);
+  });
+
+  it('does not guess the order when a candle touches the POI and stop in the same bar', () => {
+    const formedAt = '2026-12-19T11:55:00.000Z';
+    const candles: EngineCandle[] = [{
+      ts: new Date('2026-12-19T11:56:00.000Z'),
+      open: 104, high: 105, low: 94, close: 99, volume: 1,
+    }];
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt, entryZone: { bottom: 98, top: 102 } },
+    ], [], quote(99.9, 100.1), '1m', candles);
+    assert.equal(result.lifecycle[0].status, 'ambiguous');
+    assert.equal(result.setups.length, 0);
   });
 
   it('removes POIs already traversed or invalidated while preserving valid developing zones', () => {
