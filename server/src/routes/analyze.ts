@@ -45,6 +45,7 @@ import { getCalendarSnapshotWithSupabaseFallback, type CalendarEvent } from '../
 import {
   consumeLiveSessionQuota,
   getLiveSessionQuota,
+  releaseLiveSessionQuota,
   type LiveSessionQuotaInfo,
 } from '../lib/liveSessionQuota.js';
 
