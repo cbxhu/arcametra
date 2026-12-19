@@ -215,16 +215,16 @@ export function classifyMarketDataStatus(
   config: MarketConfig,
   candleAgeMinutes: number,
   providerMarketState?: string,
+  now: Date = new Date(),
 ): 'ok' | 'stale' | 'market_closed' {
   const providerClosed = providerMarketState?.trim().toLowerCase() === 'closed';
-  if (providerClosed || isMarketClosed(config)) return 'market_closed';
+  if (providerClosed || isMarketClosed(config, now)) return 'market_closed';
   return candleAgeMinutes > 45 ? 'stale' : 'ok';
 }
 
-function isMarketClosed(config: MarketConfig): boolean {
+function isMarketClosed(config: MarketConfig, now: Date = new Date()): boolean {
   if (!config.usesTwelveData) return false; // Crypto is 24/7
 
-  const now = new Date();
   const day = now.getUTCDay(); // 0 = Sun, 6 = Sat
   const hour = now.getUTCHours();
 
