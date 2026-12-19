@@ -147,8 +147,18 @@ export function scanEntryModels(
   const shortMss = !!latestShortChoch && structureIsRecent(latestShortChoch) && last.close < latestShortChoch.price;
   const longFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'long' && !z.mitigated);
   const shortFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'short' && !z.mitigated);
-  const longObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'long' && !z.mitigated);
-  const shortObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'short' && !z.mitigated);
+  const allLongObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'long');
+  const allShortObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'short');
+  const longObs = allLongObs.filter((z) => !z.mitigated);
+  const shortObs = allShortObs.filter((z) => !z.mitigated);
+  const recentLongSweepCandle = [...recentBars].reverse().find((c) =>
+    output.liquidity.some((pool) => pool.swept && c.low < pool.price && c.close > pool.price));
+  const recentShortSweepCandle = [...recentBars].reverse().find((c) =>
+    output.liquidity.some((pool) => pool.swept && c.high > pool.price && c.close < pool.price));
+  const longMssAfterSweep = longMss && !!recentLongSweepCandle &&
+    !!latestLongChoch && latestLongChoch.ts >= recentLongSweepCandle.ts.toISOString();
+  const shortMssAfterSweep = shortMss && !!recentShortSweepCandle &&
+    !!latestShortChoch && latestShortChoch.ts >= recentShortSweepCandle.ts.toISOString();
   const touched = (z: { top: number; bottom: number }) => last.low <= z.top && last.high >= z.bottom;
   const overlap = (a: { top: number; bottom: number }, b: { top: number; bottom: number }) =>
     Math.max(a.bottom, b.bottom) <= Math.min(a.top, b.top);
@@ -158,9 +168,9 @@ export function scanEntryModels(
   const shortOb = [...shortObs].reverse().find(touched);
 
   // 1. Liquidity sweep → MSS → FVG retracement.
-  if (recentLongSweep && longMss && longFvg) add(results, 'sweep_mss_fvg', 'long', 'confirmed', 82, longFvg, Math.min(...bars.slice(-5).map(c => c.low)), output, ['A liquidity pool has been swept.', 'Bullish CHoCH/MSS is present.', 'Price has revisited a bullish FVG.']);
-  else if ((recentLongSweep && longMss) || (recentShortSweep && shortMss)) {
-    const direction = recentLongSweep && longMss ? 'long' : 'short';
+  if (recentLongSweep && longMssAfterSweep && longFvg) add(results, 'sweep_mss_fvg', 'long', 'confirmed', 82, longFvg, Math.min(...bars.slice(-5).map(c => c.low)), output, ['A liquidity pool has been swept.', 'Bullish CHoCH/MSS is present.', 'Price has revisited a bullish FVG.']);
+  else if ((recentLongSweep && longMssAfterSweep) || (recentShortSweep && shortMssAfterSweep)) {
+    const direction = recentLongSweep && longMssAfterSweep ? 'long' : 'short';
     const zone = direction === 'long' ? longFvg : shortFvg;
     add(results, 'sweep_mss_fvg', direction, 'developing', 58, zone ?? null, null, output, ['Sweep and structure shift detected.', 'Waiting for a same-direction FVG retracement.']);
   }
@@ -196,8 +206,8 @@ export function scanEntryModels(
 
   // 6. Breaker retest: a failed bearish OB flips to support, and
   // a failed bullish OB flips to resistance.
-  const brokenBullOb = shortObs.find(z => prev.close > z.top && last.low <= z.top && last.close > z.top);
-  const brokenBearOb = longObs.find(z => prev.close < z.bottom && last.high >= z.bottom && last.close < z.bottom);
+  const brokenBullOb = allShortObs.find(z => prev.close > z.top && last.low <= z.top && last.close > z.top);
+  const brokenBearOb = allLongObs.find(z => prev.close < z.bottom && last.high >= z.bottom && last.close < z.bottom);
   if (brokenBullOb) add(results, 'breaker_retest', 'long', 'developing', 61, brokenBullOb, brokenBullOb.bottom, output, ['Price reclaimed a former bearish boundary.', 'A follow-up retest is still required.']);
   if (brokenBearOb) add(results, 'breaker_retest', 'short', 'developing', 61, brokenBearOb, brokenBearOb.top, output, ['Price lost a former bullish boundary.', 'A follow-up retest is still required.']);
 
@@ -212,9 +222,9 @@ export function scanEntryModels(
   const rangeHigh = Math.max(...range.map(c => c.high));
   const rangeLow = Math.min(...range.map(c => c.low));
   if (last.high > rangeHigh && last.close < rangeHigh)
-    add(results, 'turtle_soup', 'short', shortMss ? 'confirmed' : 'developing', shortMss ? 75 : 52, { top: last.high, bottom: rangeHigh }, last.high, output, ['Price ran above the recent range high and closed back below it.', shortMss ? 'Bearish structure shift confirmed.' : 'Waiting for bearish MSS.']);
+    add(results, 'turtle_soup', 'short', shortMssAfterSweep ? 'confirmed' : 'developing', shortMssAfterSweep ? 75 : 52, { top: last.high, bottom: rangeHigh }, last.high, output, ['Price ran above the recent range high and closed back below it.', shortMssAfterSweep ? 'Bearish structure shift followed the sweep.' : 'Waiting for bearish MSS after the sweep.']);
   if (last.low < rangeLow && last.close > rangeLow)
-    add(results, 'turtle_soup', 'long', longMss ? 'confirmed' : 'developing', longMss ? 75 : 52, { top: rangeLow, bottom: last.low }, last.low, output, ['Price ran below the recent range low and closed back above it.', longMss ? 'Bullish structure shift confirmed.' : 'Waiting for bullish MSS.']);
+    add(results, 'turtle_soup', 'long', longMssAfterSweep ? 'confirmed' : 'developing', longMssAfterSweep ? 75 : 52, { top: rangeLow, bottom: last.low }, last.low, output, ['Price ran below the recent range low and closed back above it.', longMssAfterSweep ? 'Bullish structure shift followed the sweep.' : 'Waiting for bullish MSS after the sweep.']);
 
   // 9. Silver Bullet session windows in New York local time (DST-aware). 
   const inSilverBulletWindow = isSilverBulletWindow(last.ts);
