@@ -9,6 +9,7 @@ import {
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -87,6 +88,7 @@ interface AnalyzeResponse {
   multiTf?: {
     timeframes: Record<string, EngineOutput>;
     markers: Record<string, EngineMarker[]>;
+    projectedEntries: ProjectedEntryCandidate[];
     meta: MultiTfResult['meta'];
     // Top-down liquidity model
     fractal: MultiTfResult['fractal'];
@@ -365,6 +367,21 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
       }
 
+      // Project higher-timeframe POIs against the fresh quote captured for this
+      // request. This is intentionally computed after the cached structure scan
+      // so a warm structure cache never freezes the live entry snapshot.
+      const snapshotPrice = requestedOutput.marketQuote?.mid
+        ?? selectedNativeCandles?.at(-1)?.close
+        ?? sourceCandles15m.at(-1)?.close
+        ?? Number.NaN;
+      const snapshotAt = requestedOutput.marketQuote?.timestamp ?? new Date().toISOString();
+      const projectedEntries = scanProjectedEntries(
+        multiTfResult.timeframes,
+        snapshotPrice,
+        rawTimeframe,
+        snapshotAt,
+      );
+
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
 
@@ -497,6 +514,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             ]),
           ),
           markers: Object.fromEntries(multiTfResult.markers),
+          projectedEntries,
           meta: multiTfResult.meta,
           fractal: multiTfResult.fractal,
           liquidity: {
