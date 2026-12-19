@@ -60,6 +60,33 @@ describe('filterLiveSetups', () => {
     assert.ok(result.lifecycle.every((item) => item.terminal));
   });
 
+  it('expires setups after twelve bars of their selected timeframe', () => {
+    const formedAt = '2026-12-19T00:00:00.000Z';
+    const expiredQuote = {
+      ...quote(100, 100.1),
+      timestamp: '2026-12-19T00:13:00.000Z',
+    };
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt },
+    ], [], expiredQuote, '1m');
+    assert.equal(result.setups.length, 0);
+    assert.equal(result.lifecycle[0].status, 'expired');
+    assert.equal(result.lifecycle[0].terminal, true);
+  });
+
+  it('does not expire a setup early on a slower selected timeframe', () => {
+    const formedAt = '2026-12-19T00:00:00.000Z';
+    const currentQuote = {
+      ...quote(100, 100.1),
+      timestamp: '2026-12-19T02:00:00.000Z',
+    };
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt },
+    ], [], currentQuote, '15m');
+    assert.equal(result.setups.length, 1);
+    assert.equal(result.lifecycle[0].status, 'pending');
+  });
+
   it('marks setups unavailable rather than using an old candle price when quote is stale/closed', () => {
     const result = filterLiveSetups([setup('long', 100, 95, 110)], [], quote(100, 100.1, 'closed'));
     assert.equal(result.setups.length, 0);
