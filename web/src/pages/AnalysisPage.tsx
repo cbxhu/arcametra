@@ -137,6 +137,7 @@ export function AnalysisPage() {
     .filter((marker) => ['mss', 'cisd', 'bos', 'choch', 'ob', 'fvg', 'breaker'].includes(marker.kind))
     .sort((left, right) => left.confirmedAt.localeCompare(right.confirmedAt));
   const selectedSetups = selectedOutput?.setups ?? [];
+  const entryModelCandidates = selectedOutput?.entryModelCandidates ?? [];
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
@@ -475,6 +476,47 @@ export function AnalysisPage() {
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
                   No qualified {selectedTimeframe} setup. Higher-timeframe liquidity is context, not an entry signal by itself.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-label text-label-sm text-dark-on-surface">5 · Independent entry-model scan</span>
+                <span className="font-body text-body-xs text-dark-on-surface-variant">Rank score is not win probability</span>
+              </div>
+              {entryModelCandidates.length > 0 ? (
+                <div className="flex flex-col gap-2 mt-2">
+                  {entryModelCandidates.map((candidate) => (
+                    <div key={candidate.model} className="border-t border-dark-outline-variant/40 pt-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-label text-label-sm text-dark-on-surface">{candidate.label}</p>
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">
+                            {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · Rank {candidate.score}
+                          </p>
+                        </div>
+                        <Badge variant={candidate.status === 'confirmed' ? 'status-active' : 'usage'}>
+                          {candidate.status === 'confirmed' ? 'Confirmed' : 'Developing'}
+                        </Badge>
+                      </div>
+                      {candidate.entryZone && (
+                        <p className="font-body text-body-xs text-dark-on-surface-variant mt-1 tabular-nums">
+                          Zone {formatPrice(candidate.entryZone.bottom)} – {formatPrice(candidate.entryZone.top)}
+                          {candidate.target !== null ? ` · Target ${formatPrice(candidate.target)}` : ''}
+                        </p>
+                      )}
+                      <ul className="mt-1 list-disc pl-4">
+                        {candidate.reasons.slice(0, 2).map((reason, index) => (
+                          <li key={index} className="font-body text-body-xs text-dark-on-surface-variant">{reason}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  No actionable or developing model candidate on {selectedTimeframe} yet. The scanner does not force a trade.
                 </p>
               )}
             </div>
