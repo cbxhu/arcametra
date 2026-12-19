@@ -33,6 +33,8 @@ export interface EngineStructure {
   type: StructureType;
   price: number;
   ts: string;
+  /** Direction of the break; additive for clients that need directional MSS. */
+  direction?: Direction;
 }
 
 export interface EngineSetup {
@@ -846,7 +848,7 @@ export function analyzeIctSmc(
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
     liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
-    structure: internalStructure.map(({ type, price, ts }) => ({ type, price, ts })),
+    structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
