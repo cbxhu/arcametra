@@ -9,7 +9,9 @@ const quote = (bid: number, ask: number, status: EngineMarketQuote['status'] = '
   timestamp: '2026-12-19T12:00:00.000Z', ageMs: 10, status,
 });
 const setup = (direction: 'long' | 'short', entry: number, stop: number, target: number): EngineSetup => ({
-  direction, entry, stop, targets: [target], rr: 2, confidence: 80, postNews: false,
+  direction, entry,
+  entryZone: direction === 'long' ? { bottom: entry - 2, top: entry + 2 } : { bottom: entry - 2, top: entry + 2 },
+  stop, targets: [target], rr: 2, confidence: 80, postNews: false,
 });
 const candidate = (direction: 'long' | 'short', bottom: number, top: number, invalidation: number, target: number): EntryModelCandidate => ({
   model: 'fvg_mitigation', label: 'FVG mitigation', direction, status: 'confirmed', score: 75,
@@ -26,6 +28,24 @@ describe('filterLiveSetups', () => {
     ], [], quote(99.9, 100.1));
     assert.equal(result.setups.length, 2);
     assert.equal(result.rejectedSetups, 2);
+  });
+
+  it('keeps long and short setups while price retraces into their POI', () => {
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), entryZone: { bottom: 98, top: 102 } },
+      { ...setup('short', 100, 105, 90), entryZone: { bottom: 98, top: 102 } },
+    ], [], quote(99.9, 100.1));
+    assert.equal(result.setups.length, 2);
+    assert.equal(result.rejectedSetups, 0);
+  });
+
+  it('rejects setups only after price has traded through the far side of the POI', () => {
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), entryZone: { bottom: 98, top: 102 } },
+      { ...setup('short', 100, 105, 90), entryZone: { bottom: 98, top: 102 } },
+    ], [], quote(97.8, 97.9));
+    assert.equal(result.setups.length, 1);
+    assert.equal(result.setups[0].direction, 'short');
   });
 
   it('rejects setups whose stop or first target has already traded', () => {
