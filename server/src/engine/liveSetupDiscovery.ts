@@ -1,4 +1,4 @@
-import type { EngineSetup, EngineMarketQuote } from './ictSmc.js';
+import type { EngineCandle, EngineSetup, EngineMarketQuote } from './ictSmc.js';
 import type { EntryModelCandidate } from './entryModelScanner.js';
 
 export type SetupLifecycleStatus =
@@ -8,6 +8,7 @@ export type SetupLifecycleStatus =
   | 'stop_hit'
   | 'target_hit'
   | 'expired'
+  | 'ambiguous'
   | 'unavailable';
 
 export interface SetupLifecycleRecord {
@@ -34,26 +35,78 @@ const TIMEFRAME_MS: Record<string, number> = {
 };
 const MAX_SETUP_AGE_BARS = 12;
 
+function classifyFromCandlePath(
+  setup: EngineSetup,
+  candles: EngineCandle[],
+): SetupLifecycleStatus | null {
+  if (!setup.formedAt || !setup.entryZone) return null;
+  const formedAt = Date.parse(setup.formedAt);
+  if (!Number.isFinite(formedAt)) return null;
+
+  const path = candles.filter((candle) => candle.ts.getTime() > formedAt);
+  if (path.length === 0) return null;
+
+  const { top, bottom } = setup.entryZone;
+  if (![top, bottom, setup.stop, setup.targets[0]].every(Number.isFinite) || top < bottom) {
+    return 'invalidated';
+  }
+
+  let touched = false;
+  for (const candle of path) {
+    const zoneTouched = candle.low <= top && candle.high >= bottom;
+    const farEdgeCrossed = setup.direction === 'long'
+      ? candle.low < bottom
+      : candle.high > top;
+    const stopHit = setup.direction === 'long'
+      ? candle.low <= setup.stop
+      : candle.high >= setup.stop;
+    const targetHit = setup.direction === 'long'
+      ? candle.high >= setup.targets[0]
+      : candle.low <= setup.targets[0];
+
+    // OHLC cannot reveal the order of events inside one candle. Never guess.
+    if ((stopHit && targetHit) || (zoneTouched && (stopHit || targetHit))) return 'ambiguous';
+    if (!touched && farEdgeCrossed) return 'invalidated';
+    if (!touched && targetHit) return 'invalidated'; // target passed before the POI entry
+    if (!touched && stopHit) return 'invalidated'; // stop traded before the POI entry
+    if (zoneTouched) touched = true;
+    if (touched && stopHit) return 'stop_hit';
+    if (touched && targetHit) return 'target_hit';
+  }
+  return touched ? 'poi_touched' : null;
+}
+
 function classifySetup(
   setup: EngineSetup,
   quote: EngineMarketQuote,
   timeframe?: string,
+  candles: EngineCandle[] = [],
 ): SetupLifecycleStatus {
   const firstTarget = setup.targets[0];
   if (!Number.isFinite(setup.entry) || !Number.isFinite(setup.stop) || !Number.isFinite(firstTarget)) {
     return 'invalidated';
   }
 
-  // Use the CHoCH timestamp as setup birth. Twelve bars matches the engine's
-  // existing structure-recency window; unknown/legacy timestamps are not guessed.
   const barMs = timeframe ? TIMEFRAME_MS[timeframe] : undefined;
   if (setup.formedAt && barMs) {
     const formedAtMs = Date.parse(setup.formedAt);
     const quoteAtMs = Date.parse(quote.timestamp);
     if (Number.isFinite(formedAtMs) && Number.isFinite(quoteAtMs) &&
-        quoteAtMs - formedAtMs > MAX_SETUP_AGE_BARS * barMs) {
-      return 'expired';
+        quoteAtMs - formedAtMs > MAX_SETUP_AGE_BARS * barMs) return 'expired';
+  }
+
+  const pathStatus = classifyFromCandlePath(setup, candles);
+  if (pathStatus === 'ambiguous' || pathStatus === 'invalidated' ||
+      pathStatus === 'stop_hit' || pathStatus === 'target_hit') return pathStatus;
+  if (pathStatus === 'poi_touched') {
+    if (setup.direction === 'long') {
+      if (quote.bid <= setup.stop) return 'stop_hit';
+      if (quote.bid >= firstTarget) return 'target_hit';
+    } else {
+      if (quote.ask >= setup.stop) return 'stop_hit';
+      if (quote.ask <= firstTarget) return 'target_hit';
     }
+    return 'poi_touched';
   }
 
   if (setup.direction === 'long') {
@@ -61,9 +114,7 @@ function classifySetup(
     if (quote.bid >= firstTarget) return 'target_hit';
     if (setup.entryZone) {
       const { top, bottom } = setup.entryZone;
-      if (![top, bottom].every(Number.isFinite) || top < bottom || quote.ask < bottom) {
-        return 'invalidated';
-      }
+      if (![top, bottom].every(Number.isFinite) || top < bottom || quote.ask < bottom) return 'invalidated';
       return quote.ask >= bottom && quote.bid <= top ? 'poi_touched' : 'pending';
     }
     return quote.ask < setup.entry ? 'invalidated' : 'pending';
@@ -73,52 +124,39 @@ function classifySetup(
   if (quote.ask <= firstTarget) return 'target_hit';
   if (setup.entryZone) {
     const { top, bottom } = setup.entryZone;
-    if (![top, bottom].every(Number.isFinite) || top < bottom || quote.bid > top) {
-      return 'invalidated';
-    }
+    if (![top, bottom].every(Number.isFinite) || top < bottom || quote.bid > top) return 'invalidated';
     return quote.bid <= top && quote.ask >= bottom ? 'poi_touched' : 'pending';
   }
   return quote.bid > setup.entry ? 'invalidated' : 'pending';
 }
 
-/**
- * Classifies every setup against the latest quote. This is a deterministic
- * snapshot, not persisted trade-state history or intrabar structure confirmation.
- */
 export function filterLiveSetups(
   setups: EngineSetup[],
   candidates: EntryModelCandidate[],
   quote: EngineMarketQuote,
   timeframe?: string,
+  candles: EngineCandle[] = [],
 ): LiveSetupScan {
   if (quote.status !== 'normal' && quote.status !== 'wide') {
     return {
-      setups: [],
-      candidates: [],
-      rejectedSetups: setups.length,
-      rejectedCandidates: candidates.length,
+      setups: [], candidates: [], rejectedSetups: setups.length, rejectedCandidates: candidates.length,
       lifecycle: setups.map((setup, setupIndex) => ({
-        setupIndex,
-        direction: setup.direction,
-        status: 'unavailable',
-        terminal: false,
+        setupIndex, direction: setup.direction, status: 'unavailable', terminal: false,
       })),
     };
   }
 
   const lifecycle = setups.map((setup, setupIndex): SetupLifecycleRecord => {
-    const status = classifySetup(setup, quote, timeframe);
+    const status = classifySetup(setup, quote, timeframe, candles);
     return {
       setupIndex,
       direction: setup.direction,
       status,
-      terminal: status !== 'pending' && status !== 'poi_touched' && status !== 'unavailable',
+      terminal: !['pending', 'poi_touched', 'unavailable'].includes(status),
     };
   });
-  const liveSetups = setups.filter((_setup, index) => {
-    const status = lifecycle[index].status;
-    return status === 'pending' || status === 'poi_touched';
-  });
+  const liveSetups = setups.filter((_setup, index) =>
+    lifecycle[index].status === 'pending' || lifecycle[index].status === 'poi_touched');
 
   const liveCandidates = candidates.filter((candidate) => {
     if (!candidate.entryZone) return candidate.status === 'developing';
