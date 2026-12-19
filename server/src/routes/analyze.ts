@@ -28,6 +28,7 @@ import type { AuthenticatedRequest } from '../middleware/auth.js';
 import {
   buildQuotaSummary,
   consumeAnalysisQuota,
+  releaseAnalysisQuota,
   ensureProfile,
   getCurrentPeriodKey,
   getPeriodUsage,
@@ -64,6 +65,7 @@ export interface AnalyzeRouteDeps {
   /** Injectable latest-quote source for deterministic route tests. */
   getLatestQuote?: (symbols: string[]) => Promise<Record<string, MarketQuoteInput>>;
   runEngine?: (symbol: string, timeframe: string, candles: EngineCandle[]) => EngineOutput;
+  refundQuota?: (userId: string, period: string) => Promise<void>;
   consumeQuota?: (
     userId: string,
     period: string,
@@ -479,9 +481,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
-      // Consume live session quota (in-memory, no Supabase call).
+      // A session-limit race can happen after the read-only pre-check. If it
+      // does, release the persistent quota reservation made above.
       const liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
       if (!liveSessionResult.allowed) {
+        if (!hasUnlimitedAnalysis) {
+          if (deps.refundQuota) await deps.refundQuota(user.id, getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period));
+          else if (supabase) await releaseAnalysisQuota(supabase, user.id, getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period));
+        }
         res.status(403).json({
           error: 'session_quota_exceeded',
           message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
@@ -492,31 +499,43 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       let analysis: SavedAnalysis;
-      if (deps.saveAnalysis) {
-        analysis = await deps.saveAnalysis({
-          userId: user.id,
-          symbol: rawSymbol,
-          timeframe: rawTimeframe,
-          resultJson,
-          explanation,
-        });
-      } else {
-        const { data, error } = await supabase!
-          .from('analyses')
-          .insert({
-            user_id: user.id,
+      try {
+        if (deps.saveAnalysis) {
+          analysis = await deps.saveAnalysis({
+            userId: user.id,
             symbol: rawSymbol,
             timeframe: rawTimeframe,
-            result_json: resultJson,
+            resultJson,
             explanation,
-          })
-          .select('id, symbol, timeframe, result_json, explanation, created_at')
-          .single<SavedAnalysis>();
+          });
+        } else {
+          const { data, error } = await supabase!
+            .from('analyses')
+            .insert({
+              user_id: user.id,
+              symbol: rawSymbol,
+              timeframe: rawTimeframe,
+              result_json: resultJson,
+              explanation,
+            })
+            .select('id, symbol, timeframe, result_json, explanation, created_at')
+            .single<SavedAnalysis>();
 
-        if (error || !data) {
-          throw new Error(`Failed to save analysis: ${error?.message ?? 'unknown error'}`);
+          if (error || !data) {
+            throw new Error(`Failed to save analysis: ${error?.message ?? 'unknown error'}`);
+          }
+          analysis = data;
         }
-        analysis = data;
+      } catch (saveError) {
+        // Saving can fail after both quotas were reserved. Roll both back so
+        // users are charged only for analyses that were actually persisted.
+        if (!hasUnlimitedAnalysis) {
+          const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+          if (deps.refundQuota) await deps.refundQuota(user.id, period);
+          else if (supabase) await releaseAnalysisQuota(supabase, user.id, period);
+        }
+        releaseLiveSessionQuota(user.id);
+        throw saveError;
       }
 
       const responsePayload: AnalyzeResponse = {
