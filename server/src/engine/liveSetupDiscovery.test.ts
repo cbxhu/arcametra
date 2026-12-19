@@ -74,6 +74,21 @@ describe('filterLiveSetups', () => {
     assert.equal(result.lifecycle[0].terminal, true);
   });
 
+
+  it('expires a 15m setup at the twelve-bar boundary instead of keeping a three-hour-old entry live', () => {
+    const formedAt = '2026-12-19T00:00:00.000Z';
+    const currentQuote = {
+      ...quote(100, 100.1),
+      timestamp: '2026-12-19T03:00:00.000Z',
+    };
+    const result = filterLiveSetups([
+      { ...setup('long', 100, 95, 110), formedAt },
+    ], [], currentQuote, '15m');
+    assert.equal(result.setups.length, 0);
+    assert.equal(result.lifecycle[0].status, 'expired');
+    assert.equal(result.lifecycle[0].terminal, true);
+  });
+
   it('does not expire a setup early on a slower selected timeframe', () => {
     const formedAt = '2026-12-19T00:00:00.000Z';
     const currentQuote = {

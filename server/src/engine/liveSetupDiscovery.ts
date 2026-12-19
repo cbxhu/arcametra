@@ -96,7 +96,7 @@ function classifySetup(
     const formedAtMs = Date.parse(setup.formedAt);
     const quoteAtMs = Date.parse(quote.timestamp);
     if (Number.isFinite(formedAtMs) && Number.isFinite(quoteAtMs) &&
-        quoteAtMs - formedAtMs > MAX_SETUP_AGE_BARS * barMs) return 'expired';
+        quoteAtMs - formedAtMs >= MAX_SETUP_AGE_BARS * barMs) return 'expired';
   }
 
   const pathStatus = classifyFromCandlePath(setup, candles);
