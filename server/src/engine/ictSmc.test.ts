@@ -88,7 +88,7 @@ test('detects bullish and bearish FVGs and accurately tracks filled status', () 
   const bullishOpen = [
     candle(0, 100, 101, 99, 100),
     candle(1, 100, 106, 100, 105),
-    candle(2, 105, 109, 104, 108), // c0.high (101) < c2.low (104) -> FVG [101, 104]
+    candle(2, 105, 109, 104, 105.5), // c0.high (101) < c2.low (104), and c2.close < c1.high -> valid FVG [101, 104]
   ];
   const openRes = analyzeIctSmc('BTCUSDT', '15m', bullishOpen, 1);
   const fvg = openRes.zones.find((z) => z.type === 'fvg' && z.direction === 'long');
@@ -120,6 +120,16 @@ test('detects bullish and bearish FVGs and accurately tracks filled status', () 
   const bearFilledFvg = bearFilledRes.zones.find((z) => z.type === 'fvg' && z.direction === 'short');
   assert.ok(bearFilledFvg);
   assert.equal(bearFilledFvg.mitigated, true);
+});
+
+test('rejects bullish wick gap when the third candle closes above the middle candle high', () => {
+  const candles = [
+    candle(0, 100, 101, 99, 100),
+    candle(1, 100, 106, 100, 105),
+    candle(2, 105, 109, 104, 108),
+  ];
+  const result = analyzeIctSmc('BTCUSDT', '15m', candles, 1);
+  assert.equal(result.zones.some((zone) => zone.type === 'fvg' && zone.direction === 'long'), false);
 });
 
 test('detects BOS, CHoCH, unmitigated Order Block, and preserves trend on pullbacks', () => {
@@ -215,7 +225,7 @@ test('generates qualified long setup (sweep -> CHoCH -> discount FVG -> TP at op
     candle(8, 101, 101.5, 94, 96, day2),   // sweeps 95 (wick 94, close 96 > 95)
     candle(9, 96, 100, 95, 99, day2),      // high = 100
     candle(10, 99, 105, 98.5, 104, day2),  // close 104 > 102 -> CHoCH bullish!
-    candle(11, 104, 108, 103, 106, day2),  // FVG [100, 103] formed (100 < 103)
+    candle(11, 104, 108, 103, 104, day2),  // valid bullish FVG [100, 103]: third close 104 < middle high 105
     candle(12, 106, 107, 101.5, 102.5, day2), // retraces into discount FVG [100, 103]
   ];
   void candles;

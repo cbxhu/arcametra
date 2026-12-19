@@ -33,11 +33,17 @@ export interface EngineStructure {
   type: StructureType;
   price: number;
   ts: string;
+  /** Direction of the break; additive for clients that need directional MSS. */
+  direction?: Direction;
 }
 
 export interface EngineSetup {
   direction: Direction;
   entry: number;
+  /** Original POI bounds let live monitoring distinguish a valid retracement from a missed zone. */
+  entryZone?: { top: number; bottom: number };
+  /** Timestamp of the CHoCH that created this setup, used for timeframe-native expiry. */
+  formedAt?: string;
   stop: number;
   targets: number[];
   rr: number;
@@ -86,6 +92,8 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  /** Independent ICT/SMC model candidates for the selected timeframe. */
+  entryModelCandidates?: EntryModelCandidate[];
   news: EngineNews;
 }
 
@@ -113,6 +121,7 @@ interface InternalLiquidity extends EngineLiquidity {
 }
 
 import { newsState, type NewsEventLike, type NewsState } from './news.js';
+import { scanEntryModels, type EntryModelCandidate } from './entryModelScanner.js';
 
 function roundPrice(value: number): number {
   return Number(value.toFixed(8));
@@ -272,8 +281,11 @@ function findZones(candles: EngineCandle[], structure: InternalStructure[]): Int
 
   for (let i = 0; i < candles.length - 2; i += 1) {
     const first = candles[i];
+    const middle = candles[i + 1];
     const third = candles[i + 2];
-    if (first.high < third.low) {
+    // Arcametra's bullish FVG rule: the third candle must close below
+    // the middle candle's high. A wick gap alone is not sufficient.
+    if (first.high < third.low && third.close < middle.high) {
       zones.push({
         type: 'fvg',
         top: roundPrice(third.low),
@@ -642,6 +654,8 @@ function buildSetup(
     {
       direction,
       entry: roundPrice(entry),
+      entryZone: { top: roundPrice(zone.top), bottom: roundPrice(zone.bottom) },
+      formedAt: choch.ts,
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
       rr,
@@ -833,16 +847,18 @@ export function analyzeIctSmc(
     blocked: newsResult.blocked,
   };
 
-  return {
+  const result: EngineOutput = {
     symbol,
     timeframe,
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
     liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
-    structure: internalStructure.map(({ type, price, ts }) => ({ type, price, ts })),
+    structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
   };
+  result.entryModelCandidates = scanEntryModels(candles, result);
+  return result;
 }

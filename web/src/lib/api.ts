@@ -116,6 +116,7 @@ export interface EngineStructure {
   type: 'BOS' | 'CHoCH';
   price: number;
   ts: string;
+  direction?: 'long' | 'short';
 }
 
 export interface EngineSetup {
@@ -128,6 +129,31 @@ export interface EngineSetup {
   postNews?: boolean;
 }
 
+export type EntryModelId =
+  | 'sweep_mss_fvg'
+  | 'sweep_rejection_engulf'
+  | 'fvg_mitigation'
+  | 'deep_fvg_ob'
+  | 'ob_retest'
+  | 'breaker_retest'
+  | 'unicorn'
+  | 'turtle_soup'
+  | 'silver_bullet'
+  | 'ote_displacement';
+
+export interface EntryModelCandidate {
+  model: EntryModelId;
+  label: string;
+  direction: 'long' | 'short';
+  status: 'confirmed' | 'developing';
+  /** Heuristic ranking score; not a probability or historical win rate. */
+  score: number;
+  entryZone: { top: number; bottom: number } | null;
+  invalidation: number | null;
+  target: number | null;
+  reasons: string[];
+}
+
 export interface EngineOutput {
   symbol: string;
   timeframe: string;
@@ -137,6 +163,7 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  entryModelCandidates?: EntryModelCandidate[];
 }
 
 export interface CandlesResponse {
@@ -169,6 +196,25 @@ export interface MultiTfTimeframeOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  entryModelCandidates?: EntryModelCandidate[];
+}
+
+export interface ProjectedEntryCandidate {
+  id: string;
+  model: 'fvg' | 'order_block' | 'ote';
+  label: string;
+  timeframe: string;
+  direction: 'long' | 'short';
+  status: 'at_price' | 'pending';
+  entryZone: { top: number; bottom: number };
+  invalidation: number;
+  target: number | null;
+  distance: number;
+  snapshotPrice: number;
+  snapshotAt: string;
+  snapshotSource: 'live_quote' | 'last_closed_candle';
+  priority: 'primary' | 'major' | 'context';
+  reasons: string[];
 }
 
 export interface EngineMarker {
@@ -270,6 +316,7 @@ export interface MultiTfFractal {
 export interface MultiTfResult {
   timeframes: Record<string, MultiTfTimeframeOutput>;
   markers: Record<string, EngineMarker[]>;
+  projectedEntries: ProjectedEntryCandidate[];
   meta: MultiTfMeta;
   liquidity: MultiTfLiquidity;
   fractal: MultiTfFractal;
@@ -396,6 +443,52 @@ export async function fetchCandles(
   if (!(options?.forceFresh)) {
     candlesCache.set(key, data);
   }
+  return data;
+}
+
+export interface LiveSetupRefreshResponse {
+  symbol: string;
+  timeframe: string;
+  scannedAt: string;
+  sourceCandleAt: string | null;
+  marketQuote?: {
+    bid: number;
+    ask: number;
+    mid: number;
+    spread: number;
+    timestamp: string;
+    ageMs: number;
+    status: 'normal' | 'wide' | 'stale' | 'closed' | 'unavailable';
+  };
+  setups: EngineSetup[];
+  entryModelCandidates: EntryModelCandidate[];
+  rejectedSetups: number;
+  rejectedCandidates: number;
+  setupLifecycle: Array<{
+    setupIndex: number;
+    direction: 'long' | 'short';
+    status: 'pending' | 'poi_touched' | 'invalidated' | 'stop_hit' | 'target_hit' | 'expired' | 'ambiguous' | 'unavailable';
+    terminal: boolean;
+  }>;
+}
+
+export async function refreshLiveSetups(
+  accessToken: string,
+  symbol: string,
+  timeframe: string,
+): Promise<LiveSetupRefreshResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/analyze/refresh`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache',
+    },
+    body: JSON.stringify({ symbol, timeframe }),
+  });
+  const data = (await res.json()) as LiveSetupRefreshResponse & ApiErrorPayload;
+  if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
 
