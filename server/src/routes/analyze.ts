@@ -527,14 +527,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           analysis = data;
         }
       } catch (saveError) {
-        // Saving can fail after both quotas were reserved. Roll both back so
-        // users are charged only for analyses that were actually persisted.
+        // Saving can fail after both quotas were reserved. Always release the
+        // in-memory reservation, even if the persistent rollback itself fails.
+        releaseLiveSessionQuota(user.id);
         if (!hasUnlimitedAnalysis) {
           const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
           if (deps.refundQuota) await deps.refundQuota(user.id, period);
           else if (supabase) await releaseAnalysisQuota(supabase, user.id, period);
         }
-        releaseLiveSessionQuota(user.id);
         throw saveError;
       }
 
