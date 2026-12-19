@@ -77,7 +77,7 @@ describe('filterLiveSetups', () => {
   it('does not expire a setup early on a slower selected timeframe', () => {
     const formedAt = '2026-12-19T00:00:00.000Z';
     const currentQuote = {
-      ...quote(100, 100.1),
+      ...quote(103, 103.1),
       timestamp: '2026-12-19T02:00:00.000Z',
     };
     const result = filterLiveSetups([
