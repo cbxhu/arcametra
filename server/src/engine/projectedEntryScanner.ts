@@ -68,7 +68,10 @@ export function scanProjectedEntries(
     if (!output) continue;
 
     for (const zone of output.zones) {
-      if (zone.mitigated || (zone.direction !== 'long' && zone.direction !== 'short')) continue;\n      const isOrderBlock = zone.type === 'ob';\n      if (isOrderBlock && timeframe !== '1h' && timeframe !== '4h') continue;\n      if (!isOrderBlock && !forwardTimeframes.includes(timeframe)) continue;
+      if (zone.mitigated || (zone.direction !== 'long' && zone.direction !== 'short')) continue;
+      const isOrderBlock = zone.type === 'ob';
+      if (isOrderBlock && timeframe !== '1h' && timeframe !== '4h') continue;
+      if (!isOrderBlock && !forwardTimeframes.includes(timeframe)) continue;
       const status = classifyZone(zone, currentPrice);
       if (!status) continue;
       const entry = (zone.top + zone.bottom) / 2;
@@ -88,7 +91,11 @@ export function scanProjectedEntries(
         snapshotSource,
         priority: isOrderBlock ? (timeframe === '1h' ? 'primary' : 'major') : 'context',
         reasons: [
-          isOrderBlock && timeframe === '1h'\n            ? `Primary 1H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; prioritized for trade-entry planning.`\n            : isOrderBlock\n              ? `Major 4H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; higher-timeframe structural zone.`\n              : `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}.`,
+          isOrderBlock && timeframe === '1h'
+            ? `Primary 1H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; prioritized for trade-entry planning.`
+            : isOrderBlock
+              ? `Major 4H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; higher-timeframe structural zone.`
+              : `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}.`,
           status === 'at_price'
             ? 'The live quote is inside this zone; lower-timeframe confirmation is still required.'
             : 'The zone is ahead of price in the expected retracement direction; it is a pending scenario, not an active trade.',
@@ -137,6 +144,10 @@ export function scanProjectedEntries(
     }
   }
 
-  const priorityRank = { primary: 0, major: 1, context: 2 } as const;\n  return candidates\n    .sort((a, b) => (a.status === b.status\n      ? priorityRank[a.priority] - priorityRank[b.priority] || a.distance - b.distance\n      : a.status === 'at_price' ? -1 : 1))
+  const priorityRank = { primary: 0, major: 1, context: 2 } as const;
+  return candidates
+    .sort((a, b) => (a.status === b.status
+      ? priorityRank[a.priority] - priorityRank[b.priority] || a.distance - b.distance
+      : a.status === 'at_price' ? -1 : 1))
     .slice(0, 12);
 }
