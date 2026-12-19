@@ -40,6 +40,8 @@ export interface EngineStructure {
 export interface EngineSetup {
   direction: Direction;
   entry: number;
+  /** Original POI bounds let live monitoring distinguish a valid retracement from a missed zone. */
+  entryZone?: { top: number; bottom: number };
   stop: number;
   targets: number[];
   rr: number;
@@ -650,6 +652,7 @@ function buildSetup(
     {
       direction,
       entry: roundPrice(entry),
+      entryZone: { top: roundPrice(zone.top), bottom: roundPrice(zone.bottom) },
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
       rr,
