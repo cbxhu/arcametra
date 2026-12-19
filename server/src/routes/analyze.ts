@@ -367,12 +367,27 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
               `[analyze] removed expired setups symbol=${rawSymbol} timeframe=${rawTimeframe} count=${expired.length} livePrice=${quote.mid}`,
             );
           }
+          // Reject entries that have already been crossed, invalidated, or
+          // reached their first target. This uses side-aware bid/ask prices.
+          const liveScan = filterLiveSetups(
+            requestedOutput.setups,
+            requestedOutput.entryModelCandidates ?? [],
+            marketQuote,
+          );
+          requestedOutput.setups = liveScan.setups;
+          requestedOutput.entryModelCandidates = liveScan.candidates;
+          expiredSetupCount += liveScan.rejectedSetups;
+
           // Widening spreads are an execution warning, not an ICT invalidation.
           if (marketQuote.status === 'wide') {
             for (const setup of requestedOutput.setups) {
               setup.confidence = Math.max(0, setup.confidence - 8);
             }
           }
+        } else {
+          // Never show a cached setup as live when no fresh quote exists.
+          requestedOutput.setups = [];
+          requestedOutput.entryModelCandidates = [];
         }
       } catch (quoteError) {
         console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
@@ -449,7 +464,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         : (await generateLlmExplanation(requestedOutput, rawSymbol, rawTimeframe)) ??
           deterministicExplanation(requestedOutput, rawSymbol, rawTimeframe);
       const explanation = expiredSetupCount > 0
-        ? `${baseExplanation} ${expiredSetupCount} previously detected setup(s) had already reached their first target or stop at the latest quote and were excluded as no longer actionable.`
+        ? `${baseExplanation} ${expiredSetupCount} previously detected setup(s) were excluded because their entry had passed or their risk/target boundary had already traded.`
         : baseExplanation;
 
       // Consume quota only after the analysis succeeded.
