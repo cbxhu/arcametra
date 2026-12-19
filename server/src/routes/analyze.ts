@@ -390,6 +390,8 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           requestedOutput.entryModelCandidates = [];
         }
       } catch (quoteError) {
+        requestedOutput.setups = [];
+        requestedOutput.entryModelCandidates = [];
         console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
       }
 
