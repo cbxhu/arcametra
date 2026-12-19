@@ -48,3 +48,38 @@ test('candidate ranking is descending and contains only the supplied timeframe c
   const candidates = scanEntryModels(candles, { ...emptyOutput, timeframe: '1m' });
   assert.deepEqual(candidates.map((candidate) => candidate.score), [...candidates.map((candidate) => candidate.score)].sort((a, b) => b - a));
 });
+
+test('sweep-MSS-FVG requires a recent directional CHoCH and an unmitigated FVG', () => {
+  const candles = [
+    candle(0, 10, 10.5, 9.7, 10.1),
+    candle(1, 10.1, 10.4, 9.8, 10.0),
+    candle(2, 9.9, 10.6, 9.3, 10.3),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    liquidity: [{ price: 9.5, swept: true }],
+    structure: [{ type: 'CHoCH', direction: 'long', price: 9.8, ts: candles[2].ts.toISOString() }],
+    zones: [{ type: 'fvg', direction: 'long', top: 10.1, bottom: 9.9, mitigated: false, startTs: candles[0].ts.toISOString() }],
+  };
+  const candidates = scanEntryModels(candles, output);
+  const model = candidates.find((candidate) => candidate.model === 'sweep_mss_fvg');
+  assert.ok(model);
+  assert.equal(model.direction, 'long');
+  assert.equal(model.status, 'confirmed');
+});
+
+test('stale sweeps and directionless CHoCH do not confirm the sweep-MSS-FVG model', () => {
+  const candles = [
+    candle(0, 10, 10.5, 9.7, 10.1),
+    candle(1, 10.1, 10.4, 9.8, 10.0),
+    candle(2, 9.9, 10.6, 9.3, 10.3),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    liquidity: [{ price: 8.5, swept: true }],
+    structure: [{ type: 'CHoCH', price: 9.8, ts: candles[2].ts.toISOString() }],
+    zones: [{ type: 'fvg', direction: 'long', top: 10.1, bottom: 9.9, mitigated: false, startTs: candles[0].ts.toISOString() }],
+  };
+  const candidates = scanEntryModels(candles, output);
+  assert.equal(candidates.some((candidate) => candidate.model === 'sweep_mss_fvg' && candidate.status === 'confirmed'), false);
+});
