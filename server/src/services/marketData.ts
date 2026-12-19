@@ -410,7 +410,7 @@ export async function tickFetchAndStore(
       const tickMs = Date.now() - tickStart;
       console.log(
         `[tick] ${symbol}: status=${health.lastUpstreamStatus} rowsFetched=${health.rowsFetched} `
-        + `rowsUpserted=${health.rowsUpserted} newest=${health.newestCandleTime ?? 'none'} `
+        + `rowsQueued=${pendingRowsBySymbol.get(symbol) ?? 0} newest=${health.newestCandleTime ?? 'none'} `
         + `ageMin=${health.newestCandleAgeMinutes?.toFixed(1) ?? 'n/a'} delayMs=${tickMs} `
         + `${health.lastError ? 'error=' + health.lastError : ''}`
       );
