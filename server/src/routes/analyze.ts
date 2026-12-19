@@ -348,7 +348,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         const quote = liveQuote;
         const atr = averageTrueRange(selectedNativeCandles ?? sourceCandles15m, 14);
         const marketQuote = quote ? assessMarketQuote(quote, rawTimeframe, atr) : null;
-        if (marketQuote) {
+        if (marketQuote && quote) {
           requestedOutput.marketQuote = marketQuote;
           // Do not present a setup as actionable after its first target or stop
           // has already been traded by the live market.
