@@ -21,7 +21,7 @@ describe('scanProjectedEntries', () => {
   it('projects unmitigated 5m and 15m zones from a live 1m snapshot', () => {
     const timeframes = new Map<string, EngineOutput>([
       ['5m', output('5m', [{ type: 'fvg', top: 3998, bottom: 3995, direction: 'long', mitigated: false, startTs: '5m-a' }])],
-      ['15m', output('15m', [{ type: 'ob', top: 3992, bottom: 3988, direction: 'long', mitigated: false, startTs: '15m-b' }])],
+      ['15m', output('15m', [{ type: 'fvg', top: 3992, bottom: 3988, direction: 'long', mitigated: false, startTs: '15m-b' }])],
     ]);
     const result = scanProjectedEntries(timeframes, 4000, '1m', '2026-12-19T08:00:00.000Z');
     assert.equal(result.length, 2);
