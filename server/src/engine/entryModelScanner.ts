@@ -173,6 +173,9 @@ export function scanEntryModels(
     const direction = recentLongSweep && longMssAfterSweep ? 'long' : 'short';
     const zone = direction === 'long' ? longFvg : shortFvg;
     add(results, 'sweep_mss_fvg', direction, 'developing', 58, zone ?? null, null, output, ['Sweep and structure shift detected.', 'Waiting for a same-direction FVG retracement.']);
+  } else if (recentLongSweep || recentShortSweep) {
+    const direction = recentLongSweep ? 'long' : 'short';
+    add(results, 'sweep_mss_fvg', direction, 'developing', 42, null, null, output, ['A recent liquidity sweep/reclaim is detected.', 'Waiting for a same-direction MSS before considering an entry.']);
   }
 
   // 2. Sweep followed by rejection and engulfing confirmation.
@@ -191,6 +194,10 @@ export function scanEntryModels(
     add(results, 'fvg_mitigation', 'long', 'confirmed', 70, longFvg, longFvg.bottom, output, ['Bullish FVG was revisited.', 'Latest candle closed bullish above the zone midpoint.']);
   if (shortFvg && candleDirection(last) === 'short' && last.close < (shortFvg.top + shortFvg.bottom) / 2)
     add(results, 'fvg_mitigation', 'short', 'confirmed', 70, shortFvg, shortFvg.top, output, ['Bearish FVG was revisited.', 'Latest candle closed bearish below the zone midpoint.']);
+  if (!longFvg && longFvgs.length > 0 && !results.some(r => r.model === 'fvg_mitigation' && r.direction === 'long'))
+    add(results, 'fvg_mitigation', 'long', 'developing', 40, [...longFvgs].reverse()[0], [...longFvgs].reverse()[0].bottom, output, ['An unmitigated bullish FVG is present on this timeframe.', 'Waiting for price to return to the zone and show rejection.']);
+  if (!shortFvg && shortFvgs.length > 0 && !results.some(r => r.model === 'fvg_mitigation' && r.direction === 'short'))
+    add(results, 'fvg_mitigation', 'short', 'developing', 40, [...shortFvgs].reverse()[0], [...shortFvgs].reverse()[0].top, output, ['An unmitigated bearish FVG is present on this timeframe.', 'Waiting for price to return to the zone and show rejection.']);
 
   // 4. Deep FVG mitigation into a separately detected OB.
   if (longFvg && longOb && overlap(longFvg, longOb) && last.low <= longOb.top && last.close > longOb.bottom)
@@ -203,6 +210,10 @@ export function scanEntryModels(
     add(results, 'ob_retest', 'long', 'confirmed', 68, longOb, longOb.bottom, output, ['Bullish OB retested.', 'Latest candle closed bullish.']);
   if (shortOb && candleDirection(last) === 'short' && last.close < shortOb.top)
     add(results, 'ob_retest', 'short', 'confirmed', 68, shortOb, shortOb.top, output, ['Bearish OB retested.', 'Latest candle closed bearish.']);
+  if (!longOb && longObs.length > 0 && !results.some(r => r.model === 'ob_retest' && r.direction === 'long'))
+    add(results, 'ob_retest', 'long', 'developing', 38, [...longObs].reverse()[0], [...longObs].reverse()[0].bottom, output, ['An unmitigated bullish order block is present.', 'Waiting for a retest and bullish rejection.']);
+  if (!shortOb && shortObs.length > 0 && !results.some(r => r.model === 'ob_retest' && r.direction === 'short'))
+    add(results, 'ob_retest', 'short', 'developing', 38, [...shortObs].reverse()[0], [...shortObs].reverse()[0].top, output, ['An unmitigated bearish order block is present.', 'Waiting for a retest and bearish rejection.']);
 
   // 6. Breaker retest: a failed bearish OB flips to support, and
   // a failed bullish OB flips to resistance.
@@ -214,8 +225,8 @@ export function scanEntryModels(
   // 7. Unicorn: independently detected FVG and OB overlap in same direction.
   const unicornLong = longFvgs.find(f => longObs.some(o => overlap(f, o)));
   const unicornShort = shortFvgs.find(f => shortObs.some(o => overlap(f, o)));
-  if (unicornLong && touched(unicornLong)) add(results, 'unicorn', 'long', 'developing', 72, unicornLong, unicornLong.bottom, output, ['Bullish FVG overlaps a separately detected bullish OB.', 'Zone interaction observed; trigger confirmation remains necessary.']);
-  if (unicornShort && touched(unicornShort)) add(results, 'unicorn', 'short', 'developing', 72, unicornShort, unicornShort.top, output, ['Bearish FVG overlaps a separately detected bearish OB.', 'Zone interaction observed; trigger confirmation remains necessary.']);
+  if (unicornLong) add(results, 'unicorn', 'long', 'developing', touched(unicornLong) ? 72 : 46, unicornLong, unicornLong.bottom, output, ['Bullish FVG overlaps a separately detected bullish OB.', touched(unicornLong) ? 'Zone interaction observed; trigger confirmation remains necessary.' : 'Confluence zone is mapped; waiting for price to return.']);
+  if (unicornShort) add(results, 'unicorn', 'short', 'developing', touched(unicornShort) ? 72 : 46, unicornShort, unicornShort.top, output, ['Bearish FVG overlaps a separately detected bearish OB.', touched(unicornShort) ? 'Zone interaction observed; trigger confirmation remains necessary.' : 'Confluence zone is mapped; waiting for price to return.']);
 
   // 8. Turtle Soup: sweep/reclaim of recent range extreme plus opposite close.
   const range = prior.slice(-20);
