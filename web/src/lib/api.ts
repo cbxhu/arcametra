@@ -464,6 +464,12 @@ export interface LiveSetupRefreshResponse {
   entryModelCandidates: EntryModelCandidate[];
   rejectedSetups: number;
   rejectedCandidates: number;
+  setupLifecycle: Array<{
+    setupIndex: number;
+    direction: 'long' | 'short';
+    status: 'pending' | 'poi_touched' | 'invalidated' | 'stop_hit' | 'target_hit' | 'expired' | 'unavailable';
+    terminal: boolean;
+  }>;
 }
 
 export async function refreshLiveSetups(
