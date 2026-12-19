@@ -43,7 +43,7 @@ function classifyFromCandlePath(
   const formedAt = Date.parse(setup.formedAt);
   if (!Number.isFinite(formedAt)) return null;
 
-  const path = candles.filter((candle) => candle.ts.getTime() > formedAt);
+  const availableAt = setup.entryZoneAvailableAt ? Date.parse(setup.entryZoneAvailableAt) : formedAt;\n  if (!Number.isFinite(availableAt)) return null;\n  const path = candles.filter((candle) => candle.ts.getTime() > Math.max(formedAt, availableAt));
   if (path.length === 0) return null;
 
   const { top, bottom } = setup.entryZone;
