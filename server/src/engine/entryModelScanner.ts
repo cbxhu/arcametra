@@ -126,7 +126,6 @@ export function scanEntryModels(
   const prev = bars[bars.length - 2];
   const prior = bars.slice(0, -1);
   const results: EntryModelCandidate[] = [];
-  const recentStructure = output.structure[output.structure.length - 1];
   // A pool being marked swept somewhere in the full history is not a
   // current sweep. Require an actual wick-through/reclaim in the last
   // three supplied candles to avoid stale historical sweeps activating models.
@@ -135,12 +134,21 @@ export function scanEntryModels(
     pool.swept && recentBars.some((c) => c.low < pool.price && c.close > pool.price));
   const recentShortSweep = output.liquidity.some((pool) =>
     pool.swept && recentBars.some((c) => c.high > pool.price && c.close < pool.price));
-  const longMss = recentStructure?.type === 'CHoCH' && recentStructure.ts <= last.ts.toISOString() && last.close > recentStructure.price;
-  const shortMss = recentStructure?.type === 'CHoCH' && recentStructure.ts <= last.ts.toISOString() && last.close < recentStructure.price;
-  const longFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'long');
-  const shortFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'short');
-  const longObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'long');
-  const shortObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'short');
+  // A later BOS must not erase the most recent directional CHoCH. Keep
+  // structure shifts time-bounded so old reversals cannot trigger fresh entries.
+  const latestLongChoch = [...output.structure].reverse().find((event) => event.type === 'CHoCH' && event.ts <= last.ts.toISOString());
+  const latestShortChoch = [...output.structure].reverse().find((event) => event.type === 'CHoCH' && event.ts <= last.ts.toISOString());
+  const structureIsRecent = (event: typeof latestLongChoch) => {
+    if (!event) return false;
+    const index = bars.findIndex((bar) => bar.ts.toISOString() >= event.ts);
+    return index >= 0 && bars.length - 1 - index <= 12;
+  };
+  const longMss = !!latestLongChoch && structureIsRecent(latestLongChoch) && last.close > latestLongChoch.price;
+  const shortMss = !!latestShortChoch && structureIsRecent(latestShortChoch) && last.close < latestShortChoch.price;
+  const longFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'long' && !z.mitigated);
+  const shortFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'short' && !z.mitigated);
+  const longObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'long' && !z.mitigated);
+  const shortObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'short' && !z.mitigated);
   const touched = (z: { top: number; bottom: number }) => last.low <= z.top && last.high >= z.bottom;
   const overlap = (a: { top: number; bottom: number }, b: { top: number; bottom: number }) =>
     Math.max(a.bottom, b.bottom) <= Math.min(a.top, b.top);
