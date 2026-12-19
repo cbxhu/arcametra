@@ -10,6 +10,7 @@ import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
+import { filterLiveSetups } from '../engine/liveSetupDiscovery.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -572,6 +573,85 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       res.status(statusCode).json({
         error: 'analyze_failed',
         message,
+      });
+    }
+  });
+
+
+  // Lightweight on-screen monitor refresh. This endpoint deliberately does
+  // not save an analysis or consume analysis/session quota; it only refreshes
+  // the selected timeframe's latest closed candles and live quote.
+  router.post('/analyze/refresh', async (req: AuthenticatedRequest, res: Response) => {
+    if (!req.user) {
+      res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
+      return;
+    }
+    const symbol = typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
+    const timeframe = typeof req.body?.timeframe === 'string' ? req.body.timeframe.trim().toLowerCase() : '';
+    if (!isSupportedSymbol(symbol) || !isSupportedTimeframe(timeframe)) {
+      res.status(400).json({ error: 'invalid_market', message: 'A supported symbol and timeframe are required.' });
+      return;
+    }
+
+    try {
+      const [candleResult, quoteResult] = await Promise.all([
+        deps.getCandles
+          ? deps.getCandles(symbol, timeframe, 500)
+          : fetchBiquoteOhlc(symbol, timeframe, 500).then((result) => result.candles),
+        (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]),
+      ]);
+      const candles = candleResult
+        .map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }))
+        .filter((candle) => Number.isFinite(candle.ts.getTime()))
+        .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+      if (candles.length < 30) {
+        res.status(503).json({
+          error: 'insufficient_candles',
+          message: `Not enough fresh ${timeframe} candles to refresh setup discovery.`,
+          scannedAt: new Date().toISOString(),
+          setups: [],
+          entryModelCandidates: [],
+        });
+        return;
+      }
+
+      const rawQuote = quoteResult[symbol];
+      if (!rawQuote) {
+        res.status(503).json({
+          error: 'quote_unavailable',
+          message: 'A live quote is unavailable; old candle prices will not be used as a substitute.',
+          scannedAt: new Date().toISOString(),
+          setups: [],
+          entryModelCandidates: [],
+        });
+        return;
+      }
+
+      const quote = assessMarketQuote(rawQuote, timeframe, averageTrueRange(candles, 14));
+      const output = deps.runEngine
+        ? deps.runEngine(symbol, timeframe, candles)
+        : analyzeIctSmc(symbol, timeframe, candles);
+      const scan = filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote);
+      res.set('Cache-Control', 'no-store');
+      res.status(200).json({
+        symbol,
+        timeframe,
+        scannedAt: new Date().toISOString(),
+        sourceCandleAt: candles.at(-1)?.ts.toISOString() ?? null,
+        marketQuote: quote,
+        setups: scan.setups,
+        entryModelCandidates: scan.candidates,
+        rejectedSetups: scan.rejectedSetups,
+        rejectedCandidates: scan.rejectedCandidates,
+      });
+    } catch (err) {
+      console.error('[analyze/refresh] live setup scan failed:', err instanceof Error ? err.message : err);
+      res.status(503).json({
+        error: 'live_scan_unavailable',
+        message: 'Live setup refresh is temporarily unavailable. The previous snapshot is not being treated as current.',
+        scannedAt: new Date().toISOString(),
+        setups: [],
+        entryModelCandidates: [],
       });
     }
   });
