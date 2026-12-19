@@ -530,7 +530,7 @@ export function AnalysisPage() {
               <span className="font-label text-label-sm text-dark-on-surface">4 · {selectedTimeframe} trade plan</span>
               {liveLifecycle && liveLifecycle.length > 0 && (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
-                  Lifecycle · {liveLifecycle.filter((item) => item.status === 'pending').length} pending · {liveLifecycle.filter((item) => item.status === 'poi_touched').length} POI touched · {liveLifecycle.filter((item) => item.status === 'expired').length} expired · {liveLifecycle.filter((item) => item.status === 'invalidated' || item.status === 'stop_hit' || item.status === 'target_hit').length} invalidated / completed
+                  Lifecycle · {liveLifecycle.filter((item) => item.status === 'pending').length} pending · {liveLifecycle.filter((item) => item.status === 'poi_touched').length} POI touched · {liveLifecycle.filter((item) => item.status === 'expired').length} expired · {liveLifecycle.filter((item) => item.status === 'invalidated' || item.status === 'stop_hit' || item.status === 'target_hit' || item.status === 'ambiguous').length} invalidated / completed
                 </p>
               )}
               {selectedSetups.length > 0 ? (
