@@ -43,9 +43,9 @@ function classifyFromCandlePath(
   const formedAt = Date.parse(setup.formedAt);
   if (!Number.isFinite(formedAt)) return null;
 
-  const availableAt = setup.entryZoneAvailableAt ? Date.parse(setup.entryZoneAvailableAt) : formedAt;
-  if (!Number.isFinite(availableAt)) return null;
-  const path = candles.filter((candle) => candle.ts.getTime() > Math.max(formedAt, availableAt));
+  // EngineSetup records the CHoCH formation time; replay only subsequent
+  // selected-timeframe candles. Do not rely on an untyped zone timestamp.
+  const path = candles.filter((candle) => candle.ts.getTime() > formedAt);
   if (path.length === 0) return null;
 
   const { top, bottom } = setup.entryZone;
