@@ -213,6 +213,7 @@ export interface ProjectedEntryCandidate {
   snapshotPrice: number;
   snapshotAt: string;
   snapshotSource: 'live_quote' | 'last_closed_candle';
+  priority: 'primary' | 'major' | 'context';
   reasons: string[];
 }
 
