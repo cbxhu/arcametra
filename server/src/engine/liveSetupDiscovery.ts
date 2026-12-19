@@ -43,7 +43,9 @@ function classifyFromCandlePath(
   const formedAt = Date.parse(setup.formedAt);
   if (!Number.isFinite(formedAt)) return null;
 
-  const availableAt = setup.entryZoneAvailableAt ? Date.parse(setup.entryZoneAvailableAt) : formedAt;\n  if (!Number.isFinite(availableAt)) return null;\n  const path = candles.filter((candle) => candle.ts.getTime() > Math.max(formedAt, availableAt));
+  const availableAt = setup.entryZoneAvailableAt ? Date.parse(setup.entryZoneAvailableAt) : formedAt;
+  if (!Number.isFinite(availableAt)) return null;
+  const path = candles.filter((candle) => candle.ts.getTime() > Math.max(formedAt, availableAt));
   if (path.length === 0) return null;
 
   const { top, bottom } = setup.entryZone;
@@ -66,7 +68,8 @@ function classifyFromCandlePath(
 
     // OHLC cannot reveal the order of events inside one candle. Never guess.
     if ((stopHit && targetHit) || (!touched && zoneTouched && (stopHit || targetHit))) return 'ambiguous';
-    if (!touched && farEdgeCrossed && zoneTouched) return 'ambiguous';\n    if (!touched && farEdgeCrossed) return 'invalidated';
+    if (!touched && farEdgeCrossed && zoneTouched) return 'ambiguous';
+    if (!touched && farEdgeCrossed) return 'invalidated';
     if (!touched && targetHit) return 'invalidated'; // target passed before the POI entry
     if (!touched && stopHit) return 'invalidated'; // stop traded before the POI entry
     if (zoneTouched) touched = true;
