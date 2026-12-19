@@ -467,7 +467,7 @@ export interface LiveSetupRefreshResponse {
   setupLifecycle: Array<{
     setupIndex: number;
     direction: 'long' | 'short';
-    status: 'pending' | 'poi_touched' | 'invalidated' | 'stop_hit' | 'target_hit' | 'expired' | 'unavailable';
+    status: 'pending' | 'poi_touched' | 'invalidated' | 'stop_hit' | 'target_hit' | 'expired' | 'ambiguous' | 'unavailable';
     terminal: boolean;
   }>;
 }
