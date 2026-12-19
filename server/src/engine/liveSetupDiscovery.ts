@@ -66,9 +66,10 @@ function classifyFromCandlePath(
       ? candle.high >= setup.targets[0]
       : candle.low <= setup.targets[0];
 
-    // OHLC cannot reveal the order of events inside one candle. Never guess.
+    // OHLC cannot reveal the order of stop and target when both are reached
+    // in one bar. A far-edge breach itself is terminal: price must traverse
+    // the POI boundary to reach that edge, so it is invalidated, not ambiguous.
     if ((stopHit && targetHit) || (!touched && zoneTouched && (stopHit || targetHit))) return 'ambiguous';
-    if (!touched && farEdgeCrossed && zoneTouched) return 'ambiguous';
     if (!touched && farEdgeCrossed) return 'invalidated';
     if (!touched && targetHit) return 'invalidated'; // target passed before the POI entry
     if (!touched && stopHit) return 'invalidated'; // stop traded before the POI entry
