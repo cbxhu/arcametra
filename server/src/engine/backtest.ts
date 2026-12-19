@@ -99,7 +99,7 @@ export function runHistoricalBacktest(
   }
 
   const signals: RecordedSignal[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const prefix = candles.slice(0, i + 1);
     const analysis = analyzeIctSmc(symbol, timeframe, prefix, 3, [], candles[i].ts);
@@ -113,8 +113,11 @@ export function runHistoricalBacktest(
       const reward = candidate.direction === 'long' ? target - entry : entry - target;
       if (!(risk > 0) || !(reward > 0)) continue;
       const key = [candidate.model, candidate.direction, round(entry), round(stop), round(target)].join(':');
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const previousSignalIndex = seen.get(key);
+      // Suppress repeated detections while an identical hypothetical setup
+      // is still within its holding window, but allow a later re-entry.
+      if (previousSignalIndex !== undefined && i - previousSignalIndex < maxHoldingBars) continue;
+      seen.set(key, i);
       signals.push({ model: candidate.model, direction: candidate.direction, signalIndex: i, entry, stop, target, key });
     }
   }
