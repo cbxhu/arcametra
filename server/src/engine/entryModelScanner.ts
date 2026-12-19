@@ -70,6 +70,22 @@ function nearestTarget(output: EngineOutput, direction: Direction, entry: number
   return direction === 'long' ? Math.min(...candidates) : Math.max(...candidates);
 }
 
+function isSilverBulletWindow(ts: Date): boolean {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(ts);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  if (values.weekday === 'Sat' || values.weekday === 'Sun') return false;
+  const minuteOfDay = Number(values.hour) * 60 + Number(values.minute);
+  // Common New York Silver Bullet windows: 03:00–04:00,
+  // 10:00–11:00, and 14:00–15:00. Intl handles DST transitions.
+  return [180, 600, 840].some((start) => minuteOfDay >= start && minuteOfDay < start + 60);
+}
+
 function add(
   results: EntryModelCandidate[],
   model: EntryModelId,
@@ -170,9 +186,10 @@ export function scanEntryModels(
   if (shortOb && candleDirection(last) === 'short' && last.close < shortOb.top)
     add(results, 'ob_retest', 'short', 'confirmed', 68, shortOb, shortOb.top, output, ['Bearish OB retested.', 'Latest candle closed bearish.']);
 
-  // 6. Breaker retest: close through an opposing zone, then retest from the other side.
-  const brokenBullOb = longObs.find(z => prev.close < z.bottom && last.low <= z.top && last.close > z.top);
-  const brokenBearOb = shortObs.find(z => prev.close > z.top && last.high >= z.bottom && last.close < z.bottom);
+  // 6. Breaker retest: a failed bearish OB flips to support, and
+  // a failed bullish OB flips to resistance.
+  const brokenBullOb = shortObs.find(z => prev.close > z.top && last.low <= z.top && last.close > z.top);
+  const brokenBearOb = longObs.find(z => prev.close < z.bottom && last.high >= z.bottom && last.close < z.bottom);
   if (brokenBullOb) add(results, 'breaker_retest', 'long', 'developing', 61, brokenBullOb, brokenBullOb.bottom, output, ['Price reclaimed a former bearish boundary.', 'A follow-up retest is still required.']);
   if (brokenBearOb) add(results, 'breaker_retest', 'short', 'developing', 61, brokenBearOb, brokenBearOb.top, output, ['Price lost a former bullish boundary.', 'A follow-up retest is still required.']);
 
@@ -191,13 +208,12 @@ export function scanEntryModels(
   if (last.low < rangeLow && last.close > rangeLow)
     add(results, 'turtle_soup', 'long', longMss ? 'confirmed' : 'developing', longMss ? 75 : 52, { top: rangeLow, bottom: last.low }, last.low, output, ['Price ran below the recent range low and closed back above it.', longMss ? 'Bullish structure shift confirmed.' : 'Waiting for bullish MSS.']);
 
-  // 9. Silver Bullet time window (UTC proxy; DST-aware NY window must be supplied by session service).
-  const hour = last.ts.getUTCHours();
-  const inSilverBulletWindow = hour === 13 || hour === 14;
+  // 9. Silver Bullet session windows in New York local time (DST-aware). 
+  const inSilverBulletWindow = isSilverBulletWindow(last.ts);
   if (inSilverBulletWindow && (longMss && longFvg || shortMss && shortFvg)) {
     const direction = longMss && longFvg ? 'long' : 'short';
     const zone = direction === 'long' ? longFvg! : shortFvg!;
-    add(results, 'silver_bullet', direction, 'developing', 64, zone, direction === 'long' ? zone.bottom : zone.top, output, ['UTC window overlaps the configured Silver Bullet proxy window.', 'MSS and FVG context detected; timezone/DST session validation is still required.']);
+    add(results, 'silver_bullet', direction, 'developing', 64, zone, direction === 'long' ? zone.bottom : zone.top, output, ['Candle falls inside a New York Silver Bullet session window (DST-aware).', 'MSS and FVG context detected; session timing is valid.']);
   }
 
   // 10. OTE: 62%-79% retracement of recent impulse with same-direction displacement.
