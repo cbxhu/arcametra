@@ -136,8 +136,8 @@ export function scanEntryModels(
     pool.swept && recentBars.some((c) => c.high > pool.price && c.close < pool.price));
   // A later BOS must not erase the most recent directional CHoCH. Keep
   // structure shifts time-bounded so old reversals cannot trigger fresh entries.
-  const latestLongChoch = [...output.structure].reverse().find((event) => event.type === 'CHoCH' && event.ts <= last.ts.toISOString());
-  const latestShortChoch = [...output.structure].reverse().find((event) => event.type === 'CHoCH' && event.ts <= last.ts.toISOString());
+  const latestLongChoch = [...output.structure].reverse().find((event) => event.type === 'CHoCH' && event.direction === 'long' && event.ts <= last.ts.toISOString());
+  const latestShortChoch = [...output.structure].reverse().find((event) => event.type === 'CHoCH' && event.direction === 'short' && event.ts <= last.ts.toISOString());
   const structureIsRecent = (event: typeof latestLongChoch) => {
     if (!event) return false;
     const index = bars.findIndex((bar) => bar.ts.toISOString() >= event.ts);
