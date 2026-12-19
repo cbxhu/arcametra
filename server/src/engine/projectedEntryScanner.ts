@@ -13,6 +13,7 @@ export interface ProjectedEntryCandidate {
   distance: number;
   snapshotPrice: number;
   snapshotAt: string;
+  snapshotSource: 'live_quote' | 'last_closed_candle';
   reasons: string[];
 }
 
@@ -51,6 +52,7 @@ export function scanProjectedEntries(
   currentPrice: number,
   selectedTimeframe: string,
   snapshotAt: string,
+  snapshotSource: ProjectedEntryCandidate['snapshotSource'] = 'live_quote',
 ): ProjectedEntryCandidate[] {
   if (!Number.isFinite(currentPrice) || currentPrice <= 0) return [];
   const sourceTimeframes = FORWARD_TIMEFRAMES[selectedTimeframe] ?? [];
@@ -78,6 +80,7 @@ export function scanProjectedEntries(
         distance: Math.abs(currentPrice - entry),
         snapshotPrice: currentPrice,
         snapshotAt,
+        snapshotSource,
         reasons: [
           `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}.`,
           status === 'at_price'
