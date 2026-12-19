@@ -19,11 +19,11 @@ export interface ProjectedEntryCandidate {
 }
 
 const FORWARD_TIMEFRAMES: Record<string, string[]> = {
-  '1m': ['5m', '15m'],
-  '5m': ['15m'],
-  '15m': [],
-  '1h': [],
-  '4h': [],
+  '1m': ['5m', '15m', '1h', '4h'],
+  '5m': ['15m', '1h', '4h'],
+  '15m': ['1h', '4h'],
+  '1h': ['4h', '1d'],
+  '4h': ['1d'],
   '1d': [],
 };
 
