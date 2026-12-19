@@ -481,3 +481,39 @@ export async function exportUserData(
     exportedAt: new Date().toISOString(),
   };
 }
+
+/**
+ * Releases one quota reservation after a downstream analysis-save failure.
+ * Uses compare-and-set so concurrent analysis requests cannot overwrite each
+ * other's counters. A zero count is retained as the period's row.
+ */
+export async function releaseAnalysisQuota(
+  supabase: SupabaseClient,
+  userId: string,
+  period: string,
+): Promise<void> {
+  const maxAttempts = 4;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const { data: row, error: readError } = await supabase
+      .from('analysis_usage')
+      .select('id, count')
+      .eq('user_id', userId)
+      .eq('month', period)
+      .maybeSingle<{ id: string; count: number }>();
+
+    if (readError) throw new Error(`Failed to read quota for rollback: ${readError.message}`);
+    if (!row || row.count <= 0) return;
+
+    const { data: updated, error: updateError } = await supabase
+      .from('analysis_usage')
+      .update({ count: row.count - 1 })
+      .eq('id', row.id)
+      .eq('count', row.count)
+      .select('count')
+      .maybeSingle<{ count: number }>();
+
+    if (updateError) throw new Error(`Failed to roll back analysis quota: ${updateError.message}`);
+    if (updated) return;
+  }
+  throw new Error('Concurrent quota rollback conflict; please retry');
+}

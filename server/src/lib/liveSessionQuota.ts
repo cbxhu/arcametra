@@ -171,3 +171,15 @@ export function liveSessionCacheSize(): number {
   }
   return active;
 }
+
+/**
+ * Releases one live-session reservation when a persisted analysis fails.
+ * The cache mutation is synchronous, so concurrent requests cannot interleave
+ * between reading and writing this counter.
+ */
+export function releaseLiveSessionQuota(userId: string): void {
+  const entry = liveSessionCache.get(userId);
+  if (!entry || entry.windowStart + WINDOW_MS <= Date.now()) return;
+  if (entry.count <= 1) liveSessionCache.delete(userId);
+  else liveSessionCache.set(userId, { ...entry, count: entry.count - 1 });
+}

@@ -4,6 +4,7 @@ import {
   clearLiveSessionQuota,
   consumeLiveSessionQuota,
   getLiveSessionQuota,
+  releaseLiveSessionQuota,
   liveSessionCacheSize,
 } from './liveSessionQuota.js';
 
@@ -135,4 +136,17 @@ test('liveSessionCacheSize reports tracked users', () => {
   assert.strictEqual(liveSessionCacheSize(), 2);
   clearLiveSessionQuota(u1);
   assert.strictEqual(liveSessionCacheSize(), 1);
+});
+
+
+test('releaseLiveSessionQuota restores one reservation after a failed save', () => {
+  const u = 'user-save-failure';
+  track(u);
+  consumeLiveSessionQuota(u, 'free');
+  consumeLiveSessionQuota(u, 'free');
+  assert.equal(getLiveSessionQuota(u, 'free').used, 2);
+  releaseLiveSessionQuota(u);
+  assert.equal(getLiveSessionQuota(u, 'free').used, 1);
+  releaseLiveSessionQuota(u);
+  assert.equal(getLiveSessionQuota(u, 'free').used, 0);
 });
