@@ -49,6 +49,21 @@ describe('scanProjectedEntries', () => {
     assert.deepEqual(scanProjectedEntries(timeframes, 4000, '1m', '2026-12-19T08:00:00.000Z'), []);
   });
 
+  it('prioritizes 1H and 4H order blocks for a 1m analysis and ignores lower-timeframe OBs', () => {
+    const timeframes = new Map<string, EngineOutput>([
+      ['1m', output('1m', [{ type: 'ob', top: 3999, bottom: 3997, direction: 'long', mitigated: false, startTs: '1m-ob' }])],
+      ['5m', output('5m', [{ type: 'ob', top: 3998, bottom: 3996, direction: 'long', mitigated: false, startTs: '5m-ob' }])],
+      ['15m', output('15m', [{ type: 'fvg', top: 3997, bottom: 3995, direction: 'long', mitigated: false, startTs: '15m-fvg' }])],
+      ['1h', output('1h', [{ type: 'ob', top: 3996, bottom: 3992, direction: 'long', mitigated: false, startTs: '1h-ob' }])],
+      ['4h', output('4h', [{ type: 'ob', top: 3990, bottom: 3985, direction: 'long', mitigated: false, startTs: '4h-ob' }])],
+    ]);
+    const result = scanProjectedEntries(timeframes, 4000, '1m', '2026-12-19T08:00:00.000Z');
+    const blocks = result.filter((candidate) => candidate.model === 'order_block');
+    assert.deepEqual(blocks.map((candidate) => candidate.timeframe), ['1h', '4h']);
+    assert.deepEqual(blocks.map((candidate) => candidate.priority), ['primary', 'major']);
+    assert.ok(!blocks.some((candidate) => candidate.timeframe === '1m' || candidate.timeframe === '5m' || candidate.timeframe === '15m'));
+  });
+
   it('does not mix lower timeframes into a selected 15m execution scan', () => {
     const timeframes = new Map<string, EngineOutput>([
       ['1h', output('1h', [{ type: 'fvg', top: 3998, bottom: 3995, direction: 'long', mitigated: false, startTs: '1h-a' }])],
