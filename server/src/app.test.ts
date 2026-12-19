@@ -218,6 +218,46 @@ test('POST /api/analyze enforces daily quota for free tier and refuses at the li
   }
 });
 
+
+test('POST /api/analyze refunds quota reservations when analysis persistence fails', async () => {
+  const profile = makeProfile();
+  let used = 0;
+  let refunded = 0;
+  const server = await startTestServer({
+    verifyToken: async () => ({ id: profile.id, email: profile.email }),
+    analyzeDeps: {
+      getProfile: async () => profile,
+      getCandles: async () => [
+        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
+      ],
+      consumeQuota: async (_userId, period, periodType, limit) => {
+        used += 1;
+        return { allowed: true, quota: buildQuotaSummary(period, periodType, limit, used) };
+      },
+      refundQuota: async () => {
+        used = Math.max(0, used - 1);
+        refunded += 1;
+      },
+      saveAnalysis: async () => {
+        throw new Error('simulated persistence failure');
+      },
+    },
+  });
+
+  try {
+    const response = await requestJson(server, '/api/analyze', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer valid-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
+    });
+    assert.equal(response.status, 500);
+    assert.equal(used, 0);
+    assert.equal(refunded, 1);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('POST /api/analyze rejects unsupported symbols with 400', async () => {
   const server = await startTestServer({
     verifyToken: async () => ({ id: 'user-1', email: 'a@b.com' }),
