@@ -492,7 +492,10 @@ export function AnalysisPage() {
                     <div key={candidate.id} className="border-t border-dark-outline-variant/40 pt-2">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="font-label text-label-sm text-dark-on-surface">{candidate.label} · {candidate.timeframe}</p>
+                          <p className="font-label text-label-sm text-dark-on-surface">
+                            {candidate.label} · {candidate.timeframe}
+                            {candidate.priority === 'primary' ? ' · PRIMARY' : candidate.priority === 'major' ? ' · MAJOR HTF' : ''}
+                          </p>
                           <p className="font-body text-body-xs text-dark-on-surface-variant">
                             {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · {candidate.snapshotSource === 'live_quote' ? 'Live quote' : 'Last closed candle'} {formatPrice(candidate.snapshotPrice)} · {formatTime(candidate.snapshotAt)}
                           </p>
