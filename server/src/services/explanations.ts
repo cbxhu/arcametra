@@ -23,9 +23,19 @@ function stableHash(input: string): string {
 
 export function deterministicExplanation(result: EngineOutput, symbol: string, timeframe: string): string {
   if (result.setups.length > 0) {
-    return `${result.trend} ${result.setups[0].direction} setup detected from the ICT/SMC engine. Review the levels and risk before acting.`;
+    return `${result.trend} ${result.setups[0].direction} setup detected on ${timeframe}. Review its live entry, invalidation and target levels before acting.`;
   }
-  return `ICT/SMC engine found no qualified setup for ${symbol} (${timeframe}).`;
+  const developing = result.entryModelCandidates?.[0];
+  const activeZones = result.zones.filter((zone) => !zone.mitigated).slice(0, 3);
+  const recentStructure = result.structure.slice(-2);
+  const context = [
+    `${result.trend} market structure on ${symbol} (${timeframe}).`,
+    developing ? `The leading developing scenario is ${developing.label} (${developing.direction}); ${developing.reasons.join(' ')}` : '',
+    activeZones.length ? `${activeZones.length} unmitigated POI zone(s) remain under observation.` : '',
+    recentStructure.length ? `Recent structure: ${recentStructure.map((event) => `${event.type} ${event.direction ?? 'undirected'} at ${event.price}`).join('; ')}.` : '',
+    'No live entry is confirmed at this snapshot; the engine is monitoring for the next valid trigger rather than presenting a missed entry.',
+  ].filter(Boolean);
+  return context.join(' ');
 }
 
 function compactContext(result: EngineOutput): Record<string, unknown> {
@@ -36,6 +46,7 @@ function compactContext(result: EngineOutput): Record<string, unknown> {
     liquidity: result.liquidity.slice(0, 8),
     structure: result.structure.slice(-8),
     setups: result.setups.slice(0, 3),
+    entryModelCandidates: result.entryModelCandidates?.slice(0, 6) ?? [],
   };
 }
 
@@ -106,7 +117,7 @@ export function buildDeepExplanationPrompt(
     'Name the exact timeframe and price levels for every cited concept when available.',
     'Explain which confluences are present, absent, conflicting, mitigated, swept, or invalidated.',
     'Never invent a sweep, MSS, CISD, order block, FVG, trend, price, confidence score, or causal relationship not present in the evidence.',
-    'If there is no qualified setup, say so clearly and explain which required conditions are missing.',
+    'If there is no qualified live entry, state that honestly but do not stop there: summarize the strongest developing scenario, nearby unmitigated zones, recent structure and the exact trigger still needed. Never imply a trade is available when it is not.',
     'If lower-timeframe and higher-timeframe direction conflict, explain both; do not erase the lower-timeframe setup.',
     'Do not tell the user to buy or sell, do not predict certainty, and do not provide financial advice.',
     'Be comprehensive but concise (roughly 500-800 words). Use readable headings and bullet points.',

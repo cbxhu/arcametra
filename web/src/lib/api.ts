@@ -446,6 +446,46 @@ export async function fetchCandles(
   return data;
 }
 
+export interface LiveSetupRefreshResponse {
+  symbol: string;
+  timeframe: string;
+  scannedAt: string;
+  sourceCandleAt: string | null;
+  marketQuote?: {
+    bid: number;
+    ask: number;
+    mid: number;
+    spread: number;
+    timestamp: string;
+    ageMs: number;
+    status: 'normal' | 'wide' | 'stale' | 'closed' | 'unavailable';
+  };
+  setups: EngineSetup[];
+  entryModelCandidates: EntryModelCandidate[];
+  rejectedSetups: number;
+  rejectedCandidates: number;
+}
+
+export async function refreshLiveSetups(
+  accessToken: string,
+  symbol: string,
+  timeframe: string,
+): Promise<LiveSetupRefreshResponse> {
+  const res = await fetch(`${webEnv.apiUrl}/api/analyze/refresh`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache',
+    },
+    body: JSON.stringify({ symbol, timeframe }),
+  });
+  const data = (await res.json()) as LiveSetupRefreshResponse & ApiErrorPayload;
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data;
+}
+
 export async function runAnalysis(
   accessToken: string,
   symbol: string,
