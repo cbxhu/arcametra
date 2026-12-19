@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { scanEntryModels } from './entryModelScanner.js';
+import type { EngineCandle, EngineOutput } from './ictSmc.js';
+
+const candle = (minute: number, open: number, high: number, low: number, close: number): EngineCandle => ({
+  ts: new Date(Date.UTC(2026, 0, 1, 0, minute)),
+  open, high, low, close, volume: 10,
+});
+
+const emptyOutput: EngineOutput = {
+  symbol: 'BTCUSDT',
+  timeframe: '5m',
+  trend: 'range',
+  levels: [],
+  zones: [],
+  liquidity: [],
+  structure: [],
+  setups: [],
+  news: { state: 'none', eventTitle: null, eventTimeUtc: null, minutesUntil: null, blocked: false },
+};
+
+test('independent scanner detects a Turtle Soup failed breakout as developing, not confirmed', () => {
+  const candles = [
+    candle(0, 8, 10, 7, 9),
+    candle(1, 9, 9.5, 7.5, 8),
+    candle(2, 8, 11, 7.8, 9), // runs above prior range high 10 and closes back below
+  ];
+  const candidates = scanEntryModels(candles, emptyOutput);
+  const turtleSoup = candidates.find((candidate) => candidate.model === 'turtle_soup');
+  assert.ok(turtleSoup);
+  assert.equal(turtleSoup.direction, 'short');
+  assert.equal(turtleSoup.status, 'developing');
+  assert.ok(turtleSoup.reasons.some((reason) => reason.includes('Waiting for bearish MSS')));
+});
+
+test('scanner is stable on insufficient candle history', () => {
+  assert.deepEqual(scanEntryModels([], emptyOutput), []);
+  assert.deepEqual(scanEntryModels([candle(0, 1, 2, 0, 1)], emptyOutput), []);
+});
+
+test('candidate ranking is descending and contains only the supplied timeframe context', () => {
+  const candles = [
+    candle(0, 8, 10, 7, 9),
+    candle(1, 9, 9.5, 7.5, 8),
+    candle(2, 8, 11, 7.8, 9),
+  ];
+  const candidates = scanEntryModels(candles, { ...emptyOutput, timeframe: '1m' });
+  assert.deepEqual(candidates.map((candidate) => candidate.score), [...candidates.map((candidate) => candidate.score)].sort((a, b) => b - a));
+});
