@@ -1,4 +1,5 @@
-import { analyzeIctSmc, type EngineCandle, type EntryModelCandidate } from './ictSmc.js';
+import { analyzeIctSmc, type EngineCandle } from './ictSmc.js';
+import type { EntryModelCandidate } from './entryModelScanner.js';
 
 export interface HistoricalBacktestOptions {
   warmupCandles?: number;
