@@ -670,6 +670,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         entryModelCandidates: scan.candidates,
         rejectedSetups: scan.rejectedSetups,
         rejectedCandidates: scan.rejectedCandidates,
+        setupLifecycle: scan.lifecycle,
       });
     } catch (err) {
       console.error('[analyze/refresh] live setup scan failed:', err instanceof Error ? err.message : err);
