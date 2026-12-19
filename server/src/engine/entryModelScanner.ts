@@ -111,9 +111,16 @@ export function scanEntryModels(
   const prior = bars.slice(0, -1);
   const results: EntryModelCandidate[] = [];
   const recentStructure = output.structure[output.structure.length - 1];
-  const recentSweep = output.liquidity.some((pool) => pool.swept);
-  const longMss = recentStructure?.type === 'CHoCH' && last.close > recentStructure.price;
-  const shortMss = recentStructure?.type === 'CHoCH' && last.close < recentStructure.price;
+  // A pool being marked swept somewhere in the full history is not a
+  // current sweep. Require an actual wick-through/reclaim in the last
+  // three supplied candles to avoid stale historical sweeps activating models.
+  const recentBars = bars.slice(-3);
+  const recentLongSweep = output.liquidity.some((pool) =>
+    pool.swept && recentBars.some((c) => c.low < pool.price && c.close > pool.price));
+  const recentShortSweep = output.liquidity.some((pool) =>
+    pool.swept && recentBars.some((c) => c.high > pool.price && c.close < pool.price));
+  const longMss = recentStructure?.type === 'CHoCH' && recentStructure.ts <= last.ts.toISOString() && last.close > recentStructure.price;
+  const shortMss = recentStructure?.type === 'CHoCH' && recentStructure.ts <= last.ts.toISOString() && last.close < recentStructure.price;
   const longFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'long');
   const shortFvgs = output.zones.filter((z) => z.type === 'fvg' && z.direction === 'short');
   const longObs = output.zones.filter((z) => z.type === 'ob' && z.direction === 'long');
@@ -127,9 +134,9 @@ export function scanEntryModels(
   const shortOb = [...shortObs].reverse().find(touched);
 
   // 1. Liquidity sweep → MSS → FVG retracement.
-  if (recentSweep && longMss && longFvg) add(results, 'sweep_mss_fvg', 'long', 'confirmed', 82, longFvg, Math.min(...bars.slice(-5).map(c => c.low)), output, ['A liquidity pool has been swept.', 'Bullish CHoCH/MSS is present.', 'Price has revisited a bullish FVG.']);
-  else if (recentSweep && (longMss || shortMss)) {
-    const direction = longMss ? 'long' : 'short';
+  if (recentLongSweep && longMss && longFvg) add(results, 'sweep_mss_fvg', 'long', 'confirmed', 82, longFvg, Math.min(...bars.slice(-5).map(c => c.low)), output, ['A liquidity pool has been swept.', 'Bullish CHoCH/MSS is present.', 'Price has revisited a bullish FVG.']);
+  else if ((recentLongSweep && longMss) || (recentShortSweep && shortMss)) {
+    const direction = recentLongSweep && longMss ? 'long' : 'short';
     const zone = direction === 'long' ? longFvg : shortFvg;
     add(results, 'sweep_mss_fvg', direction, 'developing', 58, zone ?? null, null, output, ['Sweep and structure shift detected.', 'Waiting for a same-direction FVG retracement.']);
   }
@@ -137,11 +144,11 @@ export function scanEntryModels(
   // 2. Sweep followed by rejection and engulfing confirmation.
   const bullishEngulf = isBullishEngulfing(prev, last);
   const bearishEngulf = isBearishEngulfing(prev, last);
-  if (recentSweep && (bullishEngulf || bearishEngulf)) {
+  if ((recentLongSweep && bullishEngulf) || (recentShortSweep && bearishEngulf)) {
     const direction = bullishEngulf ? 'long' : 'short';
     add(results, 'sweep_rejection_engulf', direction, 'confirmed', 76, { top: last.high, bottom: last.low }, direction === 'long' ? last.low : last.high, output, ['Recent liquidity sweep is present.', 'The latest closed candle engulfs the prior candle in the reversal direction.']);
-  } else if (recentSweep && (isHammer(last, 'long') || isHammer(last, 'short'))) {
-    const direction = isHammer(last, 'long') ? 'long' : 'short';
+  } else if ((recentLongSweep && isHammer(last, 'long')) || (recentShortSweep && isHammer(last, 'short'))) {
+    const direction = recentLongSweep && isHammer(last, 'long') ? 'long' : 'short';
     add(results, 'sweep_rejection_engulf', direction, 'developing', 54, { top: last.high, bottom: last.low }, direction === 'long' ? last.low : last.high, output, ['Rejection candle after a sweep.', 'Waiting for directional follow-through or engulfing confirmation.']);
   }
 
