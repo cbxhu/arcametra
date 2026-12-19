@@ -494,7 +494,7 @@ export function AnalysisPage() {
                         <div className="min-w-0">
                           <p className="font-label text-label-sm text-dark-on-surface">{candidate.label} · {candidate.timeframe}</p>
                           <p className="font-body text-body-xs text-dark-on-surface-variant">
-                            {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · Snapshot {formatPrice(candidate.snapshotPrice)}
+                            {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · {candidate.snapshotSource === 'live_quote' ? 'Live quote' : 'Last closed candle'} {formatPrice(candidate.snapshotPrice)} · {formatTime(candidate.snapshotAt)}
                           </p>
                         </div>
                         <Badge variant={candidate.status === 'at_price' ? 'status-active' : 'usage'}>
