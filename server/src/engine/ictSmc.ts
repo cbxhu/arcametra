@@ -96,6 +96,8 @@ export interface EngineOutput {
   entryModelCandidates?: EntryModelCandidate[];
   /** Fibonacci, candlestick, liquidity, structure and FVG confluence evidence. */
   confluence?: IctConfluenceOutput;
+  /** Harmonic, classical, Elliott and time-cycle pattern evidence from this timeframe. */
+  chartPatterns?: ChartPatternOutput;
   news: EngineNews;
 }
 
@@ -125,6 +127,7 @@ interface InternalLiquidity extends EngineLiquidity {
 import { newsState, type NewsEventLike, type NewsState } from './news.js';
 import { scanEntryModels, type EntryModelCandidate } from './entryModelScanner.js';
 import { detectIctConfluence, type IctConfluenceOutput } from './ictConfluence.js';
+import { detectChartPatterns, type ChartPatternOutput } from './chartPatterns.js';
 
 function roundPrice(value: number): number {
   return Number(value.toFixed(8));
@@ -862,7 +865,8 @@ export function analyzeIctSmc(
     volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
   };
-  result.confluence = detectIctConfluence(candles, result);
+  result.chartPatterns = detectChartPatterns(candles);
+  result.confluence = detectIctConfluence(candles, result, result.chartPatterns);
   result.entryModelCandidates = scanEntryModels(candles, result);
   return result;
 }
