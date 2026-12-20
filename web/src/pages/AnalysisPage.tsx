@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams, Link, useNavigate } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { ExternalLink, Clock, AlertCircle, TrendingUp, BarChart2 } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
@@ -13,7 +13,6 @@ import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js
 import { fetchMe, runAnalysis, refreshLiveSetups, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse, type LiveSetupRefreshResponse } from '../lib/api.js';
 import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
-import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
 import { ProjectedSetupCard } from '../components/ProjectedSetupCard.js';
 import { MarketChips } from '../components/MarketChips.js';
 
@@ -43,7 +42,6 @@ function getQuotaStatusColor(quota: MeResponse['quota']): 'status-active' | 'usa
 
 export function AnalysisPage() {
   const { session, me, handleSignOut } = useAuthContext();
-  const navigate = useNavigate();
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('AnalysisPage requires authenticated user');
 
@@ -400,7 +398,7 @@ export function AnalysisPage() {
           </section>
         </section>
 
-        {/* Trade Idea Card */}
+        {/* Single ranked trade idea */}
         {overview && (
           <section className="flex flex-col gap-gutter-md">
             <ProjectedSetupCard
