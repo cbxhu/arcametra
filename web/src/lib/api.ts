@@ -203,7 +203,11 @@ export interface ProjectedEntryCandidate {
   id: string;
   model: 'fvg' | 'order_block' | 'ote';
   label: string;
+  /** Timeframe that formed the POI. */
   timeframe: string;
+  /** Selected chart timeframe requiring its own execution confirmation. */
+  executionTimeframe: string;
+  role: 'context_poi';
   direction: 'long' | 'short';
   status: 'at_price' | 'pending';
   entryZone: { top: number; bottom: number };
@@ -213,7 +217,7 @@ export interface ProjectedEntryCandidate {
   snapshotPrice: number;
   snapshotAt: string;
   snapshotSource: 'live_quote' | 'last_closed_candle';
-  priority: 'primary' | 'major' | 'context';
+  priority: 'major' | 'context';
   reasons: string[];
 }
 
