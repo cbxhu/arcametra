@@ -109,6 +109,18 @@ describe('filterLiveSetups', () => {
     assert.equal(result.lifecycle[0].terminal, false);
   });
 
+  it('preserves candle-derived candidates as context when the market is closed', () => {
+    const developing = candidate('long', 98, 99, 97, 110);
+    const result = filterLiveSetups(
+      [setup('long', 100, 95, 110)],
+      [developing],
+      quote(100, 100.1, 'closed'),
+    );
+    assert.equal(result.setups.length, 0);
+    assert.deepEqual(result.candidates, [developing]);
+    assert.equal(result.lifecycle[0].status, 'unavailable');
+  });
+
   it('remembers a POI touch after price has bounced away from the zone', () => {
     const formedAt = '2026-12-19T11:55:00.000Z';
     const candles: EngineCandle[] = [{

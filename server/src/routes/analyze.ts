@@ -374,13 +374,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             }
           }
         } else {
-          // Never show a cached setup as live when no fresh quote exists.
+          // Keep candle-derived candidates visible as context, but never expose
+          // setups as live when no fresh quote is available.
           requestedOutput.setups = [];
-          requestedOutput.entryModelCandidates = [];
         }
       } catch (quoteError) {
+        // A quote outage must not erase the selected-timeframe candle scan.
+        // The UI labels these candidates as unavailable for live validation.
         requestedOutput.setups = [];
-        requestedOutput.entryModelCandidates = [];
         console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
       }
 
@@ -621,16 +622,36 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
     }
 
     try {
-      const [candleResult, quoteResult] = await Promise.all([
-        deps.getCandles
-          ? deps.getCandles(symbol, timeframe, 500)
-          : fetchBiquoteOhlc(symbol, timeframe, 500).then((result) => result.candles),
-        (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]),
-      ]);
+      let candleResult: EngineCandle[] = [];
+      try {
+        candleResult = deps.getCandles
+          ? await deps.getCandles(symbol, timeframe, 500)
+          : (await fetchBiquoteOhlc(symbol, timeframe, 500)).candles;
+      } catch (candleError) {
+        console.warn('[analyze/refresh] live candle source unavailable:', candleError instanceof Error ? candleError.message : candleError);
+      }
+      // A closed-market provider may stop returning OHLC even though the last
+      // completed session is already stored. Use those candles for context only.
+      if (candleResult.length < 30 && !deps.getCandles) {
+        const supabase = getSupabaseAdmin();
+        if (supabase) {
+          try {
+            candleResult = await getStoredCandles(supabase, symbol, timeframe, 500);
+          } catch (storedError) {
+            console.warn('[analyze/refresh] stored candle fallback unavailable:', storedError instanceof Error ? storedError.message : storedError);
+          }
+        }
+      }
       const candles = candleResult
         .map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }))
         .filter((candle) => Number.isFinite(candle.ts.getTime()))
         .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+      let quoteResult: Record<string, MarketQuoteInput> = {};
+      try {
+        quoteResult = await (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]);
+      } catch (quoteError) {
+        console.warn('[analyze/refresh] live quote unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
+      }
       if (candles.length < 30) {
         res.status(503).json({
           error: 'insufficient_candles',
@@ -642,40 +663,36 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         return;
       }
 
-      const rawQuote = quoteResult[symbol];
-      if (!rawQuote) {
-        res.status(503).json({
-          error: 'quote_unavailable',
-          message: 'A live quote is unavailable; old candle prices will not be used as a substitute.',
-          scannedAt: new Date().toISOString(),
-          setups: [],
-          entryModelCandidates: [],
-        });
-        return;
-      }
-
-      const quote = assessMarketQuote(rawQuote, timeframe, averageTrueRange(candles, 14));
-      if (!quote) {
-        res.status(503).json({
-          error: 'invalid_live_quote',
-          message: 'The latest quote failed validation; no previous setup is being treated as live.',
-          scannedAt: new Date().toISOString(),
-          setups: [],
-          entryModelCandidates: [],
-        });
-        return;
-      }
       const output = deps.runEngine
         ? deps.runEngine(symbol, timeframe, candles)
         : analyzeIctSmc(symbol, timeframe, candles);
-      const scan = filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe, candles);
+      const rawQuote = quoteResult[symbol];
+      const quote = rawQuote
+        ? assessMarketQuote(rawQuote, timeframe, averageTrueRange(candles, 14))
+        : null;
+      const scan = quote
+        ? filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe, candles)
+        : {
+            // Keep candle-derived candidates visible, but do not treat them as
+            // live entries or infer invalidation without a fresh quote.
+            setups: [],
+            candidates: output.entryModelCandidates ?? [],
+            rejectedSetups: output.setups.length,
+            rejectedCandidates: 0,
+            lifecycle: output.setups.map((setup, setupIndex) => ({
+              setupIndex,
+              direction: setup.direction,
+              status: 'unavailable' as const,
+              terminal: false,
+            })),
+          };
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
         symbol,
         timeframe,
         scannedAt: new Date().toISOString(),
         sourceCandleAt: candles.at(-1)?.ts.toISOString() ?? null,
-        marketQuote: quote,
+        ...(quote ? { marketQuote: quote } : {}),
         setups: scan.setups,
         entryModelCandidates: scan.candidates,
         confluence: output.confluence,

@@ -43,7 +43,21 @@ export function ProfilePage() {
   const { profile, plan, quota } = me;
 
   useEffect(() => {
-    refreshAccount();
+    // Admin membership can change while this account is already signed in.
+    // Refresh on entry, while the profile remains open, and when it regains focus
+    // so promotions and demotions update the dashboard link without re-login.
+    void refreshAccount();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refreshAccount();
+    };
+    const interval = window.setInterval(refreshWhenVisible, 15000);
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [refreshAccount]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);

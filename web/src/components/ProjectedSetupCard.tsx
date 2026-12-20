@@ -56,7 +56,9 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
           <h3 className="mt-0.5 text-base font-semibold text-dark-on-surface">{market} · {timeframe.toUpperCase()}</h3>
         </div>
         <span className="rounded-full border border-dark-tertiary/40 bg-dark-tertiary/10 px-3 py-1 text-xs font-semibold text-dark-tertiary">
-          DEVELOPING
+          {scanStatus === 'closed' || scanStatus === 'unavailable' ? 'CANDLE SNAPSHOT'
+            : primary?.status === 'confirmed' ? 'MODEL CONFIRMED'
+            : primary ? 'DEVELOPING' : 'WAITING'}
         </span>
       </div>
 
@@ -91,7 +93,15 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
 
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-dark-tertiary/30 bg-dark-tertiary/5 px-3 py-2">
             <span className="h-2 w-2 shrink-0 rounded-full bg-dark-tertiary" />
-            <p className="text-xs text-dark-on-surface-variant">Not an active trade. Wait for the selected-timeframe trigger before considering entry.</p>
+            <p className="text-xs text-dark-on-surface-variant">
+              {scanStatus === 'closed'
+                ? 'Market closed: this is a last-session candle snapshot, not a live-validated trade. Recheck when the market reopens.'
+                : scanStatus === 'unavailable'
+                  ? 'Live quote unavailable: this candle-derived scenario is context only, not a live-validated trade.'
+                  : primary.status === 'confirmed'
+                    ? 'Model conditions are confirmed on this timeframe, but this is not an active trade. Wait for live price validation.'
+                    : 'Not an active trade. Wait for the selected-timeframe trigger before considering entry.'}
+            </p>
           </div>
 
         </div>
