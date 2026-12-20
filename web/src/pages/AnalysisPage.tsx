@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams, Link, useNavigate } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { ExternalLink, Clock, AlertCircle, TrendingUp, BarChart2 } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
@@ -13,7 +13,7 @@ import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js
 import { fetchMe, runAnalysis, refreshLiveSetups, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse, type LiveSetupRefreshResponse } from '../lib/api.js';
 import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
-import { TradeIdeaCard } from '../components/TradeIdeaCard.js';
+import { ProjectedSetupCard } from '../components/ProjectedSetupCard.js';
 import { MarketChips } from '../components/MarketChips.js';
 
 function formatTime(iso: string): string {
@@ -42,7 +42,6 @@ function getQuotaStatusColor(quota: MeResponse['quota']): 'status-active' | 'usa
 
 export function AnalysisPage() {
   const { session, me, handleSignOut } = useAuthContext();
-  const navigate = useNavigate();
   const accessToken = session?.access_token ?? '';
   if (!me) throw new Error('AnalysisPage requires authenticated user');
 
@@ -337,33 +336,7 @@ export function AnalysisPage() {
               potentialSetups={developingSetups}
               showSymbolSelect={false}
             />
-            {developingSetups.length > 0 && (
-              <section className="mt-3 rounded-xl border border-dark-outline-variant bg-dark-surface-container/60 p-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 className="font-label text-label-md text-dark-on-surface">Most probable developing setups</h3>
-                  <span className="text-xs text-dark-on-surface-variant">Unconfirmed · dashed chart levels</span>
-                </div>
-                <div className="grid gap-2">
-                  {developingSetups.slice(0, 3).map((candidate) => (
-                    <div key={`${candidate.model}-${candidate.direction}`} className="rounded-lg border border-dark-outline-variant/70 p-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <strong className="text-sm text-dark-on-surface">{candidate.direction === 'long' ? 'Potential LONG' : 'Potential SHORT'} · {candidate.label}</strong>
-                        <span className="text-xs text-dark-on-surface-variant">{selectedTimeframe.toUpperCase()} · Confluence score {candidate.score}/100</span>
-                      </div>
-                      {candidate.entryZone && (
-                        <p className="mt-1 text-xs text-dark-on-surface-variant">
-                          Entry zone {formatPrice(candidate.entryZone.bottom)}–{formatPrice(candidate.entryZone.top)}
-                          {candidate.invalidation !== null ? ` · Invalidation ${formatPrice(candidate.invalidation)}` : ''}
-                          {candidate.target !== null ? ` · Liquidity target ${formatPrice(candidate.target)}` : ''}
-                        </p>
-                      )}
-                      <p className="mt-1 text-xs text-dark-on-surface-variant">{candidate.reasons.join(' ')}</p>
-                      <p className="mt-1 text-xs text-dark-on-surface-variant">Waiting for confirmation on the selected timeframe. This is not an active trade.</p>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+
           </div>
 
           {/* Analyze Button */}
@@ -425,34 +398,27 @@ export function AnalysisPage() {
           </section>
         </section>
 
-        {/* Trade Idea Card */}
+        {/* Single ranked trade idea */}
         {overview && (
           <section className="flex flex-col gap-gutter-md">
-            <TradeIdeaCard
-              market={overview.market}
-              direction={overview.direction}
-              entry={overview.entry}
-              stop={overview.stop}
-              targets={overview.targets}
-              rr={overview.rr}
-              confidence={overview.confidence}
-              bias={overview.bias}
-              explanation={overview.explanation}
-              updatedAt={overview.updatedAt}
-              dataStatus={overview.dataStatus}
-              unavailableReason={overview.unavailableReason}
-              news={overview.news}
-              onDeepAnalysis={() => {
-                // Navigate to deep analysis with the overview in state
-                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey, timeframe: selectedTimeframe, analysisResponse } });
-              }}
+            <ProjectedSetupCard
+              market={selectedMarket?.id ?? selectedMarketKey}
+              timeframe={selectedTimeframe}
+              primary={developingSetups[0] ?? null}
+              scanStatus={liveScanStatus}
+              scannedAt={liveScannedAt}
             />
           </section>
         )}
 
 
         {fractalContexts && selectedContext && (
-          <section className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md flex flex-col gap-gutter-md">
+          <details className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-gutter-md">
+            <summary className="cursor-pointer list-none font-label text-label-md text-dark-on-surface flex items-center justify-between gap-3">
+              <span>Advanced market breakdown</span>
+              <span className="text-xs text-dark-on-surface-variant">Liquidity · structure · confluence · entry scan</span>
+            </summary>
+            <section className="mt-3 flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
               <div>
                 <h3 className="font-headline text-title-md text-dark-on-surface">Fractal context &amp; entry model</h3>
@@ -754,7 +720,8 @@ export function AnalysisPage() {
                 </p>
               )}
             </div>
-          </section>
+            </section>
+          </details>
         )}
 
         {/* Empty State */}

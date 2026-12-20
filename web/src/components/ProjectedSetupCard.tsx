@@ -1,0 +1,109 @@
+import type { EntryModelCandidate } from '../lib/api.js';
+
+interface ProjectedSetupCardProps {
+  market: string;
+  timeframe: string;
+  primary: EntryModelCandidate | null;
+  scanStatus: 'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused';
+  scannedAt: string | null;
+}
+
+const price = (value: number | null) => value === null || !Number.isFinite(value)
+  ? '—'
+  : value.toLocaleString(undefined, { maximumFractionDigits: 5 });
+
+const directionLabel = (direction: EntryModelCandidate['direction']) =>
+  direction === 'long' ? 'LONG' : 'SHORT';
+
+function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      <div className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-3 min-w-0">
+        <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Entry zone</p>
+        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-on-surface">
+          {candidate.entryZone ? price(candidate.entryZone.bottom) : '—'}
+        </p>
+        <p className="text-xs tabular-nums text-dark-on-surface-variant">
+          {candidate.entryZone ? price(candidate.entryZone.top) : 'No zone'}
+        </p>
+      </div>
+      <div className="rounded-xl border border-dark-error/30 bg-dark-error/5 p-3 min-w-0">
+        <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Invalidation</p>
+        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-error">{price(candidate.invalidation)}</p>
+      </div>
+      <div className="rounded-xl border border-dark-secondary/30 bg-dark-secondary/5 p-3 min-w-0">
+        <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Liquidity target</p>
+        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-secondary">{price(candidate.target)}</p>
+      </div>
+    </div>
+  );
+}
+
+export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, scannedAt }: ProjectedSetupCardProps) {
+  const scanLabel = scanStatus === 'monitoring' ? 'Scanning live'
+    : scanStatus === 'closed' ? 'Market closed'
+    : scanStatus === 'paused' ? 'Paused while screen is hidden'
+    : scanStatus === 'unavailable' ? 'Live scan unavailable'
+    : 'Waiting for scan';
+
+  return (
+    <section className="mt-3 overflow-hidden rounded-2xl border border-dark-outline-variant bg-dark-surface-container shadow-lg">
+      <div className="flex items-center justify-between gap-3 border-b border-dark-outline-variant px-4 py-3">
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-dark-on-surface-variant">Arcametra trade idea</p>
+          <h3 className="mt-0.5 text-base font-semibold text-dark-on-surface">{market} · {timeframe.toUpperCase()}</h3>
+        </div>
+        <span className="rounded-full border border-dark-tertiary/40 bg-dark-tertiary/10 px-3 py-1 text-xs font-semibold text-dark-tertiary">
+          DEVELOPING
+        </span>
+      </div>
+
+      {primary ? (
+        <div className="p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className={`text-2xl font-black tracking-tight ${primary.direction === 'long' ? 'text-dark-secondary' : 'text-dark-error'}`}>
+                  {directionLabel(primary.direction)}
+                </span>
+                <span className="rounded-md bg-dark-surface px-2 py-1 text-xs text-dark-on-surface-variant">{primary.label}</span>
+              </div>
+              <p className="mt-1 text-xs text-dark-on-surface-variant">Top-ranked scenario · awaiting confirmation</p>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="text-2xl font-bold tabular-nums text-dark-on-surface">{primary.score}<span className="text-xs font-medium text-dark-on-surface-variant">/100</span></p>
+              <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Setup score</p>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <ScenarioLevels candidate={primary} />
+          </div>
+
+          {primary.reasons.length > 0 && (
+            <div className="mt-3 rounded-xl bg-dark-surface/70 px-3 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-dark-on-surface-variant">Why this scenario ranks first</p>
+              <p className="mt-1 text-sm leading-relaxed text-dark-on-surface">{primary.reasons.slice(0, 2).join(' · ')}</p>
+            </div>
+          )}
+
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-dark-tertiary/30 bg-dark-tertiary/5 px-3 py-2">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-dark-tertiary" />
+            <p className="text-xs text-dark-on-surface-variant">Not an active trade. Wait for the selected-timeframe trigger before considering entry.</p>
+          </div>
+
+        </div>
+      ) : (
+        <div className="px-4 py-5">
+          <p className="text-base font-semibold text-dark-on-surface">No developing setup to rank yet</p>
+          <p className="mt-1 text-sm text-dark-on-surface-variant">Arcametra is waiting for a valid selected-timeframe scenario. It will promote the highest-scoring candidate when one forms.</p>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-2 border-t border-dark-outline-variant px-4 py-2 text-[11px] text-dark-on-surface-variant">
+        <span>{scanLabel}{scannedAt ? ` · ${new Date(scannedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+        <span>Score is a confluence rank, not a probability</span>
+      </div>
+    </section>
+  );
+}
