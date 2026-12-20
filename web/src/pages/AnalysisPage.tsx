@@ -333,8 +333,33 @@ export function AnalysisPage() {
                 stop: overview.stop!,
                 targets: overview.targets,
               } : null}
+              projectedEntries={analysisResponse?.multiTf?.projectedEntries?.filter((item) => item.executionTimeframe === selectedTimeframe) ?? []}
               showSymbolSelect={false}
             />
+            {projectedEntries.length > 0 && (
+              <section className="mt-3 rounded-xl border border-dark-outline-variant bg-dark-surface-container/60 p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h3 className="font-label text-label-md text-dark-on-surface">Potential setups forming</h3>
+                  <span className="text-xs text-dark-on-surface-variant">Unconfirmed · dashed chart levels</span>
+                </div>
+                <div className="grid gap-2">
+                  {projectedEntries.slice(0, 3).map((candidate) => (
+                    <div key={candidate.id} className="rounded-lg border border-dark-outline-variant/70 p-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <strong className="text-sm text-dark-on-surface">{candidate.direction === 'long' ? 'Potential LONG' : 'Potential SHORT'} · {candidate.label}</strong>
+                        <span className="text-xs text-dark-on-surface-variant">{candidate.timeframe.toUpperCase()} context · {candidate.status === 'at_price' ? 'At zone' : 'Waiting'}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-dark-on-surface-variant">
+                        Zone {formatPrice(candidate.entryZone.bottom)}–{formatPrice(candidate.entryZone.top)} · Invalidation {formatPrice(candidate.invalidation)}
+                        {candidate.target !== null ? ` · Liquidity target ${formatPrice(candidate.target)}` : ''}
+                      </p>
+                      <p className="mt-1 text-xs text-dark-on-surface-variant">{candidate.reasons[0]}</p>
+                      <p className="mt-1 text-xs text-dark-on-surface-variant">Requires independent {selectedTimeframe.toUpperCase()} confirmation; not an active trade.</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
 
           {/* Analyze Button */}
