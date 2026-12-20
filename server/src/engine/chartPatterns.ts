@@ -125,16 +125,16 @@ function detectHarmonics(c: EngineCandle[], p: Pivot[], out: ChartPatternDetecti
 
 function detectHeadShoulders(c: EngineCandle[], p: Pivot[], out: ChartPatternDetection[]): void {
   const q = p.slice(-5);
-  if (q.length !== 5 || q[0].kind !== q[2].kind || q[2].kind !== q[4].kind || q[1].kind !== 'low') return;
+  if (q.length !== 5 || q[0].kind !== q[2].kind || q[2].kind !== q[4].kind || q[1].kind !== q[3].kind) return;
   const [left, neck1, head, neck2, right] = q;
   const neckline = (neck1.price + neck2.price) / 2;
   const shouldersClose = Math.abs(left.price - right.price) <= Math.abs(head.price - neckline) * 0.35;
-  if (head.price > left.price && head.price > right.price && shouldersClose) {
+  if (q[0].kind === 'high' && head.price > left.price && head.price > right.price && shouldersClose) {
     const confirmed = c.at(-1)!.close < neckline;
     add(out, c, q, 'head_and_shoulders', 'short', confirmed ? 'confirmed' : 'developing', confirmed ? 82 : 65,
       ['Three-peak structure with a higher central head.', 'Neckline break is required; a shape alone is not confirmation.'], neckline);
   }
-  if (head.price < left.price && head.price < right.price && shouldersClose) {
+  if (q[0].kind === 'low' && head.price < left.price && head.price < right.price && shouldersClose) {
     const confirmed = c.at(-1)!.close > neckline;
     add(out, c, q, 'inverse_head_and_shoulders', 'long', confirmed ? 'confirmed' : 'developing', confirmed ? 82 : 65,
       ['Three-trough structure with a lower central head.', 'Neckline break is required; a shape alone is not confirmation.'], neckline);
