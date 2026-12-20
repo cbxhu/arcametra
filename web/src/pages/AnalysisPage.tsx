@@ -215,7 +215,7 @@ export function AnalysisPage() {
   const selectedSetups = liveSetups ?? selectedOutput?.setups ?? [];
   const entryModelCandidates = liveCandidates ?? selectedOutput?.entryModelCandidates ?? [];
   const projectedEntries = analysisResponse?.multiTf?.projectedEntries ?? [];
-  const developingSetups = entryModelCandidates.filter((candidate) => candidate.status === 'developing' && candidate.entryZone !== null).sort((a, b) => b.score - a.score);
+  const developingSetups = entryModelCandidates.filter((candidate) => candidate.status === 'developing').sort((a, b) => b.score - a.score);
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
