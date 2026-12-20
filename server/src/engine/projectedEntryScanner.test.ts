@@ -26,6 +26,8 @@ describe('scanProjectedEntries', () => {
     const result = scanProjectedEntries(timeframes, 4000, '1m', '2026-12-19T08:00:00.000Z');
     assert.equal(result.length, 2);
     assert.ok(result.every((candidate) => candidate.status === 'pending'));
+    assert.ok(result.every((candidate) => candidate.role === 'context_poi'));
+    assert.ok(result.every((candidate) => candidate.executionTimeframe === '1m'));
     assert.deepEqual(result.map((candidate) => candidate.timeframe).sort(), ['15m', '5m']);
     assert.ok(result.every((candidate) => candidate.snapshotPrice === 4000));
   });
@@ -60,7 +62,10 @@ describe('scanProjectedEntries', () => {
     const result = scanProjectedEntries(timeframes, 4000, '1m', '2026-12-19T08:00:00.000Z');
     const blocks = result.filter((candidate) => candidate.model === 'order_block');
     assert.deepEqual(blocks.map((candidate) => candidate.timeframe), ['1h', '4h']);
-    assert.deepEqual(blocks.map((candidate) => candidate.priority), ['primary', 'major']);
+    assert.deepEqual(blocks.map((candidate) => candidate.priority), ['major', 'major']);
+    assert.ok(blocks.every((candidate) => candidate.role === 'context_poi'));
+    assert.ok(blocks.every((candidate) => candidate.executionTimeframe === '1m'));
+    assert.ok(blocks.every((candidate) => candidate.reasons.some((reason) => reason.includes('not a 1m entry'))));
     assert.ok(!blocks.some((candidate) => candidate.timeframe === '1m' || candidate.timeframe === '5m' || candidate.timeframe === '15m'));
   });
 
@@ -72,5 +77,7 @@ describe('scanProjectedEntries', () => {
     const result = scanProjectedEntries(timeframes, 4000, '15m', '2026-12-19T08:00:00.000Z');
     assert.equal(result.length, 1);
     assert.equal(result[0].timeframe, '1h');
+    assert.equal(result[0].executionTimeframe, '15m');
+    assert.equal(result[0].role, 'context_poi');
   });
 });
