@@ -26,6 +26,17 @@ export interface LiveSetupScan {
   lifecycle: SetupLifecycleRecord[];
 }
 
+/** One scan produces one customer-facing trade idea, not one idea per model. */
+export function selectPrimaryEntryModelCandidate(
+  candidates: EntryModelCandidate[],
+): EntryModelCandidate[] {
+  if (candidates.length === 0) return [];
+  const ranked = [...candidates].sort((a, b) =>
+    b.score - a.score ||
+    Number(b.status === 'confirmed') - Number(a.status === 'confirmed'));
+  return [ranked[0]];
+}
+
 const TIMEFRAME_MS: Record<string, number> = {
   '1m': 60_000,
   '15m': 15 * 60_000,
@@ -147,9 +158,9 @@ export function filterLiveSetups(
     // context so closed/stale markets do not erase the ICT scan entirely.
     return {
       setups: [],
-      candidates: [...candidates],
+      candidates: selectPrimaryEntryModelCandidate(candidates),
       rejectedSetups: setups.length,
-      rejectedCandidates: 0,
+      rejectedCandidates: Math.max(0, candidates.length - 1),
       lifecycle: setups.map((setup, setupIndex) => ({
         setupIndex, direction: setup.direction, status: 'unavailable', terminal: false,
       })),
@@ -168,7 +179,7 @@ export function filterLiveSetups(
   const liveSetups = setups.filter((_setup, index) =>
     lifecycle[index].status === 'pending' || lifecycle[index].status === 'poi_touched');
 
-  const liveCandidates = candidates.filter((candidate) => {
+  const validCandidates = candidates.filter((candidate) => {
     if (!candidate.entryZone) return candidate.status === 'developing';
     const { top, bottom } = candidate.entryZone;
     if (![top, bottom].every(Number.isFinite) || top < bottom) return false;
@@ -185,11 +196,12 @@ export function filterLiveSetups(
     return true;
   });
 
+  const primaryCandidate = selectPrimaryEntryModelCandidate(validCandidates);
   return {
     setups: liveSetups,
-    candidates: liveCandidates,
+    candidates: primaryCandidate,
     rejectedSetups: setups.length - liveSetups.length,
-    rejectedCandidates: candidates.length - liveCandidates.length,
+    rejectedCandidates: candidates.length - primaryCandidate.length,
     lifecycle,
   };
 }
