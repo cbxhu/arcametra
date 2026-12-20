@@ -289,5 +289,58 @@ export function scanEntryModels(
       add(results, 'ote_displacement', 'short', 'developing', 66, { top: oteTop, bottom: oteBottom }, impulseHigh, output, ['Bearish MSS and displacement candle detected.', 'Price is interacting with the 62%-79% retracement band.']);
   }
 
-  return results.sort((a, b) => b.score - a.score);
+  // Model pattern strength is only one input. Rank candidates against
+  // the selected timeframe's current structural direction and independent
+  // ICT confluence so a locally valid retest does not automatically outrank
+  // a better-aligned scenario. This remains a ranking score, not probability.
+  const latestStructure = [...output.structure]
+    .filter((event) => event.direction === 'long' || event.direction === 'short')
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0];
+  const confirmations = output.confluence?.confirmations ?? [];
+  const ranked = results.map((candidate) => {
+    let adjustment = 0;
+    const reasons = [...candidate.reasons];
+    if (output.trend === (candidate.direction === 'long' ? 'bullish' : 'bearish')) {
+      adjustment += 4;
+      reasons.push('Selected-timeframe structural trend supports this direction.');
+    } else if (output.trend !== 'range') {
+      adjustment -= 6;
+      reasons.push('Countertrend scenario: selected-timeframe structure points the other way.');
+    }
+    if (latestStructure) {
+      if (latestStructure.direction === candidate.direction) {
+        adjustment += 6;
+        reasons.push(`Latest ${latestStructure.type} supports this direction.`);
+      } else {
+        adjustment -= 8;
+        reasons.push(`Latest ${latestStructure.type} points against this direction.`);
+      }
+    }
+    const confirmation = confirmations.find((item) => item.direction === candidate.direction);
+    if (confirmation) {
+      const confluencePoints = Math.round(Math.max(0, Math.min(100, confirmation.score)) * 0.12);
+      adjustment += confluencePoints;
+      if (confirmation.score > 0) {
+        reasons.push(`Directional ICT confluence contributes ${confirmation.score}/100 supporting evidence.`);
+      }
+      const opposing = confirmations.find((item) => item.direction !== candidate.direction);
+      if (opposing && opposing.score >= confirmation.score + 25) {
+        adjustment -= 5;
+        reasons.push('Opposite-direction ICT evidence is materially stronger.');
+      }
+    }
+    if (output.volumeAnalysis?.confirmsDisplacement) {
+      const volumeDirection = output.volumeAnalysis.candleDirection;
+      if ((volumeDirection === 'bullish' && candidate.direction === 'long') ||
+          (volumeDirection === 'bearish' && candidate.direction === 'short')) {
+        adjustment += 3;
+        reasons.push('Latest displacement has aligned relative-volume support.');
+      } else if (volumeDirection !== 'neutral') {
+        adjustment -= 2;
+        reasons.push('Latest displacement direction conflicts with this scenario.');
+      }
+    }
+    return { ...candidate, score: Math.max(0, Math.min(100, candidate.score + adjustment)), reasons };
+  });
+  return ranked.sort((a, b) => b.score - a.score);
 }
