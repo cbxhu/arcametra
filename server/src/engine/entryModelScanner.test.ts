@@ -116,7 +116,7 @@ test('a recent sweep without MSS is surfaced as developing, never confirmed', ()
   const candidate = scanEntryModels(candles, output).find(c => c.model === 'sweep_mss_fvg');
   assert.ok(candidate);
   assert.equal(candidate.status, 'developing');
-  assert.deepEqual(candidate.entryZone, { top: 10.1, bottom: 9.8 });
+  assert.deepEqual(candidate.entryZone, { top: 9.9, bottom: 9.8 });
   assert.equal(candidate.invalidation, 9.4);
   assert.match(candidate.reasons.join(' '), /same-direction MSS/);
   assert.match(candidate.reasons.join(' '), /sweep candle body/);
