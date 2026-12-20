@@ -179,9 +179,11 @@ function detectThreeDrives(c: EngineCandle[], p: Pivot[], out: ChartPatternDetec
   const q = p.slice(-6);
   if (q.length !== 6 || q[0].kind !== q[2].kind || q[2].kind !== q[4].kind) return;
   const drives = [Math.abs(q[1].price - q[0].price), Math.abs(q[3].price - q[2].price), Math.abs(q[5].price - q[4].price)];
+  // Three bearish drives form successively higher highs and higher reaction lows;
+  // three bullish drives form successively lower lows and lower reaction highs.
   const sameDirection = q[0].kind === 'low'
-    ? q[2].price > q[0].price && q[4].price > q[2].price && q[1].price > q[3].price && q[3].price > q[5].price
-    : q[2].price < q[0].price && q[4].price < q[2].price && q[1].price < q[3].price && q[3].price < q[5].price;
+    ? q[2].price > q[0].price && q[4].price > q[2].price && q[3].price > q[1].price && q[5].price > q[3].price
+    : q[2].price < q[0].price && q[4].price < q[2].price && q[3].price < q[1].price && q[5].price < q[3].price;
   if (sameDirection && drives.every((v, i) => i === 0 || near(ratio(v, drives[i - 1]), 1, 0.35))) {
     add(out, c, q, 'three_drives', q[5].kind === 'low' ? 'long' : 'short', 'developing', 65,
       ['Three progressively extended drives have comparable leg sizes.', 'Reversal needs an independent structure shift and entry trigger.']);
@@ -223,20 +225,23 @@ function detectElliott(c: EngineCandle[], p: Pivot[], out: ChartPatternDetection
 function detectTimeCycle(c: EngineCandle[], p: Pivot[]): TimeCycleAnalysis | null {
   // Measure like-to-like turning points (high-to-high or low-to-low),
   // not alternating highs/lows whose spacing is not a cycle period.
-  const recent = p.slice(-20);
+  const recent = p.slice(-24);
   const highs = recent.filter((point) => point.kind === 'high').map((point) => point.index);
   const lows = recent.filter((point) => point.kind === 'low').map((point) => point.index);
   const intervals = (indexes: number[]) => indexes.slice(1).map((x, i) => x - indexes[i]);
-  const highGaps = intervals(highs);
-  const lowGaps = intervals(lows);
-  const gaps = [...highGaps, ...lowGaps];
-  if (gaps.length < 6) return null;
-  const sorted = [...gaps].sort((a, b) => a - b);
-  const period = sorted[Math.floor(sorted.length / 2)];
-  if (period < 2) return null;
-  const deviations = gaps.map((gap) => Math.abs(gap - period) / period);
-  const confidence = Math.max(0, Math.round((1 - deviations.reduce((a, b) => a + b, 0) / deviations.length) * 100));
-  if (confidence < 65) return null;
+  const candidates = [intervals(highs), intervals(lows)]
+    .filter((gaps) => gaps.length >= 4)
+    .map((gaps) => {
+      const sorted = [...gaps].sort((a, b) => a - b);
+      const period = sorted[Math.floor(sorted.length / 2)];
+      const deviations = gaps.map((gap) => Math.abs(gap - period) / period);
+      const confidence = Math.max(0, Math.round((1 - deviations.reduce((a, b) => a + b, 0) / deviations.length) * 100));
+      return { period, confidence };
+    })
+    .sort((a, b) => b.confidence - a.confidence);
+  const best = candidates[0];
+  if (!best || best.period < 2 || best.confidence < 65) return null;
+  const { period, confidence } = best;
   const intervalMs = c.length > 1 ? (c.at(-1)!.ts.getTime() - c[0].ts.getTime()) / (c.length - 1) : 0;
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) return null;
   const next = c.at(-1)!.ts.getTime() + period * intervalMs;
