@@ -154,6 +154,49 @@ export interface EntryModelCandidate {
   reasons: string[];
 }
 
+export interface FibonacciLevel {
+  ratio: number;
+  price: number;
+  label: string;
+}
+
+export interface FibonacciAnalysis {
+  direction: 'long' | 'short';
+  swingStart: { price: number; ts: string };
+  swingEnd: { price: number; ts: string };
+  levels: FibonacciLevel[];
+  oteZone: { top: number; bottom: number };
+  touchedRatios: number[];
+  inOte: boolean;
+}
+
+export type CandlestickPattern =
+  | 'hammer'
+  | 'inverted_hammer'
+  | 'shooting_star'
+  | 'bullish_engulfing'
+  | 'bearish_engulfing'
+  | 'morning_star'
+  | 'evening_star';
+
+export interface IctDirectionalConfirmation {
+  direction: 'long' | 'short';
+  status: 'confirmed' | 'developing';
+  score: number;
+  liquiditySweep: boolean;
+  structureShift: boolean;
+  fibonacci: boolean;
+  fvg: boolean;
+  candlestickPatterns: CandlestickPattern[];
+  reasons: string[];
+}
+
+export interface IctConfluenceOutput {
+  fibonacci: FibonacciAnalysis | null;
+  candlestickPatterns: Array<{ pattern: CandlestickPattern; direction: 'long' | 'short'; ts: string }>;
+  confirmations: IctDirectionalConfirmation[];
+}
+
 export interface EngineOutput {
   symbol: string;
   timeframe: string;
@@ -164,6 +207,7 @@ export interface EngineOutput {
   structure: EngineStructure[];
   setups: EngineSetup[];
   entryModelCandidates?: EntryModelCandidate[];
+  confluence?: IctConfluenceOutput;
 }
 
 export interface CandlesResponse {
@@ -197,6 +241,7 @@ export interface MultiTfTimeframeOutput {
   structure: EngineStructure[];
   setups: EngineSetup[];
   entryModelCandidates?: EntryModelCandidate[];
+  confluence?: IctConfluenceOutput;
 }
 
 export interface ProjectedEntryCandidate {
@@ -466,6 +511,7 @@ export interface LiveSetupRefreshResponse {
   };
   setups: EngineSetup[];
   entryModelCandidates: EntryModelCandidate[];
+  confluence?: IctConfluenceOutput;
   rejectedSetups: number;
   rejectedCandidates: number;
   setupLifecycle: Array<{
