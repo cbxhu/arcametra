@@ -1,4 +1,5 @@
 import type { Direction, EngineCandle, EngineOutput } from './ictSmc.js';
+import type { ChartPatternOutput, ChartPatternName } from './chartPatterns.js';
 
 export interface FibonacciLevel {
   ratio: number;
@@ -40,6 +41,7 @@ export interface IctDirectionalConfirmation {
   fibonacci: boolean;
   fvg: boolean;
   candlestickPatterns: CandlestickPattern[];
+  chartPatternSupport: ChartPatternName[];
   reasons: string[];
 }
 
@@ -179,7 +181,7 @@ function detectFvgConfirmation(candles: EngineCandle[], output: EngineOutput, di
   });
 }
 
-export function detectIctConfluence(candlesInput: EngineCandle[], output: EngineOutput): IctConfluenceOutput {
+export function detectIctConfluence(candlesInput: EngineCandle[], output: EngineOutput, chartPatterns?: ChartPatternOutput): IctConfluenceOutput {
   const candles = [...candlesInput].sort((a, b) => a.ts.getTime() - b.ts.getTime());
   const fibonacci = detectFibonacci(candles);
   const candlestickPatterns = detectCandlestickPatterns(candles);
@@ -189,18 +191,20 @@ export function detectIctConfluence(candlesInput: EngineCandle[], output: Engine
     const structureShift = detectRecentStructure(candles, output, direction);
     const fvg = detectFvgConfirmation(candles, output, direction);
     const patterns = candlestickPatterns.filter((item) => item.direction === direction).map((item) => item.pattern);
+    const chartPatternSupport = (chartPatterns?.patterns ?? []).filter((item) => item.direction === direction && item.score >= 60).map((item) => item.pattern);
     const reasons: string[] = [];
     if (liquiditySweep) reasons.push('Recent same-direction liquidity sweep and reclaim detected.');
     if (structureShift) reasons.push('Recent same-direction BOS/CHoCH structure confirmation detected.');
     if (fibAligned) reasons.push('Price is interacting with the selected impulse OTE retracement zone (62%-79%).');
     if (fvg) reasons.push('Price revisited a same-direction FVG and closed back through its midpoint.');
     if (patterns.length) reasons.push(`Closed-candle pattern detected: ${patterns.join(', ')}.`);
+    if (chartPatternSupport.length) reasons.push(`Supporting chart formations: ${chartPatternSupport.join(', ')}. These add context only and cannot independently confirm an entry.`);
     const score = Math.min(100,
       (liquiditySweep ? 25 : 0) + (structureShift ? 20 : 0) +
-      (fibAligned ? 20 : 0) + (fvg ? 20 : 0) + (patterns.length ? 15 : 0));
+      (fibAligned ? 20 : 0) + (fvg ? 20 : 0) + (patterns.length ? 10 : 0) + (chartPatternSupport.length ? 5 : 0));
     const status = liquiditySweep && structureShift && (fibAligned || fvg) && patterns.length > 0
       ? 'confirmed' : 'developing';
-    return { direction, status, score, liquiditySweep, structureShift, fibonacci: !!fibAligned, fvg, candlestickPatterns: patterns, reasons };
+    return { direction, status, score, liquiditySweep, structureShift, fibonacci: !!fibAligned, fvg, candlestickPatterns: patterns, chartPatternSupport, reasons };
   });
   return { fibonacci, candlestickPatterns, confirmations };
 }
