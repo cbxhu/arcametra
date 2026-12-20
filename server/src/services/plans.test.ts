@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { clearProfileCache } from '../lib/profileCache.js';
+import { clearProfileCache, setCachedProfile } from '../lib/profileCache.js';
 import {
   buildQuotaSummary,
   ensureProfile,
@@ -187,6 +187,61 @@ test('ensureProfile retries reading briefly when trigger-created profile is not 
   assert.equal(profile.id, 'user-1');
   assert.equal(selectCalls, 2);
   assert.equal(upsertCalls, 0);
+});
+
+
+test('ensureProfile refreshes a cached Free profile before resolving a newly granted Max plan', async () => {
+  setCachedProfile('user-max', {
+    id: 'user-max',
+    email: 'trader@example.com',
+    plan: 'free',
+    planExpiresAt: null,
+    isSuperAdmin: false,
+    isBanned: false,
+    bannedReason: null,
+    monthlyUsage: 3,
+    monthlyLimit: 3,
+    updatedAt: NOW.toISOString(),
+  });
+
+  const maxProfile = {
+    id: 'user-max',
+    email: 'trader@example.com',
+    plan: 'max' as const,
+    plan_expires_at: null,
+    telegram_user_id: null,
+    is_super_admin: false,
+    is_banned: false,
+    banned_at: null,
+    banned_reason: null,
+    created_at: NOW.toISOString(),
+    updated_at: NOW.toISOString(),
+  };
+
+  const mockSupabase = {
+    from(table: string) {
+      assert.equal(table, 'profiles');
+      return {
+        select() {
+          const query = {
+            limit: async () => ({ error: null }),
+            eq: () => query,
+            maybeSingle: async () => ({ data: maxProfile, error: null }),
+          };
+          return query;
+        },
+      };
+    },
+  } as unknown as SupabaseClient;
+
+  const profile = await ensureProfile(
+    mockSupabase,
+    { id: 'user-max', email: 'trader@example.com' },
+    { readAttempts: 1, retryDelayMs: 0 },
+  );
+
+  assert.equal(profile.plan, 'max');
+  assert.equal(profile.plan_expires_at, null);
 });
 
 test('ensureProfile fails clearly without inserting when SUPABASE_SERVICE_ROLE_KEY is a publishable/anon key', async () => {

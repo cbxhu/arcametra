@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { env } from '../config/env.js';
 import { inspectServiceRoleKey } from '../lib/supabase.js';
-import { getCachedProfile, setCachedProfile, clearProfileCache } from '../lib/profileCache.js';
+import { setCachedProfile, clearProfileCache } from '../lib/profileCache.js';
 import type { AuthenticatedUser } from '../middleware/auth.js';
 
 export type PlanTier = 'free' | 'pro' | 'max';
@@ -197,22 +197,10 @@ export async function ensureProfile(
   if (hasSuper) profileColumns += ', is_super_admin';
   if (hasBan) profileColumns += ', is_banned, banned_at, banned_reason, updated_at';
 
-  const cached = getCachedProfile(user.id);
-  if (cached) {
-    return {
-      id: cached.id,
-      email: cached.email,
-      plan: cached.plan,
-      plan_expires_at: cached.planExpiresAt,
-      telegram_user_id: null,
-      is_super_admin: cached.isSuperAdmin,
-      is_banned: cached.isBanned ?? false,
-      banned_at: null,
-      banned_reason: null,
-      created_at: cached.updatedAt ?? '',
-      updated_at: cached.updatedAt ?? '',
-    } as ProfileRow;
-  }
+  // Always read the current profile row before resolving plan entitlements.
+  // A process-local cache can be stale when an admin changes a user's plan from
+  // another Render instance or an external admin path. In particular, stale
+  // "free" data must never override a persisted Pro/Max grant for quota checks.
 
   for (let attempt = 0; attempt < readAttempts; attempt += 1) {
     const { data: existing, error: selectError } = await supabase
