@@ -142,8 +142,14 @@ export function filterLiveSetups(
   candles: EngineCandle[] = [],
 ): LiveSetupScan {
   if (quote.status !== 'normal' && quote.status !== 'wide') {
+    // Without a fresh executable quote, never expose a setup as live or use
+    // old prices to invalidate it. Keep candle-derived model candidates as
+    // context so closed/stale markets do not erase the ICT scan entirely.
     return {
-      setups: [], candidates: [], rejectedSetups: setups.length, rejectedCandidates: candidates.length,
+      setups: [],
+      candidates: [...candidates],
+      rejectedSetups: setups.length,
+      rejectedCandidates: 0,
       lifecycle: setups.map((setup, setupIndex) => ({
         setupIndex, direction: setup.direction, status: 'unavailable', terminal: false,
       })),
