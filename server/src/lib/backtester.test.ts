@@ -58,6 +58,8 @@ test('runBacktest returns valid metrics structure with no setups', () => {
   assert.equal(metrics.timeframe, '15m');
   assert.equal(metrics.totalCandles, 200);
   assert.equal(metrics.totalTrades, 0);
+  assert.equal(metrics.closedTrades, 0);
+  assert.equal(metrics.openTrades, 0);
   assert.equal(metrics.wins, 0);
   assert.equal(metrics.losses, 0);
   assert.equal(metrics.winRate, 0);
@@ -93,6 +95,10 @@ test('runBacktest preserves trade fields for open trades at end of data', () => 
   assert.equal(metrics.totalCandles, 300);
   // Metrics should always have these fields regardless of trade count.
   assert.ok(Number.isFinite(metrics.winRate));
+  assert.equal(metrics.closedTrades, metrics.wins + metrics.losses);
+  assert.equal(metrics.openTrades, metrics.trades.filter((trade) => trade.outcome === 'open').length);
+  assert.equal(metrics.totalTrades, metrics.closedTrades + metrics.openTrades);
+  assert.equal(metrics.winRate, metrics.closedTrades > 0 ? Number(((metrics.wins / metrics.closedTrades) * 100).toFixed(2)) : 0);
   assert.ok(Number.isFinite(metrics.avgRR));
   assert.ok(Number.isFinite(metrics.totalR));
   assert.ok(Number.isFinite(metrics.profitFactor));

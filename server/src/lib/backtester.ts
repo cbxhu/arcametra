@@ -39,6 +39,8 @@ export interface BacktestMetrics {
   timeframe: string;
   totalCandles: number;
   totalTrades: number;
+  closedTrades: number;
+  openTrades: number;
   wins: number;
   losses: number;
   winRate: number; // 0-100
@@ -274,7 +276,10 @@ export function runBacktest(
   const totalTrades = trades.length;
   const wins = trades.filter((t) => t.outcome === 'win').length;
   const losses = trades.filter((t) => t.outcome === 'loss').length;
-  const winRate = totalTrades > 0 ? (wins / totalTrades) * 100 : 0;
+  const openTrades = trades.filter((t) => t.outcome === 'open').length;
+  const closedTrades = wins + losses;
+  // Open positions are excluded from win-rate calculations until TP or SL is hit.
+  const winRate = closedTrades > 0 ? (wins / closedTrades) * 100 : 0;
 
   const grossProfit = trades
     .filter((t) => t.outcome === 'win')
@@ -291,17 +296,17 @@ export function runBacktest(
       : 0;
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0;
 
-  const closedTrades = trades.filter((t) => t.outcome !== 'open');
+  const closedTradeList = trades.filter((t) => t.outcome !== 'open');
   const avgBarsHeld =
-    closedTrades.length > 0
-      ? closedTrades.reduce((sum, t) => sum + (t.barsHeld ?? 0), 0) / closedTrades.length
+    closedTradeList.length > 0
+      ? closedTradeList.reduce((sum, t) => sum + (t.barsHeld ?? 0), 0) / closedTradeList.length
       : 0;
 
   // Equity curve in capital terms (riskPerTradePct of current capital per trade).
   let capital = initialCapital;
   let peakCapital = initialCapital;
   let maxDrawdownCapital = 0;
-  for (const t of trades) {
+  for (const t of trades.filter((trade) => trade.outcome !== 'open')) {
     const riskAmount = capital * riskPerTradePct;
     const pnl = (t.rMultiple ?? 0) * riskAmount;
     capital += pnl;
@@ -319,6 +324,8 @@ export function runBacktest(
     timeframe,
     totalCandles: candles.length,
     totalTrades,
+    closedTrades,
+    openTrades,
     wins,
     losses,
     winRate: Number(winRate.toFixed(2)),
