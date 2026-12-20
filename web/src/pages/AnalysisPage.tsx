@@ -60,6 +60,7 @@ export function AnalysisPage() {
   const [liveSetups, setLiveSetups] = useState<LiveSetupRefreshResponse['setups'] | null>(null);
   const [liveCandidates, setLiveCandidates] = useState<LiveSetupRefreshResponse['entryModelCandidates'] | null>(null);
   const [liveConfluence, setLiveConfluence] = useState<LiveSetupRefreshResponse['confluence'] | null>(null);
+  const [liveChartPatterns, setLiveChartPatterns] = useState<LiveSetupRefreshResponse['chartPatterns'] | null>(null);
   const [liveLifecycle, setLiveLifecycle] = useState<LiveSetupRefreshResponse['setupLifecycle'] | null>(null);
   const [liveScanStatus, setLiveScanStatus] = useState<'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused'>('idle');
   const [liveScannedAt, setLiveScannedAt] = useState<string | null>(null);
@@ -93,6 +94,7 @@ export function AnalysisPage() {
       setLiveSetups(data.multiTf?.timeframes?.[timeframe]?.setups ?? null);
       setLiveCandidates(data.multiTf?.timeframes?.[timeframe]?.entryModelCandidates ?? null);
       setLiveConfluence(data.multiTf?.timeframes?.[timeframe]?.confluence ?? null);
+      setLiveChartPatterns(data.multiTf?.timeframes?.[timeframe]?.chartPatterns ?? null);
       setLiveLifecycle(null);
       setLiveScanStatus('monitoring');
       setLiveScannedAt(new Date().toISOString());
@@ -110,6 +112,7 @@ export function AnalysisPage() {
       setLiveSetups(null);
       setLiveCandidates(null);
       setLiveConfluence(null);
+      setLiveChartPatterns(null);
       setLiveLifecycle(null);
       setLiveScanStatus('idle');
       setLiveScannedAt(null);
@@ -133,6 +136,7 @@ export function AnalysisPage() {
         setLiveSetups(fresh.setups);
         setLiveCandidates(fresh.entryModelCandidates);
         setLiveConfluence(fresh.confluence ?? null);
+        setLiveChartPatterns(fresh.chartPatterns ?? null);
         setLiveLifecycle(fresh.setupLifecycle);
         setLiveScannedAt(fresh.scannedAt);
         setLiveScanStatus(fresh.marketQuote?.status === 'closed' ? 'closed' :
@@ -142,6 +146,7 @@ export function AnalysisPage() {
         setLiveSetups([]);
         setLiveCandidates([]);
         setLiveConfluence(null);
+        setLiveChartPatterns(null);
         setLiveLifecycle(null);
         setLiveScanStatus('unavailable');
       } finally {
@@ -169,6 +174,7 @@ export function AnalysisPage() {
     setLiveSetups(null);
     setLiveCandidates(null);
     setLiveConfluence(null);
+    setLiveChartPatterns(null);
     setLiveScanStatus('idle');
     setLiveScannedAt(null);
     setError(null);
@@ -634,10 +640,10 @@ export function AnalysisPage() {
                   Supporting formations: {Array.from(new Set(liveConfluence.confirmations.flatMap((item) => item.chartPatternSupport))).map((name) => name.replaceAll('_', ' ')).join(', ')}. Context only; not standalone entry triggers.
                 </p>
               )}
-              {analysisResponse?.multiTf?.timeframes?.[selectedTimeframe]?.chartPatterns?.patterns?.length ? (
+              {liveChartPatterns?.patterns?.length ? (
                 <div className="mt-2 border-t border-dark-outline-variant/40 pt-2">
                   <p className="font-label text-label-sm text-dark-on-surface">Chart formations · {selectedTimeframe}</p>
-                  {analysisResponse.multiTf.timeframes[selectedTimeframe].chartPatterns!.patterns.map((pattern, index) => (
+                  {liveChartPatterns!.patterns.map((pattern, index) => (
                     <div key={`${pattern.pattern}-${pattern.endTs}-${index}`} className="mt-2">
                       <p className="font-body text-body-xs text-dark-on-surface-variant">
                         {pattern.pattern.replaceAll('_', ' ')} · {pattern.direction} · {pattern.status} · score {pattern.score}/100
@@ -647,9 +653,9 @@ export function AnalysisPage() {
                   ))}
                 </div>
               ) : null}
-              {analysisResponse?.multiTf?.timeframes?.[selectedTimeframe]?.chartPatterns?.timeCycle && (
+              {liveChartPatterns?.timeCycle && (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
-                  Time-cycle window · every {analysisResponse.multiTf.timeframes[selectedTimeframe].chartPatterns!.timeCycle!.periodBars} bars · confidence {analysisResponse.multiTf.timeframes[selectedTimeframe].chartPatterns!.timeCycle!.confidence}% · timing context only, no directional prediction.
+                  Time-cycle window · every {liveChartPatterns!.timeCycle!.periodBars} bars · confidence {liveChartPatterns!.timeCycle!.confidence}% · timing context only, no directional prediction.
                 </p>
               )}
               <div className="flex flex-col gap-2 mt-2">
