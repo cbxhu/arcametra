@@ -679,6 +679,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         setups: scan.setups,
         entryModelCandidates: scan.candidates,
         confluence: output.confluence,
+        chartPatterns: output.chartPatterns,
         rejectedSetups: scan.rejectedSetups,
         rejectedCandidates: scan.rejectedCandidates,
         setupLifecycle: scan.lifecycle,
