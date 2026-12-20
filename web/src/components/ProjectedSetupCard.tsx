@@ -20,20 +20,22 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
     <div className="grid grid-cols-3 gap-2">
       <div className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-3 min-w-0">
         <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Entry zone</p>
-        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-on-surface">
-          {candidate.entryZone ? price(candidate.entryZone.bottom) : '—'}
-        </p>
-        <p className="text-xs tabular-nums text-dark-on-surface-variant">
-          {candidate.entryZone ? price(candidate.entryZone.top) : 'No zone'}
-        </p>
+        {candidate.entryZone ? (
+          <>
+            <p className="mt-1 text-sm font-semibold tabular-nums text-dark-on-surface">{price(candidate.entryZone.bottom)}</p>
+            <p className="text-xs tabular-nums text-dark-on-surface-variant">{price(candidate.entryZone.top)}</p>
+          </>
+        ) : (
+          <p className="mt-1 text-xs font-medium leading-snug text-dark-tertiary">Waiting for trigger</p>
+        )}
       </div>
       <div className="rounded-xl border border-dark-error/30 bg-dark-error/5 p-3 min-w-0">
         <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Invalidation</p>
-        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-error">{price(candidate.invalidation)}</p>
+        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-error">{candidate.invalidation === null ? 'Not set' : price(candidate.invalidation)}</p>
       </div>
       <div className="rounded-xl border border-dark-secondary/30 bg-dark-secondary/5 p-3 min-w-0">
         <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Liquidity target</p>
-        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-secondary">{price(candidate.target)}</p>
+        <p className="mt-1 text-sm font-semibold tabular-nums text-dark-secondary">{candidate.target === null ? 'Not set' : price(candidate.target)}</p>
       </div>
     </div>
   );
