@@ -242,7 +242,16 @@ function detectTimeCycle(c: EngineCandle[], p: Pivot[]): TimeCycleAnalysis | nul
   const best = candidates[0];
   if (!best || best.period < 2 || best.confidence < 65) return null;
   const { period, confidence } = best;
-  const intervalMs = c.length > 1 ? (c.at(-1)!.ts.getTime() - c[0].ts.getTime()) / (c.length - 1) : 0;
+  // Use the median adjacent candle interval. A simple first-to-last average
+  // is distorted by weekends, session breaks and missing provider bars.
+  const intervalsMs = c.slice(1).map((candle, index) =>
+    candle.ts.getTime() - c[index].ts.getTime()).filter((value) => Number.isFinite(value) && value > 0);
+  if (intervalsMs.length < 2) return null;
+  const sortedIntervals = [...intervalsMs].sort((a, b) => a - b);
+  const middle = Math.floor(sortedIntervals.length / 2);
+  const intervalMs = sortedIntervals.length % 2
+    ? sortedIntervals[middle]
+    : (sortedIntervals[middle - 1] + sortedIntervals[middle]) / 2;
   if (!Number.isFinite(intervalMs) || intervalMs <= 0) return null;
   const next = c.at(-1)!.ts.getTime() + period * intervalMs;
   return {
@@ -257,7 +266,18 @@ function detectTimeCycle(c: EngineCandle[], p: Pivot[]): TimeCycleAnalysis | nul
 }
 
 export function detectChartPatterns(input: EngineCandle[]): ChartPatternOutput {
-  const candles = [...input].sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  // Reject malformed bars and collapse duplicate timestamps before swing
+  // detection; duplicated or inverted OHLC rows can manufacture false pivots.
+  const byTimestamp = new Map<number, EngineCandle>();
+  for (const candle of input) {
+    const timestamp = candle.ts instanceof Date ? candle.ts.getTime() : Number.NaN;
+    const values = [candle.open, candle.high, candle.low, candle.close];
+    if (!Number.isFinite(timestamp) || values.some((value) => !Number.isFinite(value))) continue;
+    if (candle.high < candle.low || candle.high < Math.max(candle.open, candle.close) ||
+        candle.low > Math.min(candle.open, candle.close)) continue;
+    byTimestamp.set(timestamp, candle);
+  }
+  const candles = [...byTimestamp.values()].sort((a, b) => a.ts.getTime() - b.ts.getTime());
   if (candles.length < 12) return { patterns: [], timeCycle: null };
   const pivots = pivotsOf(candles);
   const patterns: ChartPatternDetection[] = [];
