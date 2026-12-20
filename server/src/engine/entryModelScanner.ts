@@ -61,11 +61,15 @@ function isHammer(c: EngineCandle, direction: Direction): boolean {
 }
 
 function nearestTarget(output: EngineOutput, direction: Direction, entry: number): number | null {
-  const candidates = output.levels
+  const levelTargets = output.levels
     .filter((level) =>
       (direction === 'long' ? level.price > entry : level.price < entry) &&
       ['swing_high', 'swing_low', 'pdh', 'pdl', 'pwh', 'pwl', 'resistance', 'support'].includes(level.type))
     .map((level) => level.price);
+  const liquidityTargets = output.liquidity
+    .filter((pool) => !pool.swept && (direction === 'long' ? pool.price > entry : pool.price < entry))
+    .map((pool) => pool.price);
+  const candidates = [...levelTargets, ...liquidityTargets];
   if (!candidates.length) return null;
   return direction === 'long' ? Math.min(...candidates) : Math.max(...candidates);
 }
@@ -174,8 +178,30 @@ export function scanEntryModels(
     const zone = direction === 'long' ? longFvg : shortFvg;
     add(results, 'sweep_mss_fvg', direction, 'developing', 58, zone ?? null, null, output, ['Sweep and structure shift detected.', 'Waiting for a same-direction FVG retracement.']);
   } else if (recentLongSweep || recentShortSweep) {
-    const direction = recentLongSweep ? 'long' : 'short';
-    add(results, 'sweep_mss_fvg', direction, 'developing', 42, null, null, output, ['A recent liquidity sweep/reclaim is detected.', 'Waiting for a same-direction MSS before considering an entry.']);
+    // A sweep-only scenario is conditional, not entry-ready. Still provide a
+    // defensible retest area from the sweep candle body and invalidate beyond
+    // its wick; never invent a fixed entry at the current market price.
+    const useLongSweep = recentLongSweep && (
+      !recentShortSweep ||
+      (recentLongSweepCandle?.ts.getTime() ?? -Infinity) >= (recentShortSweepCandle?.ts.getTime() ?? -Infinity)
+    );
+    const direction: Direction = useLongSweep ? 'long' : 'short';
+    const sweepCandle = useLongSweep ? recentLongSweepCandle : recentShortSweepCandle;
+    const bodyZone = sweepCandle ? {
+      top: Math.max(sweepCandle.open, sweepCandle.close),
+      bottom: Math.min(sweepCandle.open, sweepCandle.close),
+    } : null;
+    const zone = bodyZone && bodyZone.top > bodyZone.bottom ? bodyZone : null;
+    const invalidation = sweepCandle
+      ? (direction === 'long' ? sweepCandle.low : sweepCandle.high)
+      : null;
+    add(results, 'sweep_mss_fvg', direction, 'developing', 42, zone, invalidation, output, [
+      'A recent liquidity sweep/reclaim is detected.',
+      zone
+        ? 'Conditional entry area is the sweep candle body; wait for a retest and same-direction MSS before entry.'
+        : 'Waiting for a same-direction MSS before defining an entry area.',
+      'Invalidation is beyond the sweep wick; the nearest unswept liquidity pool is used as the target when available.',
+    ]);
   }
 
   // 2. Sweep followed by rejection and engulfing confirmation.
