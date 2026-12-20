@@ -10,7 +10,7 @@ import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
-import { filterLiveSetups } from '../engine/liveSetupDiscovery.js';
+import { filterLiveSetups, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -377,11 +377,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           // Keep candle-derived candidates visible as context, but never expose
           // setups as live when no fresh quote is available.
           requestedOutput.setups = [];
+          requestedOutput.entryModelCandidates = selectPrimaryEntryModelCandidate(requestedOutput.entryModelCandidates ?? []);
         }
       } catch (quoteError) {
         // A quote outage must not erase the selected-timeframe candle scan.
         // The UI labels these candidates as unavailable for live validation.
         requestedOutput.setups = [];
+        requestedOutput.entryModelCandidates = selectPrimaryEntryModelCandidate(requestedOutput.entryModelCandidates ?? []);
         console.warn('[analyze] Biquote quote context unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
       }
 
@@ -676,9 +678,9 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
             // Keep candle-derived candidates visible, but do not treat them as
             // live entries or infer invalidation without a fresh quote.
             setups: [],
-            candidates: output.entryModelCandidates ?? [],
+            candidates: selectPrimaryEntryModelCandidate(output.entryModelCandidates ?? []),
             rejectedSetups: output.setups.length,
-            rejectedCandidates: 0,
+            rejectedCandidates: Math.max(0, (output.entryModelCandidates ?? []).length - 1),
             lifecycle: output.setups.map((setup, setupIndex) => ({
               setupIndex,
               direction: setup.direction,
