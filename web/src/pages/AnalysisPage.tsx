@@ -95,7 +95,9 @@ export function AnalysisPage() {
       setLiveConfluence(data.multiTf?.timeframes?.[timeframe]?.confluence ?? null);
       setLiveChartPatterns(data.multiTf?.timeframes?.[timeframe]?.chartPatterns ?? null);
       setLiveLifecycle(null);
-      setLiveScanStatus('monitoring');
+      const quoteStatus = data.multiTf?.timeframes?.[timeframe]?.marketQuote?.status;
+      setLiveScanStatus(quoteStatus === 'closed' ? 'closed'
+        : quoteStatus === 'normal' || quoteStatus === 'wide' ? 'monitoring' : 'unavailable');
       setLiveScannedAt(new Date().toISOString());
       setOverview(toDeepAnalysisOverview(data, marketKey));
       // Update quota display from response
@@ -215,7 +217,9 @@ export function AnalysisPage() {
   const selectedSetups = liveSetups ?? selectedOutput?.setups ?? [];
   const entryModelCandidates = liveCandidates ?? selectedOutput?.entryModelCandidates ?? [];
   const projectedEntries = analysisResponse?.multiTf?.projectedEntries ?? [];
-  const developingSetups = entryModelCandidates.filter((candidate) => candidate.status === 'developing').sort((a, b) => b.score - a.score);
+  // Rank developing and model-confirmed candidates. A confirmed candle
+  // pattern is still not an active trade until live quote validation.
+  const rankedCandidates = [...entryModelCandidates].sort((a, b) => b.score - a.score);
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
@@ -404,7 +408,7 @@ export function AnalysisPage() {
             <ProjectedSetupCard
               market={selectedMarket?.id ?? selectedMarketKey}
               timeframe={selectedTimeframe}
-              primary={developingSetups[0] ?? null}
+              primary={rankedCandidates[0] ?? null}
               scanStatus={liveScanStatus}
               scannedAt={liveScannedAt}
             />
