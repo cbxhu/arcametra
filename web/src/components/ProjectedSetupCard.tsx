@@ -4,7 +4,6 @@ interface ProjectedSetupCardProps {
   market: string;
   timeframe: string;
   primary: EntryModelCandidate | null;
-  next: EntryModelCandidate | null;
   scanStatus: 'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused';
   scannedAt: string | null;
 }
@@ -40,7 +39,7 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
   );
 }
 
-export function ProjectedSetupCard({ market, timeframe, primary, next, scanStatus, scannedAt }: ProjectedSetupCardProps) {
+export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, scannedAt }: ProjectedSetupCardProps) {
   const scanLabel = scanStatus === 'monitoring' ? 'Scanning live'
     : scanStatus === 'closed' ? 'Market closed'
     : scanStatus === 'paused' ? 'Paused while screen is hidden'
@@ -93,18 +92,6 @@ export function ProjectedSetupCard({ market, timeframe, primary, next, scanStatu
             <p className="text-xs text-dark-on-surface-variant">Not an active trade. Wait for the selected-timeframe trigger before considering entry.</p>
           </div>
 
-          {next && (
-            <details className="mt-3 border-t border-dark-outline-variant pt-3">
-              <summary className="cursor-pointer list-none text-sm font-medium text-dark-on-surface-variant">
-                Next most likely if this setup invalidates
-                <span className="float-right tabular-nums">{next.score}/100</span>
-              </summary>
-              <div className="mt-3">
-                <p className="text-sm font-semibold text-dark-on-surface">{directionLabel(next.direction)} · {next.label}</p>
-                <div className="mt-2"><ScenarioLevels candidate={next} /></div>
-              </div>
-            </details>
-          )}
         </div>
       ) : (
         <div className="px-4 py-5">
