@@ -11,7 +11,7 @@ import {
 } from 'lightweight-charts';
 import type { EngineMarker, EngineLevel, EngineZone, LiquidityPool } from '../types/engine.js';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
-import { fetchCandles, type CandlesResponse } from '../lib/api.js';
+import { fetchCandles, type CandlesResponse, type EntryModelCandidate } from '../lib/api.js';
 import { useAuthContext } from '../App';
 import { webEnv } from '../config/env';
 import { Chip } from '../components/ui';
@@ -40,6 +40,7 @@ interface MarketChartProps {
     stop: number;
     targets: number[];
   } | null;
+  potentialSetups?: EntryModelCandidate[];
   className?: string;
   showSymbolSelect?: boolean;
 }
@@ -75,6 +76,7 @@ export function MarketChart({
   zones = [],
   liquidityPools = [],
   tradeSetup = null,
+  potentialSetups = [],
   className = '',
   showSymbolSelect = true,
 }: MarketChartProps) {
@@ -427,6 +429,7 @@ export function MarketChart({
     if (tradeSetup) {
       drawTradeSetup(series, tradeSetup);
     }
+    drawProjectedEntries(series, potentialSetups);
 
     // Draw levels
     drawLevels(series, levels);
@@ -439,7 +442,7 @@ export function MarketChart({
 
     // Draw markers
     drawMarkers(series, markers);
-  }, [tradeSetup, levels, zones, liquidityPools, markers, dataVersion]);
+  }, [tradeSetup, potentialSetups, levels, zones, liquidityPools, markers, dataVersion]);
 
   const drawTradeSetup = (series: ISeriesApi<'Candlestick'>, setup: { direction: 'buy' | 'sell'; entry: number; stop: number; targets: number[] } | null) => {
     if (!setup || setup.entry == null || setup.stop == null || !Number.isFinite(setup.entry) || !Number.isFinite(setup.stop)) return;
@@ -487,6 +490,40 @@ export function MarketChart({
         title: `TP${i + 1}`,
       });
     });
+  };
+
+  const drawProjectedEntries = (series: ISeriesApi<'Candlestick'>, candidates: EntryModelCandidate[]) => {
+    // Only developing, selected-timeframe candidates are projections. Confirmed
+    // setups continue to use the solid trade-setup overlay.
+    candidates
+      .filter((candidate) => candidate.status === 'developing' && candidate.entryZone !== null)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .forEach((candidate, index) => {
+        const zone = candidate.entryZone;
+        if (!zone || ![zone.top, zone.bottom].every(Number.isFinite) || zone.top < zone.bottom) return;
+        const color = candidate.direction === 'long' ? '#38bdf8' : '#fb923c';
+        const add = (price: number, title: string) => {
+          if (!Number.isFinite(price)) return;
+          try {
+            linesRef.current.push(series.createPriceLine({
+              price,
+              color,
+              lineWidth: 1,
+              lineStyle: 2,
+              axisLabelVisible: true,
+              title: `Potential ${index + 1} ${title}`,
+            }));
+          } catch (err) {
+            console.warn('[MarketChart] Failed to create projected level:', err);
+          }
+        };
+        add(zone.top, 'zone high');
+        add(zone.bottom, 'zone low');
+        add((zone.top + zone.bottom) / 2, 'entry area');
+        if (candidate.invalidation !== null) add(candidate.invalidation, 'invalidation');
+        if (candidate.target !== null) add(candidate.target, 'liquidity target');
+      });
   };
 
   const drawLevels = (series: ISeriesApi<'Candlestick'>, levels: EngineLevel[]) => {
