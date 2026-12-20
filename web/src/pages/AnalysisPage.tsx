@@ -338,13 +338,7 @@ export function AnalysisPage() {
               potentialSetups={developingSetups}
               showSymbolSelect={false}
             />
-            <ProjectedSetupCard
-              market={selectedMarket?.id ?? selectedMarketKey}
-              timeframe={selectedTimeframe}
-              primary={developingSetups[0] ?? null}
-              scanStatus={liveScanStatus}
-              scannedAt={liveScannedAt}
-            />
+
           </div>
 
           {/* Analyze Button */}
@@ -409,24 +403,12 @@ export function AnalysisPage() {
         {/* Trade Idea Card */}
         {overview && (
           <section className="flex flex-col gap-gutter-md">
-            <TradeIdeaCard
-              market={overview.market}
-              direction={overview.direction}
-              entry={overview.entry}
-              stop={overview.stop}
-              targets={overview.targets}
-              rr={overview.rr}
-              confidence={overview.confidence}
-              bias={overview.bias}
-              explanation={overview.explanation}
-              updatedAt={overview.updatedAt}
-              dataStatus={overview.dataStatus}
-              unavailableReason={overview.unavailableReason}
-              news={overview.news}
-              onDeepAnalysis={() => {
-                // Navigate to deep analysis with the overview in state
-                navigate('/analysis/deep', { state: { overview, market: selectedMarketKey, timeframe: selectedTimeframe, analysisResponse } });
-              }}
+            <ProjectedSetupCard
+              market={selectedMarket?.id ?? selectedMarketKey}
+              timeframe={selectedTimeframe}
+              primary={developingSetups[0] ?? null}
+              scanStatus={liveScanStatus}
+              scannedAt={liveScannedAt}
             />
           </section>
         )}
