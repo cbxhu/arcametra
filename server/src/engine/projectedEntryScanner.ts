@@ -4,7 +4,12 @@ export interface ProjectedEntryCandidate {
   id: string;
   model: 'fvg' | 'order_block' | 'ote';
   label: string;
+  /** Source timeframe of the POI, not the execution timeframe. */
   timeframe: string;
+  /** Selected chart timeframe that must independently confirm any execution. */
+  executionTimeframe: string;
+  /** Projected zones are context only; they are never executable setups. */
+  role: 'context_poi';
   direction: Direction;
   status: 'at_price' | 'pending';
   entryZone: { top: number; bottom: number };
@@ -14,7 +19,7 @@ export interface ProjectedEntryCandidate {
   snapshotPrice: number;
   snapshotAt: string;
   snapshotSource: 'live_quote' | 'last_closed_candle';
-  priority: 'primary' | 'major' | 'context';
+  priority: 'major' | 'context';
   reasons: string[];
 }
 
@@ -80,6 +85,8 @@ export function scanProjectedEntries(
         model: zone.type === 'fvg' ? 'fvg' : 'order_block',
         label: zone.type === 'fvg' ? 'Fair Value Gap' : 'Order Block',
         timeframe,
+        executionTimeframe: selectedTimeframe,
+        role: 'context_poi',
         direction: zone.direction,
         status,
         entryZone: { top: zone.top, bottom: zone.bottom },
@@ -89,13 +96,12 @@ export function scanProjectedEntries(
         snapshotPrice: currentPrice,
         snapshotAt,
         snapshotSource,
-        priority: isOrderBlock ? (timeframe === '1h' ? 'primary' : 'major') : 'context',
+        priority: isOrderBlock ? 'major' : 'context',
         reasons: [
-          isOrderBlock && timeframe === '1h'
-            ? `Primary 1H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; prioritized for trade-entry planning.`
-            : isOrderBlock
-              ? `Major 4H ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; higher-timeframe structural zone.`
-              : `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}.`,
+          isOrderBlock
+            ? `${timeframe.toUpperCase()} ${zone.direction === 'long' ? 'bullish' : 'bearish'} order block; higher-timeframe context POI only.`
+            : `Unmitigated ${zone.direction === 'long' ? 'bullish' : 'bearish'} ${zone.type.toUpperCase()} on ${timeframe}; context POI only.`,
+          `Execution must be independently confirmed on the selected ${selectedTimeframe} timeframe; this POI is not a ${selectedTimeframe} entry.`,
           status === 'at_price'
             ? 'The live quote is inside this zone; lower-timeframe confirmation is still required.'
             : 'The zone is ahead of price in the expected retracement direction; it is a pending scenario, not an active trade.',
@@ -124,6 +130,8 @@ export function scanProjectedEntries(
             model: 'ote',
             label: 'OTE retracement (62–79%)',
             timeframe,
+            executionTimeframe: selectedTimeframe,
+            role: 'context_poi',
             direction,
             status,
             entryZone: zone,
@@ -144,7 +152,7 @@ export function scanProjectedEntries(
     }
   }
 
-  const priorityRank = { primary: 0, major: 1, context: 2 } as const;
+  const priorityRank = { major: 0, context: 1 } as const;
   return candidates
     .sort((a, b) => (a.status === b.status
       ? priorityRank[a.priority] - priorityRank[b.priority] || a.distance - b.distance

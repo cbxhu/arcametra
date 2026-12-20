@@ -39,7 +39,11 @@ export function toDeepAnalysisOverview(
     validNumber(setup.rr),
   );
 
-  const flow: MultiTfSetupFlow | null = response.multiTf?.liquidity?.setupFlow ?? null;
+  // The top-down flow is currently generated from 15m candles. It may only
+  // be used as a fallback when the requested analysis is also 15m; otherwise
+  // it would leak a 15m trade plan into a 1m/1h/4h view with no native setup.
+  const candidateFlow: MultiTfSetupFlow | null = response.multiTf?.liquidity?.setupFlow ?? null;
+  const flow = candidateFlow?.timeframe === response.analysis.timeframe ? candidateFlow : null;
   const setup = firstSetup ?? (
     flow &&
     (flow.direction === 'long' || flow.direction === 'short') &&

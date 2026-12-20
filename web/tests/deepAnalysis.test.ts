@@ -94,6 +94,39 @@ test('falls back to top-down multi-timeframe setup when timeframe setups are emp
   assert.equal(result.confidence, 'medium');
 });
 
+test('does not reuse the 15m top-down setup flow for a selected 1m analysis', () => {
+  const input = response();
+  input.analysis.timeframe = '1m';
+  input.analysis.result_json!.timeframe = '1m';
+  input.analysis.result_json!.setups = [];
+  input.multiTf = {
+    timeframes: {},
+    markers: {},
+    meta: { lastCandleTime: {}, cpuTimeMs: 1, lookbackUsed: 500 },
+    liquidity: {
+      pools: [],
+      contexts: {},
+      setupFlow: {
+        symbol: 'XAUUSD',
+        timeframe: '15m',
+        direction: 'short',
+        entry: 2000,
+        stop: 2010,
+        target: 1980,
+        rr: 2,
+        confidence: 70,
+        htfAlignment: { '1d': true, '4h': true, '1h': true },
+        sweptPool: null,
+        entryPOI: null,
+      },
+    },
+  };
+  const result = toDeepAnalysisOverview(input, 'XAUUSD');
+  assert.equal(result.direction, null);
+  assert.equal(result.entry, null);
+  assert.deepEqual(result.targets, []);
+});
+
 test('rejects malformed engine payloads with a recoverable error', () => {
   const input = response();
   input.analysis.result_json = undefined;
