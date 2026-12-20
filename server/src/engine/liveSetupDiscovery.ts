@@ -176,8 +176,13 @@ export function filterLiveSetups(
       terminal: !['pending', 'poi_touched', 'unavailable'].includes(status),
     };
   });
-  const liveSetups = setups.filter((_setup, index) =>
+  const validLiveSetups = setups.filter((_setup, index) =>
     lifecycle[index].status === 'pending' || lifecycle[index].status === 'poi_touched');
+  // A customer-facing scan has one active plan. Keep the strongest engine
+  // setup rather than exposing multiple competing entries for one analysis.
+  const primaryLiveSetups = [...validLiveSetups]
+    .sort((a, b) => b.confidence - a.confidence)
+    .slice(0, 1);
 
   const validCandidates = candidates.filter((candidate) => {
     if (!candidate.entryZone) return candidate.status === 'developing';
@@ -198,9 +203,9 @@ export function filterLiveSetups(
 
   const primaryCandidate = selectPrimaryEntryModelCandidate(validCandidates);
   return {
-    setups: liveSetups,
+    setups: primaryLiveSetups,
     candidates: primaryCandidate,
-    rejectedSetups: setups.length - liveSetups.length,
+    rejectedSetups: setups.length - primaryLiveSetups.length,
     rejectedCandidates: candidates.length - primaryCandidate.length,
     lifecycle,
   };
