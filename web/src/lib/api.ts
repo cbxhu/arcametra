@@ -536,6 +536,7 @@ export interface LiveSetupRefreshResponse {
   setups: EngineSetup[];
   entryModelCandidates: EntryModelCandidate[];
   confluence?: IctConfluenceOutput;
+  chartPatterns?: ChartPatternOutput;
   rejectedSetups: number;
   rejectedCandidates: number;
   setupLifecycle: Array<{
