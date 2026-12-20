@@ -342,7 +342,6 @@ export function AnalysisPage() {
               market={selectedMarket?.id ?? selectedMarketKey}
               timeframe={selectedTimeframe}
               primary={developingSetups[0] ?? null}
-              next={developingSetups[1] ?? null}
               scanStatus={liveScanStatus}
               scannedAt={liveScannedAt}
             />
