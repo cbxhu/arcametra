@@ -109,9 +109,9 @@ function detectAbcd(c: EngineCandle[], p: Pivot[], out: ChartPatternDetection[])
   const retrace = ratio(bc, ab);
   if (near(ratio(cd, ab), 1, 0.2) && retrace >= 0.35 && retrace <= 0.9) {
     const direction: Direction = q[3].kind === 'low' ? 'long' : 'short';
-    const confirmed = direction === 'long' ? c.at(-1)!.close > q[3].price : c.at(-1)!.close < q[3].price;
+    const confirmed = direction === 'long' ? c.at(-1)!.close > q[2].price : c.at(-1)!.close < q[2].price;
     add(out, c, q, 'abcd', direction, confirmed ? 'confirmed' : 'developing', confirmed ? 78 : 60,
-      ['AB and CD legs are approximately equal.', 'BC retracement is within a broad corrective range.', 'Completion still requires directional price confirmation.']);
+      ['AB and CD legs are approximately equal.', 'BC retracement is within a broad corrective range.', 'Pattern confirmation requires a close beyond the C swing; entry still requires ICT confirmation.']);
   }
 }
 
@@ -127,7 +127,7 @@ function detectHarmonics(c: EngineCandle[], p: Pivot[], out: ChartPatternDetecti
   const retraceB = ratio(ab, xa);
   const retraceC = ratio(bc, ab);
   const extensionD = ratio(cd, bc);
-  const gartley = near(retraceB, 0.618, 0.12) && near(retraceC, 0.618, 0.18) && near(ratio(cd, xa), 0.786, 0.14);
+  const gartley = near(retraceB, 0.618, 0.12) && retraceC >= 0.382 && retraceC <= 0.886 && near(ratio(Math.abs(d.price - a.price), xa), 0.786, 0.14);
   const cypher = retraceB >= 0.35 && retraceB <= 0.75 && retraceC >= 1.1 && retraceC <= 1.5 && near(ratio(Math.abs(d.price - x.price), Math.abs(cc.price - x.price)), 0.786, 0.14);
   const butterflyCrab = retraceB >= 0.72 && retraceB <= 0.92 && extensionD >= 1.2 && extensionD <= 2.2;
   const direction: Direction = d.kind === 'low' ? 'long' : 'short';
@@ -193,9 +193,13 @@ function detectElliott(c: EngineCandle[], p: Pivot[], out: ChartPatternDetection
   if (q.length === 6) {
     const direction: Direction = q[0].kind === 'low' ? 'long' : 'short';
     const signed = q.map((point) => direction === 'long' ? point.price : -point.price);
-    const impulse = signed[1] > signed[0] && signed[2] < signed[1] && signed[3] > signed[1] &&
-      signed[4] < signed[3] && signed[5] > signed[3] && signed[5] > signed[3] &&
-      Math.abs(signed[3] - signed[2]) > Math.abs(signed[1] - signed[0]) * 0.5;
+    const wave1 = Math.abs(signed[1] - signed[0]);
+    const wave3 = Math.abs(signed[3] - signed[2]);
+    const wave5 = Math.abs(signed[5] - signed[4]);
+    const wave3NotShortest = wave3 >= Math.min(wave1, wave5);
+    const impulse = signed[1] > signed[0] && signed[2] > signed[0] && signed[2] < signed[1] &&
+      signed[3] > signed[1] && signed[4] < signed[3] && signed[4] > signed[1] &&
+      signed[5] > signed[3] && wave3NotShortest;
     if (impulse) add(out, c, q, 'elliott_impulse', direction, 'developing', 62,
       ['Five alternating swing legs resemble an impulse sequence.', 'Wave labels are provisional until the structure and invalidation rules are validated.']);
   }
