@@ -172,7 +172,7 @@ function detectFvgConfirmation(candles: EngineCandle[], output: EngineOutput, di
   const last = candles.at(-1);
   if (!last) return false;
   return output.zones.some((zone) => {
-    if (zone.type !== 'fvg' || zone.direction !== direction) return false;
+    if (zone.type !== 'fvg' || zone.direction !== direction || zone.mitigated) return false;
     const touched = last.low <= zone.top && last.high >= zone.bottom;
     const midpoint = (zone.top + zone.bottom) / 2;
     return touched && (direction === 'long' ? last.close > midpoint && last.close > last.open : last.close < midpoint && last.close < last.open);
@@ -199,7 +199,7 @@ export function detectIctConfluence(candlesInput: EngineCandle[], output: Engine
       (liquiditySweep ? 25 : 0) + (structureShift ? 20 : 0) +
       (fibAligned ? 20 : 0) + (fvg ? 20 : 0) + (patterns.length ? 15 : 0));
     const status = liquiditySweep && structureShift && (fibAligned || fvg) && patterns.length > 0
-      ? 'confirmed' : score >= 40 ? 'developing' : 'developing';
+      ? 'confirmed' : 'developing';
     return { direction, status, score, liquiditySweep, structureShift, fibonacci: !!fibAligned, fvg, candlestickPatterns: patterns, reasons };
   });
   return { fibonacci, candlestickPatterns, confirmations };
