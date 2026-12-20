@@ -229,6 +229,9 @@ export interface EngineOutput {
   structure: EngineStructure[];
   setups: EngineSetup[];
   entryModelCandidates?: EntryModelCandidate[];
+  marketQuote?: {
+    status: 'normal' | 'wide' | 'stale' | 'closed' | 'unavailable';
+  };
   confluence?: IctConfluenceOutput;
   chartPatterns?: ChartPatternOutput;
 }
