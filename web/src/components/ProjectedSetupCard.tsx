@@ -19,7 +19,7 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
   return (
     <div className="grid grid-cols-3 gap-2">
       <div className="rounded-xl border border-dark-outline-variant bg-dark-surface-container p-3 min-w-0">
-        <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Entry zone</p>
+        <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">{candidate.status === 'developing' ? 'Conditional entry' : 'Entry zone'}</p>
         {candidate.entryZone ? (
           <>
             <p className="mt-1 text-sm font-semibold tabular-nums text-dark-on-surface">{price(candidate.entryZone.bottom)}</p>
@@ -72,7 +72,7 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
                 </span>
                 <span className="rounded-md bg-dark-surface px-2 py-1 text-xs text-dark-on-surface-variant">{primary.label}</span>
               </div>
-              <p className="mt-1 text-xs text-dark-on-surface-variant">Top-ranked scenario · awaiting confirmation</p>
+              <p className="mt-1 text-xs text-dark-on-surface-variant">{primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed · awaiting live validation'}</p>
             </div>
             <div className="shrink-0 text-right">
               <p className="text-2xl font-bold tabular-nums text-dark-on-surface">{primary.score}<span className="text-xs font-medium text-dark-on-surface-variant">/100</span></p>
@@ -100,7 +100,7 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
                   ? 'Live quote unavailable: this candle-derived scenario is context only, not a live-validated trade.'
                   : primary.status === 'confirmed'
                     ? 'Model conditions are confirmed on this timeframe, but this is not an active trade. Wait for live price validation.'
-                    : 'Not an active trade. Wait for the selected-timeframe trigger before considering entry.'}
+                    : 'Conditional scenario only. Wait for a retest of the mapped entry area and the required selected-timeframe confirmation; invalidate beyond the marked level.'}
             </p>
           </div>
 
