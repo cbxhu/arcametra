@@ -121,6 +121,15 @@ describe('filterLiveSetups', () => {
     assert.equal(result.lifecycle[0].status, 'unavailable');
   });
 
+
+  it('returns only the highest-ranked valid candidate as the single trade idea', () => {
+    const lower = { ...candidate('short', 98, 99, 100, 90), score: 61 };
+    const higher = { ...candidate('long', 98, 99, 97, 110), score: 84 };
+    const result = filterLiveSetups([], [lower, higher], quote(99.9, 100.1));
+    assert.deepEqual(result.candidates, [higher]);
+    assert.equal(result.rejectedCandidates, 1);
+  });
+
   it('remembers a POI touch after price has bounced away from the zone', () => {
     const formedAt = '2026-12-19T11:55:00.000Z';
     const candles: EngineCandle[] = [{
@@ -167,7 +176,8 @@ describe('filterLiveSetups', () => {
       candidate('long', 101, 102, 100, 110),
       candidate('short', 98, 99, 100, 90),
     ], quote(99.9, 100.1));
-    assert.equal(result.candidates.length, 2);
-    assert.equal(result.rejectedCandidates, 2);
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].direction, 'long');
+    assert.equal(result.rejectedCandidates, 3);
   });
 });
