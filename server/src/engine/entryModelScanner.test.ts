@@ -34,6 +34,24 @@ test('independent scanner detects a Turtle Soup failed breakout as developing, n
   assert.ok(turtleSoup.reasons.some((reason) => reason.includes('Waiting for bearish MSS')));
 });
 
+
+test('invalidation is strictly beyond the full entry zone', () => {
+  const candles = [
+    candle(0, 10.2, 10.4, 9.8, 10.0),
+    candle(1, 10.0, 10.2, 9.4, 9.6),
+    candle(2, 9.5, 10.3, 9.3, 10.1),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    liquidity: [{ price: 9.5, swept: true }],
+  };
+  const engulf = scanEntryModels(candles, output)
+    .find((candidate) => candidate.model === 'sweep_rejection_engulf' && candidate.direction === 'long');
+  assert.ok(engulf?.entryZone);
+  assert.notEqual(engulf.invalidation, engulf.entryZone.bottom);
+  assert.ok(engulf.invalidation! < engulf.entryZone.bottom);
+});
+
 test('scanner is stable on insufficient candle history', () => {
   assert.deepEqual(scanEntryModels([], emptyOutput), []);
   assert.deepEqual(scanEntryModels([candle(0, 1, 2, 0, 1)], emptyOutput), []);
