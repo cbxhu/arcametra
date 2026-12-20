@@ -59,6 +59,7 @@ export function AnalysisPage() {
   const [meData, setMeData] = useState<MeResponse | null>(me);
   const [liveSetups, setLiveSetups] = useState<LiveSetupRefreshResponse['setups'] | null>(null);
   const [liveCandidates, setLiveCandidates] = useState<LiveSetupRefreshResponse['entryModelCandidates'] | null>(null);
+  const [liveConfluence, setLiveConfluence] = useState<LiveSetupRefreshResponse['confluence'] | null>(null);
   const [liveLifecycle, setLiveLifecycle] = useState<LiveSetupRefreshResponse['setupLifecycle'] | null>(null);
   const [liveScanStatus, setLiveScanStatus] = useState<'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused'>('idle');
   const [liveScannedAt, setLiveScannedAt] = useState<string | null>(null);
@@ -91,6 +92,7 @@ export function AnalysisPage() {
       setAnalysisResponse(data);
       setLiveSetups(data.multiTf?.timeframes?.[timeframe]?.setups ?? null);
       setLiveCandidates(data.multiTf?.timeframes?.[timeframe]?.entryModelCandidates ?? null);
+      setLiveConfluence(data.multiTf?.timeframes?.[timeframe]?.confluence ?? null);
       setLiveLifecycle(null);
       setLiveScanStatus('monitoring');
       setLiveScannedAt(new Date().toISOString());
@@ -107,6 +109,7 @@ export function AnalysisPage() {
       setAnalysisResponse(null);
       setLiveSetups(null);
       setLiveCandidates(null);
+      setLiveConfluence(null);
       setLiveLifecycle(null);
       setLiveScanStatus('idle');
       setLiveScannedAt(null);
@@ -129,6 +132,7 @@ export function AnalysisPage() {
         if (!active) return;
         setLiveSetups(fresh.setups);
         setLiveCandidates(fresh.entryModelCandidates);
+        setLiveConfluence(fresh.confluence ?? null);
         setLiveLifecycle(fresh.setupLifecycle);
         setLiveScannedAt(fresh.scannedAt);
         setLiveScanStatus(fresh.marketQuote?.status === 'closed' ? 'closed' :
@@ -137,6 +141,7 @@ export function AnalysisPage() {
         if (!active) return;
         setLiveSetups([]);
         setLiveCandidates([]);
+        setLiveConfluence(null);
         setLiveLifecycle(null);
         setLiveScanStatus('unavailable');
       } finally {
@@ -163,6 +168,7 @@ export function AnalysisPage() {
     setAnalysisResponse(null);
     setLiveSetups(null);
     setLiveCandidates(null);
+    setLiveConfluence(null);
     setLiveScanStatus('idle');
     setLiveScannedAt(null);
     setError(null);
@@ -596,7 +602,60 @@ export function AnalysisPage() {
 
             <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-label text-label-sm text-dark-on-surface">6 · Independent entry-model scan</span>
+                <span className="font-label text-label-sm text-dark-on-surface">6 · ICT confluence confirmation</span>
+                <span className="font-body text-body-xs text-dark-on-surface-variant">Selected {selectedTimeframe} candles</span>
+              </div>
+              {liveConfluence?.fibonacci ? (
+                <div className="mt-2">
+                  <p className="font-body text-body-xs text-dark-on-surface-variant">
+                    Fibonacci {liveConfluence.fibonacci.direction === 'long' ? 'bullish impulse' : 'bearish impulse'} · OTE {formatPrice(liveConfluence.fibonacci.oteZone.bottom)} – {formatPrice(liveConfluence.fibonacci.oteZone.top)}
+                    {liveConfluence.fibonacci.inOte ? ' · Price interacting with OTE' : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {liveConfluence.fibonacci.levels.map((level) => (
+                      <span key={level.ratio} className="rounded-md border border-dark-outline-variant px-2 py-1 font-body text-body-xs tabular-nums">
+                        {level.label} · {formatPrice(level.price)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">Waiting for two confirmed opposing swing points to anchor Fibonacci.</p>
+              )}
+              {liveConfluence?.candlestickPatterns.length ? (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  Closed-candle patterns: {liveConfluence.candlestickPatterns.map((item) => item.pattern.replaceAll('_', ' ')).join(', ')}.
+                </p>
+              ) : (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">No qualifying reversal pattern on the latest closed candle.</p>
+              )}
+              <div className="flex flex-col gap-2 mt-2">
+                {(liveConfluence?.confirmations ?? []).map((confirmation) => (
+                  <div key={confirmation.direction} className="border-t border-dark-outline-variant/40 pt-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-label-sm text-dark-on-surface">{confirmation.direction === 'long' ? 'Bullish' : 'Bearish'} confluence · {confirmation.score}/100</span>
+                      <Badge variant={confirmation.status === 'confirmed' ? 'status-active' : 'usage'}>
+                        {confirmation.status === 'confirmed' ? 'Confirmed' : 'Developing'}
+                      </Badge>
+                    </div>
+                    <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
+                      Sweep {confirmation.liquiditySweep ? '✓' : '—'} · Structure {confirmation.structureShift ? '✓' : '—'} · Fibonacci {confirmation.fibonacci ? '✓' : '—'} · FVG {confirmation.fvg ? '✓' : '—'} · Candle {confirmation.candlestickPatterns.length ? '✓' : '—'}
+                    </p>
+                    {confirmation.reasons.length > 0 && (
+                      <ul className="mt-1 list-disc pl-4">
+                        {confirmation.reasons.map((reason, index) => (
+                          <li key={index} className="font-body text-body-xs text-dark-on-surface-variant">{reason}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="font-label text-label-sm text-dark-on-surface">7 · Independent entry-model scan</span>
                 <span className="font-body text-body-xs text-dark-on-surface-variant">
                   {liveScanStatus === 'monitoring' ? 'LIVE · rescans every 12s' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'paused' ? 'Screen hidden · paused' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for scan'}
                   {liveScannedAt ? ` · ${formatTime(liveScannedAt)}` : ''}
