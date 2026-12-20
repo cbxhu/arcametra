@@ -553,7 +553,7 @@ export function AnalysisPage() {
 
             <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-label text-label-sm text-dark-on-surface">5 · Projected higher-timeframe entries</span>
+                <span className="font-label text-label-sm text-dark-on-surface">5 · Higher-timeframe POI context</span>
                 <span className="font-body text-body-xs text-dark-on-surface-variant">Live quote anchored · not trade signals</span>
               </div>
               {projectedEntries.length > 0 ? (
@@ -564,10 +564,10 @@ export function AnalysisPage() {
                         <div className="min-w-0">
                           <p className="font-label text-label-sm text-dark-on-surface">
                             {candidate.label} · {candidate.timeframe}
-                            {candidate.priority === 'primary' ? ' · PRIMARY' : candidate.priority === 'major' ? ' · MAJOR HTF' : ''}
+                            {candidate.priority === 'major' ? ' · MAJOR HTF POI' : ' · CONTEXT POI'}
                           </p>
                           <p className="font-body text-body-xs text-dark-on-surface-variant">
-                            {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · {candidate.snapshotSource === 'live_quote' ? 'Live quote' : 'Last closed candle'} {formatPrice(candidate.snapshotPrice)} · {formatTime(candidate.snapshotAt)}
+                            {candidate.direction === 'long' ? 'Bullish' : 'Bearish'} · Context only · {candidate.timeframe} POI / {candidate.executionTimeframe} execution · {candidate.snapshotSource === 'live_quote' ? 'Live quote' : 'Last closed candle'} {formatPrice(candidate.snapshotPrice)} · {formatTime(candidate.snapshotAt)}
                           </p>
                         </div>
                         <Badge variant={candidate.status === 'at_price' ? 'status-active' : 'usage'}>
@@ -575,7 +575,7 @@ export function AnalysisPage() {
                         </Badge>
                       </div>
                       <p className="font-body text-body-xs text-dark-on-surface-variant mt-1 tabular-nums">
-                        Entry zone {formatPrice(candidate.entryZone.bottom)} – {formatPrice(candidate.entryZone.top)}
+                        POI zone {formatPrice(candidate.entryZone.bottom)} – {formatPrice(candidate.entryZone.top)}
                         {' · Invalidation '}{formatPrice(candidate.invalidation)}
                         {candidate.target !== null ? ` · Target ${formatPrice(candidate.target)}` : ''}
                       </p>
@@ -589,7 +589,7 @@ export function AnalysisPage() {
                 </div>
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
-                  No unmitigated higher-timeframe entry zones are currently positioned at or ahead of price. The scanner will not invent a future setup.
+                  No unmitigated higher-timeframe POIs are currently positioned at or ahead of price. The selected timeframe still requires its own independent entry trigger.
                 </p>
               )}
             </div>
