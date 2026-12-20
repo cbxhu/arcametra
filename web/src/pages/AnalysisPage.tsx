@@ -215,7 +215,7 @@ export function AnalysisPage() {
     .sort((left, right) => left.confirmedAt.localeCompare(right.confirmedAt));
   const selectedSetups = liveSetups ?? selectedOutput?.setups ?? [];
   const entryModelCandidates = liveCandidates ?? selectedOutput?.entryModelCandidates ?? [];
-  const projectedEntries = analysisResponse?.multiTf?.projectedEntries ?? [];
+  const developingSetups = entryModelCandidates.filter((candidate) => candidate.status === 'developing' && candidate.entryZone !== null).sort((a, b) => b.score - a.score);
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
@@ -333,28 +333,31 @@ export function AnalysisPage() {
                 stop: overview.stop!,
                 targets: overview.targets,
               } : null}
-              projectedEntries={analysisResponse?.multiTf?.projectedEntries?.filter((item) => item.executionTimeframe === selectedTimeframe) ?? []}
+              potentialSetups={developingSetups}
               showSymbolSelect={false}
             />
-            {projectedEntries.length > 0 && (
+            {developingSetups.length > 0 && (
               <section className="mt-3 rounded-xl border border-dark-outline-variant bg-dark-surface-container/60 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <h3 className="font-label text-label-md text-dark-on-surface">Potential setups forming</h3>
+                  <h3 className="font-label text-label-md text-dark-on-surface">Most probable developing setups</h3>
                   <span className="text-xs text-dark-on-surface-variant">Unconfirmed · dashed chart levels</span>
                 </div>
                 <div className="grid gap-2">
-                  {projectedEntries.slice(0, 3).map((candidate) => (
-                    <div key={candidate.id} className="rounded-lg border border-dark-outline-variant/70 p-2">
+                  {developingSetups.slice(0, 3).map((candidate) => (
+                    <div key={`${candidate.model}-${candidate.direction}`} className="rounded-lg border border-dark-outline-variant/70 p-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <strong className="text-sm text-dark-on-surface">{candidate.direction === 'long' ? 'Potential LONG' : 'Potential SHORT'} · {candidate.label}</strong>
-                        <span className="text-xs text-dark-on-surface-variant">{candidate.timeframe.toUpperCase()} context · {candidate.status === 'at_price' ? 'At zone' : 'Waiting'}</span>
+                        <span className="text-xs text-dark-on-surface-variant">{selectedTimeframe.toUpperCase()} · Confluence score {candidate.score}/100</span>
                       </div>
-                      <p className="mt-1 text-xs text-dark-on-surface-variant">
-                        Zone {formatPrice(candidate.entryZone.bottom)}–{formatPrice(candidate.entryZone.top)} · Invalidation {formatPrice(candidate.invalidation)}
-                        {candidate.target !== null ? ` · Liquidity target ${formatPrice(candidate.target)}` : ''}
-                      </p>
-                      <p className="mt-1 text-xs text-dark-on-surface-variant">{candidate.reasons[0]}</p>
-                      <p className="mt-1 text-xs text-dark-on-surface-variant">Requires independent {selectedTimeframe.toUpperCase()} confirmation; not an active trade.</p>
+                      {candidate.entryZone && (
+                        <p className="mt-1 text-xs text-dark-on-surface-variant">
+                          Entry zone {formatPrice(candidate.entryZone.bottom)}–{formatPrice(candidate.entryZone.top)}
+                          {candidate.invalidation !== null ? ` · Invalidation ${formatPrice(candidate.invalidation)}` : ''}
+                          {candidate.target !== null ? ` · Liquidity target ${formatPrice(candidate.target)}` : ''}
+                        </p>
+                      )}
+                      <p className="mt-1 text-xs text-dark-on-surface-variant">{candidate.reasons.join(' ')}</p>
+                      <p className="mt-1 text-xs text-dark-on-surface-variant">Waiting for confirmation on the selected timeframe. This is not an active trade.</p>
                     </div>
                   ))}
                 </div>
