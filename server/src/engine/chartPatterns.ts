@@ -47,10 +47,24 @@ function pivotsOf(candles: EngineCandle[], width = 2): Pivot[] {
     if (neighbors.every((x) => c.high > x.high)) pivots.push({ index: i, price: c.high, kind: 'high' });
     if (neighbors.every((x) => c.low < x.low)) pivots.push({ index: i, price: c.low, kind: 'low' });
   }
-  return pivots.sort((a, b) => a.index - b.index).filter((p, i, all) => {
-    const prev = all[i - 1];
-    return !prev || prev.kind !== p.kind;
-  });
+  const ordered = pivots.sort((a, b) => a.index - b.index);
+  // An outside candle can qualify as both a high and low pivot. Keeping both
+  // would create a zero-duration swing leg and corrupt every ratio calculation.
+  const byIndex = ordered.filter((pivot, index, all) =>
+    !all.some((other, otherIndex) => otherIndex !== index && other.index === pivot.index));
+  // Collapse consecutive same-side pivots to the more extreme one rather than
+  // arbitrarily keeping the first; this preserves the actual swing extreme.
+  const alternating: Pivot[] = [];
+  for (const pivot of byIndex) {
+    const previous = alternating.at(-1);
+    if (!previous || previous.kind !== pivot.kind) {
+      alternating.push(pivot);
+      continue;
+    }
+    const moreExtreme = pivot.kind === 'high' ? pivot.price > previous.price : pivot.price < previous.price;
+    if (moreExtreme) alternating[alternating.length - 1] = pivot;
+  }
+  return alternating;
 }
 
 function ratio(a: number, b: number): number {
@@ -203,9 +217,16 @@ function detectElliott(c: EngineCandle[], p: Pivot[], out: ChartPatternDetection
 }
 
 function detectTimeCycle(c: EngineCandle[], p: Pivot[]): TimeCycleAnalysis | null {
-  const indexes = p.slice(-10).map((x) => x.index);
-  if (indexes.length < 5) return null;
-  const gaps = indexes.slice(1).map((x, i) => x - indexes[i]);
+  // Measure like-to-like turning points (high-to-high or low-to-low),
+  // not alternating highs/lows whose spacing is not a cycle period.
+  const recent = p.slice(-20);
+  const highs = recent.filter((point) => point.kind === 'high').map((point) => point.index);
+  const lows = recent.filter((point) => point.kind === 'low').map((point) => point.index);
+  const intervals = (indexes: number[]) => indexes.slice(1).map((x, i) => x - indexes[i]);
+  const highGaps = intervals(highs);
+  const lowGaps = intervals(lows);
+  const gaps = [...highGaps, ...lowGaps];
+  if (gaps.length < 6) return null;
   const sorted = [...gaps].sort((a, b) => a - b);
   const period = sorted[Math.floor(sorted.length / 2)];
   if (period < 2) return null;
