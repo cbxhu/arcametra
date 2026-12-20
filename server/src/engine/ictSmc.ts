@@ -94,6 +94,8 @@ export interface EngineOutput {
   setups: EngineSetup[];
   /** Independent ICT/SMC model candidates for the selected timeframe. */
   entryModelCandidates?: EntryModelCandidate[];
+  /** Fibonacci, candlestick, liquidity, structure and FVG confluence evidence. */
+  confluence?: IctConfluenceOutput;
   news: EngineNews;
 }
 
@@ -122,6 +124,7 @@ interface InternalLiquidity extends EngineLiquidity {
 
 import { newsState, type NewsEventLike, type NewsState } from './news.js';
 import { scanEntryModels, type EntryModelCandidate } from './entryModelScanner.js';
+import { detectIctConfluence, type IctConfluenceOutput } from './ictConfluence.js';
 
 function roundPrice(value: number): number {
   return Number(value.toFixed(8));
@@ -859,6 +862,7 @@ export function analyzeIctSmc(
     volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
   };
+  result.confluence = detectIctConfluence(candles, result);
   result.entryModelCandidates = scanEntryModels(candles, result);
   return result;
 }
