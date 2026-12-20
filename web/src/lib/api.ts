@@ -188,7 +188,29 @@ export interface IctDirectionalConfirmation {
   fibonacci: boolean;
   fvg: boolean;
   candlestickPatterns: CandlestickPattern[];
+  chartPatternSupport: ChartPatternName[];
   reasons: string[];
+}
+
+export type ChartPatternName =
+  | 'xabcd_harmonic' | 'cypher' | 'head_and_shoulders' | 'inverse_head_and_shoulders'
+  | 'abcd' | 'ascending_triangle' | 'descending_triangle' | 'symmetrical_triangle'
+  | 'three_drives' | 'elliott_impulse' | 'elliott_correction' | 'elliott_triangle';
+
+export interface ChartPatternDetection {
+  pattern: ChartPatternName;
+  direction: 'long' | 'short';
+  status: 'developing' | 'confirmed';
+  score: number;
+  startTs: string;
+  endTs: string;
+  completionZone: { top: number; bottom: number } | null;
+  reasons: string[];
+}
+
+export interface ChartPatternOutput {
+  patterns: ChartPatternDetection[];
+  timeCycle: { periodBars: number; confidence: number; nextWindow: { startTs: string; endTs: string }; note: string } | null;
 }
 
 export interface IctConfluenceOutput {
@@ -208,6 +230,7 @@ export interface EngineOutput {
   setups: EngineSetup[];
   entryModelCandidates?: EntryModelCandidate[];
   confluence?: IctConfluenceOutput;
+  chartPatterns?: ChartPatternOutput;
 }
 
 export interface CandlesResponse {
@@ -242,6 +265,7 @@ export interface MultiTfTimeframeOutput {
   setups: EngineSetup[];
   entryModelCandidates?: EntryModelCandidate[];
   confluence?: IctConfluenceOutput;
+  chartPatterns?: ChartPatternOutput;
 }
 
 export interface ProjectedEntryCandidate {
