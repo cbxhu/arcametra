@@ -434,7 +434,11 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
               limitedData: context.limitedData,
             }]),
           ),
-          setupFlow: multiTfResult.liquidity.setupFlow,
+          // The top-down setup flow is generated from 15m candles. Keep it
+          // out of explanations for other selected execution timeframes.
+          setupFlow: multiTfResult.liquidity.setupFlow?.timeframe === rawTimeframe
+            ? multiTfResult.liquidity.setupFlow
+            : null,
         },
       };
       const isDeepAnalysis = req.body?.analysisMode === 'deep';
