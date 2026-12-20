@@ -337,7 +337,7 @@ export function AnalysisPage() {
                 stop: overview.stop!,
                 targets: overview.targets,
               } : null}
-              potentialSetups={developingSetups}
+              potentialSetups={rankedCandidates}
               showSymbolSelect={false}
             />
 
