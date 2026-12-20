@@ -39,7 +39,7 @@ test('invalidation is strictly beyond the full entry zone', () => {
   const candles = [
     candle(0, 10.2, 10.4, 9.8, 10.0),
     candle(1, 10.0, 10.2, 9.4, 9.6),
-    candle(2, 9.5, 10.3, 9.3, 10.1),
+    candle(2, 9.5, 10.4, 9.3, 10.3),
   ];
   const output: EngineOutput = {
     ...emptyOutput,
