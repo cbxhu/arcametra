@@ -130,7 +130,10 @@ function detectCandlestickPatterns(candles: EngineCandle[]): CandlestickPatternD
     addPattern('hammer', 'long');
   }
   if (upperWick >= Math.max(bodySize * 2, candleRange * 0.45) && lowerWick <= candleRange * 0.25) {
-    addPattern(last.close < last.open ? 'shooting_star' : 'inverted_hammer', 'short');
+    const context = candles.at(-4);
+    const priorClose = context?.close ?? previous?.close ?? last.open;
+    const isFallingContext = priorClose > last.close;
+    addPattern(isFallingContext ? 'inverted_hammer' : 'shooting_star', isFallingContext ? 'long' : 'short');
   }
   if (previous) {
     if (previous.close < previous.open && last.close > last.open &&
