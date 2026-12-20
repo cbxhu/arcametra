@@ -296,10 +296,10 @@ export function runBacktest(
       : 0;
   const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? Infinity : 0;
 
-  const closedTrades = trades.filter((t) => t.outcome !== 'open');
+  const closedTradeList = trades.filter((t) => t.outcome !== 'open');
   const avgBarsHeld =
-    closedTrades.length > 0
-      ? closedTrades.reduce((sum, t) => sum + (t.barsHeld ?? 0), 0) / closedTrades.length
+    closedTradeList.length > 0
+      ? closedTradeList.reduce((sum, t) => sum + (t.barsHeld ?? 0), 0) / closedTradeList.length
       : 0;
 
   // Equity curve in capital terms (riskPerTradePct of current capital per trade).
