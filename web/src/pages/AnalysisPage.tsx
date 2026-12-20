@@ -629,6 +629,29 @@ export function AnalysisPage() {
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">No qualifying reversal pattern on the latest closed candle.</p>
               )}
+              {liveConfluence?.confirmations.some((item) => item.chartPatternSupport.length) && (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  Supporting formations: {Array.from(new Set(liveConfluence.confirmations.flatMap((item) => item.chartPatternSupport))).map((name) => name.replaceAll('_', ' ')).join(', ')}. Context only; not standalone entry triggers.
+                </p>
+              )}
+              {analysisResponse?.multiTf?.timeframes?.[selectedTimeframe]?.chartPatterns?.patterns?.length ? (
+                <div className="mt-2 border-t border-dark-outline-variant/40 pt-2">
+                  <p className="font-label text-label-sm text-dark-on-surface">Chart formations · {selectedTimeframe}</p>
+                  {analysisResponse.multiTf.timeframes[selectedTimeframe].chartPatterns!.patterns.map((pattern, index) => (
+                    <div key={`${pattern.pattern}-${pattern.endTs}-${index}`} className="mt-2">
+                      <p className="font-body text-body-xs text-dark-on-surface-variant">
+                        {pattern.pattern.replaceAll('_', ' ')} · {pattern.direction} · {pattern.status} · score {pattern.score}/100
+                      </p>
+                      {pattern.completionZone && <p className="font-body text-body-xs text-dark-on-surface-variant tabular-nums">Completion zone {formatPrice(pattern.completionZone.bottom)} – {formatPrice(pattern.completionZone.top)}</p>}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+              {analysisResponse?.multiTf?.timeframes?.[selectedTimeframe]?.chartPatterns?.timeCycle && (
+                <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
+                  Time-cycle window · every {analysisResponse.multiTf.timeframes[selectedTimeframe].chartPatterns!.timeCycle!.periodBars} bars · confidence {analysisResponse.multiTf.timeframes[selectedTimeframe].chartPatterns!.timeCycle!.confidence}% · timing context only, no directional prediction.
+                </p>
+              )}
               <div className="flex flex-col gap-2 mt-2">
                 {(liveConfluence?.confirmations ?? []).map((confirmation) => (
                   <div key={confirmation.direction} className="border-t border-dark-outline-variant/40 pt-2">
