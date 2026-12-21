@@ -188,6 +188,7 @@ export interface IctDirectionalConfirmation {
   score: number;
   liquiditySweep: boolean;
   structureShift: boolean;
+  displacement: boolean;
   fibonacci: boolean;
   fvg: boolean;
   candlestickPatterns: CandlestickPattern[];
