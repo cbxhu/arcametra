@@ -18,6 +18,7 @@ export interface IctV2BacktestResult {
   losses: number;
   unfilled: number;
   expired: number;
+  censored: number;
   winRate: number | null;
   averageR: number | null;
   expectancyR: number | null;
@@ -27,6 +28,12 @@ export interface IctV2BacktestResult {
   warnings: string[];
 }
 
+/**
+ * Close-triggered entries are filled at the signal candle close. A trade that
+ * reaches neither stop nor target is closed at the final allowed candle close
+ * and its realized R is included. Entries with no subsequent evaluation bar
+ * are censored rather than silently counted as wins/losses or dropped as fills.
+ */
 export function runIctV2HistoricalBacktest(
   symbol: string,
   timeframe: string,
@@ -42,8 +49,8 @@ export function runIctV2HistoricalBacktest(
   const eligible = scan.setups.filter((setup) => setup.entryIndex >= first && setup.entryIndex <= last);
   let wins = 0;
   let losses = 0;
-  let unfilled = 0;
   let expired = 0;
+  let censored = 0;
   const rValues: number[] = [];
   const usedUntil = new Map<string, number>();
 
@@ -51,31 +58,44 @@ export function runIctV2HistoricalBacktest(
     const key = [setup.direction, setup.entry, setup.stop, setup.target].join(':');
     if ((usedUntil.get(key) ?? -Infinity) > setup.entryIndex) continue;
     usedUntil.set(key, setup.entryIndex + maxHolding);
-    let outcome: 'win' | 'loss' | 'unfilled' | 'expired' = 'expired';
-    let filled = false;
+
     const end = Math.min(last, setup.entryIndex + maxHolding);
+    if (end <= setup.entryIndex) {
+      censored += 1;
+      continue;
+    }
+
+    const risk = Math.abs(setup.entry - setup.stop);
+    if (!(risk > 0)) {
+      losses += 1;
+      rValues.push(-1);
+      continue;
+    }
+
+    let outcome: 'win' | 'loss' | 'expired' = 'expired';
     for (let i = setup.entryIndex + 1; i <= end; i += 1) {
       const candle = orderedCandles[i];
-      if (!filled) {
-        filled = true; // Entry is a completed close-trigger, not a retrospective limit touch.
-      }
       const stopHit = setup.direction === 'long' ? candle.low <= setup.stop : candle.high >= setup.stop;
       const targetHit = setup.direction === 'long' ? candle.high >= setup.target : candle.low <= setup.target;
       if (stopHit && targetHit) { outcome = 'loss'; break; }
       if (stopHit) { outcome = 'loss'; break; }
       if (targetHit) { outcome = 'win'; break; }
-      if (i === end) outcome = 'expired';
     }
-    if (!filled) outcome = 'unfilled';
+
     if (outcome === 'win') {
       wins += 1;
-      const risk = Math.abs(setup.entry - setup.stop);
-      rValues.push(risk > 0 ? Math.abs(setup.target - setup.entry) / risk : 0);
+      rValues.push(Math.abs(setup.target - setup.entry) / risk);
     } else if (outcome === 'loss') {
       losses += 1;
       rValues.push(-1);
-    } else if (outcome === 'unfilled') unfilled += 1;
-    else expired += 1;
+    } else {
+      expired += 1;
+      const exitPrice = orderedCandles[end].close;
+      const realizedR = setup.direction === 'long'
+        ? (exitPrice - setup.entry) / risk
+        : (setup.entry - exitPrice) / risk;
+      rValues.push(realizedR);
+    }
   }
 
   let equity = 0;
@@ -89,10 +109,11 @@ export function runIctV2HistoricalBacktest(
   const grossProfit = rValues.filter((value) => value > 0).reduce((sum, value) => sum + value, 0);
   const grossLoss = Math.abs(rValues.filter((value) => value < 0).reduce((sum, value) => sum + value, 0));
   const netR = rValues.reduce((sum, value) => sum + value, 0);
-  const filledTrades = wins + losses;
+  const filledTrades = rValues.length;
   const warnings = [
     'Historical candles are OHLC; if stop and target are touched in one candle, the trade is conservatively counted as a loss.',
-    'This first harness excludes spread, commissions, slippage, funding and partial fills.',
+    'Close-triggered entries are assumed filled at the signal candle close; spread, commissions, slippage, funding and partial fills are excluded.',
+    'Trades still open at the holding limit are marked to the final allowed candle close; entries without a later evaluation candle are censored.',
     'Results are diagnostic only; no thresholds were tuned on the final holdout segment.',
     ...normalized.warnings,
   ];
@@ -106,10 +127,11 @@ export function runIctV2HistoricalBacktest(
     filledTrades,
     wins,
     losses,
-    unfilled,
+    unfilled: 0,
     expired,
+    censored,
     winRate: filledTrades ? Number((wins / filledTrades * 100).toFixed(2)) : null,
-    averageR: rValues.length ? Number((netR / rValues.length).toFixed(3)) : null,
+    averageR: filledTrades ? Number((netR / filledTrades).toFixed(3)) : null,
     expectancyR: filledTrades ? Number((netR / filledTrades).toFixed(3)) : null,
     profitFactor: grossLoss ? Number((grossProfit / grossLoss).toFixed(3)) : grossProfit ? null : 0,
     maxDrawdownR: Number(maxDrawdownR.toFixed(3)),
