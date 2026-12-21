@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, getMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -428,4 +428,16 @@ test('analyzeVolume reports unavailable when history is insufficient', async () 
   assert.equal(result.classification, 'unavailable');
   assert.equal(result.relativeVolume, null);
   assert.equal(result.confirmsDisplacement, false);
+});
+
+
+test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
+  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
+  assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('BTCUSD', '1m'), 4.5);
+  assert.equal(getMinimumTargetDistance('ETHUSDT', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('SOL/USDT', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('EURUSD', '1m'), null);
+  assert.equal(getMinimumTargetDistance('USOIL', '15m'), null);
+  assert.equal(getMinimumTargetDistance('BTCUSD', '1h'), null);
 });
