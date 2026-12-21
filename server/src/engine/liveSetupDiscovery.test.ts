@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filterLiveSetups, isActionableTradeIdea, selectPrimaryEntryModelCandidate } from './liveSetupDiscovery.js';
 import type { EngineCandle, EngineMarketQuote, EngineSetup } from './ictSmc.js';
