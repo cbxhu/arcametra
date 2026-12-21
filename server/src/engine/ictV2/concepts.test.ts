@@ -26,7 +26,7 @@ test('CISD stays a distinct close-through-opposing-run event', () => {
   const candles = [
     candle(0, 105, 106, 102, 103),
     candle(1, 103, 104, 100, 101),
-    candle(2, 101, 105, 100, 104),
+    candle(2, 101, 107, 100, 106),
   ];
   const cisd = detectCisd(candles, 2, 'long');
   assert.ok(cisd);
