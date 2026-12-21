@@ -65,7 +65,7 @@ test('requires a sweep, a later displacement MSS, and a POI reaction for confirm
     candle(2, 108, 112, 106, 111),
     candle(3, 103, 105, 98, 102), // sell-side sweep and reclaim
     candle(4, 102, 114, 101, 113), // later bullish displacement/MSS
-    candle(5, 112, 114, 107, 110), // retraces into the FVG
+    candle(5, 107, 114, 106, 110), // bullish close after retracing into the FVG
   ];
   const result = detectIctConfluence(candles, output({
     zones: [{ type: 'fvg', top: 110, bottom: 106, direction: 'long', mitigated: false, startTs: candles[4].ts.toISOString() }],
