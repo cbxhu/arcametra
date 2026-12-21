@@ -43,7 +43,7 @@ const longSetupSequence: EngineCandle[] = (() => {
     candle(7, 96, 102, 95.5, 101, day2),
     candle(8, 101, 101.5, 94, 96, day2),
     candle(9, 96, 100, 95, 99, day2),
-    candle(10, 99, 105, 98.5, 104, day2),
+    candle(10, 99, 110, 98.5, 109, day2),
     candle(11, 104, 108, 103, 106, day2),
     candle(12, 106, 107, 101.5, 102.5, day2),
   ];
