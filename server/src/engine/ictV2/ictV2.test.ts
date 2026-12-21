@@ -53,7 +53,7 @@ test('ICT v2 primitives preserve standard FVG geometry and displacement directio
   assert.equal(isIctV2Displacement(displacementCandles, 4, 'short'), false);
 });
 
-test('archived historical replay is causal and reports a chronological holdout', () => {
+test('archived historical replay is causal and reports a chronological holdout', (t) => {
   assert.equal(archive.datasets.length, 3);
   const report = archive.datasets.map((dataset) => {
     const candles = candlesFrom(dataset.rows);
@@ -89,7 +89,7 @@ test('archived historical replay is causal and reports a chronological holdout',
   });
   assert.ok(report.every((item) => item.holdout.evaluationCandles > 0));
   assert.ok(report.every((item) => Number.isFinite(item.holdout.netR)));
-  console.log('[ict-v2 archived historical holdout]', JSON.stringify({ source: archive.source, report }));
+  t.diagnostic(`[ict-v2 archived historical holdout] ${JSON.stringify({ source: archive.source, report })}`);
 });
 
 test('appending future candles cannot rewrite events or setups already knowable at the cutoff', () => {
