@@ -17,6 +17,7 @@ interface PendingSweep {
   sweepExtreme: number;
   structureLevel: number;
   swingIndex: number;
+  swingKey: string;
 }
 
 interface PendingRetest extends PendingSweep {
@@ -123,12 +124,16 @@ function confirmSwing(candles: IctV2Candle[], pivotIndex: number, confirmedIndex
 
 function chooseTarget(
   swings: IctV2Swing[],
+  sweptSwingKeys: Set<string>,
+  takenSwingKeys: Set<string>,
   direction: IctV2Direction,
   entry: number,
   index: number,
 ): number | null {
   const candidates = swings
     .filter((swing) => swing.confirmedIndex <= index &&
+      !sweptSwingKeys.has(`${swing.kind}:${swing.index}`) &&
+      !takenSwingKeys.has(`${swing.kind}:${swing.index}`) &&
       (direction === 'long' ? swing.kind === 'high' && swing.price > entry : swing.kind === 'low' && swing.price < entry))
     .map((swing) => swing.price);
   if (!candidates.length) return null;
@@ -173,7 +178,8 @@ export function scanIctV2(
   const swings: IctV2Swing[] = [];
   const pendingSweeps: PendingSweep[] = [];
   const pendingRetests: PendingRetest[] = [];
-  const sweptSwingKeys = new Set<number>();
+  const sweptSwingKeys = new Set<string>();
+  const takenSwingKeys = new Set<string>();
   const warnings: string[] = [];
 
   for (let i = 0; i < candles.length; i += 1) {
@@ -195,7 +201,15 @@ export function scanIctV2(
     const atr = atrBefore(candles, i, config.atrPeriod);
     const sweepBuffer = atr * config.sweepBufferAtrFraction;
     for (const swing of swings) {
-      if (swing.confirmedIndex >= i || sweptSwingKeys.has(swing.index)) continue;
+      const key = `${swing.kind}:${swing.index}`;
+      if (swing.confirmedIndex >= i || sweptSwingKeys.has(key) || takenSwingKeys.has(key)) continue;
+      const acceptedBeyond = swing.kind === 'high'
+        ? candle.close > swing.price + sweepBuffer
+        : candle.close < swing.price - sweepBuffer;
+      if (acceptedBeyond) {
+        takenSwingKeys.add(key);
+        continue;
+      }
       const bullishSweep = swing.kind === 'low' && candle.low < swing.price - sweepBuffer && candle.close > swing.price;
       const bearishSweep = swing.kind === 'high' && candle.high > swing.price + sweepBuffer && candle.close < swing.price;
       if (!bullishSweep && !bearishSweep) continue;
@@ -203,7 +217,7 @@ export function scanIctV2(
       const opposing = swings
         .filter((item) => item.kind === (direction === 'long' ? 'high' : 'low') && item.confirmedIndex < i)
         .sort((a, b) => b.confirmedIndex - a.confirmedIndex)[0];
-      sweptSwingKeys.add(swing.index);
+      sweptSwingKeys.add(key);
       if (!opposing) {
         events.push({ kind: 'setup_rejected', index: i, timestamp: candle.ts.toISOString(), direction, level: swing.price, detail: 'Sweep had no previously confirmed opposing swing to define a structure shift.' });
         continue;
@@ -215,6 +229,7 @@ export function scanIctV2(
         sweepExtreme: direction === 'long' ? candle.low : candle.high,
         structureLevel: opposing.price,
         swingIndex: swing.index,
+        swingKey: key,
       };
       pendingSweeps.push(pending);
       events.push({ kind: 'liquidity_sweep', index: i, timestamp: candle.ts.toISOString(), direction, level: swing.price, detail: 'Wick traded through a previously confirmed swing pool and the candle closed back inside.' });
@@ -256,7 +271,7 @@ export function scanIctV2(
       if (!intersects(setup.fvg, candle) || !withinZone(setup.fvg, candle.close)) continue;
       const entry = candle.close;
       const stop = setup.direction === 'long' ? setup.sweepExtreme - sweepBuffer : setup.sweepExtreme + sweepBuffer;
-      const target = chooseTarget(swings, setup.direction, entry, i);
+      const target = chooseTarget(swings, sweptSwingKeys, takenSwingKeys, setup.direction, entry, i);
       if (target === null) {
         pendingRetests.splice(p, 1);
         events.push({ kind: 'setup_rejected', index: i, timestamp: candle.ts.toISOString(), direction: setup.direction, detail: 'No confirmed opposing liquidity pool remained beyond the entry.' });
