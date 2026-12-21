@@ -1,4 +1,4 @@
-import { scanIctV2 } from './engine.js';
+import { normalizeIctV2Candles, scanIctV2 } from './engine.js';
 import type { IctV2Candle } from './types.js';
 
 export interface IctV2BacktestOptions {
@@ -33,10 +33,12 @@ export function runIctV2HistoricalBacktest(
   candles: IctV2Candle[],
   options: IctV2BacktestOptions = {},
 ): IctV2BacktestResult {
+  const normalized = normalizeIctV2Candles(candles);
+  const orderedCandles = normalized.candles;
   const first = Math.max(0, options.firstEvaluationIndex ?? 0);
-  const last = Math.min(candles.length - 1, options.lastEvaluationIndex ?? candles.length - 1);
+  const last = Math.min(orderedCandles.length - 1, options.lastEvaluationIndex ?? orderedCandles.length - 1);
   const maxHolding = Math.max(1, options.maxHoldingBars ?? 48);
-  const scan = scanIctV2(symbol, timeframe, candles);
+  const scan = scanIctV2(symbol, timeframe, orderedCandles);
   const eligible = scan.setups.filter((setup) => setup.entryIndex >= first && setup.entryIndex <= last);
   let wins = 0;
   let losses = 0;
@@ -53,7 +55,7 @@ export function runIctV2HistoricalBacktest(
     let filled = false;
     const end = Math.min(last, setup.entryIndex + maxHolding);
     for (let i = setup.entryIndex + 1; i <= end; i += 1) {
-      const candle = candles[i];
+      const candle = orderedCandles[i];
       if (!filled) {
         filled = true; // Entry is a completed close-trigger, not a retrospective limit touch.
       }
@@ -92,12 +94,13 @@ export function runIctV2HistoricalBacktest(
     'Historical candles are OHLC; if stop and target are touched in one candle, the trade is conservatively counted as a loss.',
     'This first harness excludes spread, commissions, slippage, funding and partial fills.',
     'Results are diagnostic only; no thresholds were tuned on the final holdout segment.',
+    ...normalized.warnings,
   ];
-  if (candles.length < 500) warnings.push('The available sample is too short for strong statistical conclusions.');
+  if (orderedCandles.length < 500) warnings.push('The available sample is too short for strong statistical conclusions.');
   return {
     symbol,
     timeframe,
-    candles: candles.length,
+    candles: orderedCandles.length,
     evaluationCandles: Math.max(0, last - first + 1),
     eligibleSetups: eligible.length,
     filledTrades,
