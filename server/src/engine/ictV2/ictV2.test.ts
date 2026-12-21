@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { runIctV2HistoricalBacktest, scanIctV2, detectIctV2Fvg, isIctV2Displacement, normalizeIctV2Candles } from './index.js';
+import { runIctV2HistoricalBacktest, scanIctV2, detectIctV2Fvg, isIctV2Displacement, normalizeIctV2Candles, createIctV2CsvDiagnostics, streamIctV2CsvSegments } from './index.js';
 import type { IctV2Candle } from './types.js';
 
 type ArchivedDataset = { symbol: string; timeframe: string; rows: number[][] };
@@ -102,4 +104,34 @@ test('appending future candles cannot rewrite events or setups already knowable 
   const complete = scanIctV2(dataset.symbol, dataset.timeframe, candles);
   assert.deepEqual(prefix.events, complete.events.filter((event) => event.index < cutoff));
   assert.deepEqual(prefix.setups, complete.setups.filter((setup) => setup.entryIndex < cutoff));
+});
+
+test('CSV streaming splits missing-minute gaps and reports invalid rows without filling data', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'ict-v2-csv-'));
+  const filePath = join(directory, 'candles.csv');
+  const csv = [
+    'timestamp_utc,open,high,low,close,volume',
+    '2025-01-01T00:00:00Z,1,2,0.5,1.5,0',
+    '2025-01-01T00:01:00Z,1.5,2,1,1.8,0',
+    '2025-01-01T00:03:00Z,1.8,2.2,1.7,2,0',
+    '2025-01-01T00:03:00Z,1.8,2.2,1.7,2,0',
+    'not-a-timestamp,1,2,0.5,1.5,0',
+    '2025-01-01T00:04:00Z,1,1,1,1,0',
+  ].join(String.fromCharCode(10));
+  writeFileSync(filePath, csv);
+  const diagnostics = createIctV2CsvDiagnostics();
+  try {
+    const segments: IctV2Candle[][] = [];
+    for await (const segment of streamIctV2CsvSegments(filePath, 60_000, diagnostics)) segments.push(segment);
+    assert.deepEqual(segments.map((segment) => segment.length), [2, 2]);
+    assert.equal(diagnostics.rowsRead, 5);
+    assert.equal(diagnostics.acceptedRows, 4);
+    assert.equal(diagnostics.gaps, 1);
+    assert.equal(diagnostics.duplicateOrOutOfOrderRows, 1);
+    assert.equal(diagnostics.malformedRows, 1);
+    assert.equal(diagnostics.flatCandles, 1);
+    assert.equal(diagnostics.zeroVolumeRows, 4);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
