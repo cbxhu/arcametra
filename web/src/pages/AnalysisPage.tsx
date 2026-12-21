@@ -177,6 +177,19 @@ export function AnalysisPage() {
   // Rank developing and model-confirmed candidates. A confirmed candle
   // pattern is still not an active trade until live quote validation.
   const rankedCandidates = [...entryModelCandidates].sort((a, b) => b.score - a.score);
+  const primaryTradeCandidate = selectedSetups.length === 1
+    ? (rankedCandidates.find((candidate) => candidate.status === 'confirmed' && candidate.direction === selectedSetups[0].direction) ?? {
+        model: 'sweep_mss_fvg' as const,
+        label: 'Validated ICT setup',
+        direction: selectedSetups[0].direction,
+        status: 'confirmed' as const,
+        score: selectedSetups[0].confidence ?? 70,
+        entryZone: selectedSetups[0].entryZone ?? { top: selectedSetups[0].entry, bottom: selectedSetups[0].entry },
+        invalidation: selectedSetups[0].stop,
+        target: selectedSetups[0].targets[0] ?? null,
+        reasons: ['One selected-timeframe setup passed structure, liquidity, displacement, POI, risk/reward and live-quote validation.'],
+      })
+    : null;
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
@@ -365,7 +378,7 @@ export function AnalysisPage() {
             <ProjectedSetupCard
               market={selectedMarket?.id ?? selectedMarketKey}
               timeframe={selectedTimeframe}
-              primary={selectedSetups.length === 1 ? rankedCandidates.find((candidate) => candidate.status === 'confirmed') ?? null : null}
+              primary={primaryTradeCandidate}
               scanStatus={liveScanStatus}
               scannedAt={liveScannedAt}
             />
