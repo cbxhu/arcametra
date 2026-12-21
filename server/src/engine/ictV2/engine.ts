@@ -18,6 +18,7 @@ interface PendingSweep {
   structureLevel: number;
   swingIndex: number;
   swingKey: string;
+  priorTrend: 'bullish' | 'bearish' | 'range';
 }
 
 interface PendingRetest extends PendingSweep {
@@ -180,6 +181,7 @@ export function scanIctV2(
   const pendingRetests: PendingRetest[] = [];
   const sweptSwingKeys = new Set<string>();
   const takenSwingKeys = new Set<string>();
+  let trend: 'bullish' | 'bearish' | 'range' = 'range';
   const warnings: string[] = [];
 
   for (let i = 0; i < candles.length; i += 1) {
@@ -214,6 +216,12 @@ export function scanIctV2(
       const bearishSweep = swing.kind === 'high' && candle.high > swing.price + sweepBuffer && candle.close < swing.price;
       if (!bullishSweep && !bearishSweep) continue;
       const direction: IctV2Direction = bullishSweep ? 'long' : 'short';
+      const requiredPriorTrend = direction === 'long' ? 'bearish' : 'bullish';
+      if (trend !== requiredPriorTrend) {
+        sweptSwingKeys.add(key);
+        events.push({ kind: 'setup_rejected', index: i, timestamp: candle.ts.toISOString(), direction, level: swing.price, detail: 'Sweep did not occur against an established opposite selected-timeframe structure state; no reversal MSS is assumed.' });
+        continue;
+      }
       const opposing = swings
         .filter((item) => item.kind === (direction === 'long' ? 'high' : 'low') && item.confirmedIndex < i)
         .sort((a, b) => b.confirmedIndex - a.confirmedIndex)[0];
@@ -230,6 +238,7 @@ export function scanIctV2(
         structureLevel: opposing.price,
         swingIndex: swing.index,
         swingKey: key,
+        priorTrend: trend,
       };
       pendingSweeps.push(pending);
       events.push({ kind: 'liquidity_sweep', index: i, timestamp: candle.ts.toISOString(), direction, level: swing.price, detail: 'Wick traded through a previously confirmed swing pool and the candle closed back inside.' });
@@ -246,10 +255,11 @@ export function scanIctV2(
         if (invalidated) events.push({ kind: 'setup_rejected', index: i, timestamp: candle.ts.toISOString(), direction: sweep.direction, detail: 'Sweep extreme was invalidated before a qualifying structure shift.' });
         continue;
       }
+      const requiredPriorTrend = sweep.direction === 'long' ? 'bearish' : 'bullish';
       const brokeStructure = sweep.direction === 'long'
         ? candle.close > sweep.structureLevel
         : candle.close < sweep.structureLevel;
-      if (!brokeStructure || !isIctV2Displacement(candles, i, sweep.direction, config)) continue;
+      if (sweep.priorTrend !== requiredPriorTrend || !brokeStructure || !isIctV2Displacement(candles, i, sweep.direction, config)) continue;
       const fvg = detectIctV2Fvg(candles, i, sweep.direction);
       if (!fvg) continue;
       pendingRetests.push({ ...sweep, mssIndex: i, fvg });
@@ -308,6 +318,11 @@ export function scanIctV2(
       pendingRetests.splice(p, 1);
       events.push({ kind: 'entry_triggered', index: i, timestamp: candle.ts.toISOString(), direction: setup.direction, level: entry, detail: 'Closed candle retraced into the displacement FVG and closed inside the zone; stop and opposing liquidity target were known.' });
     }
+
+    const latestHigh = [...swings].reverse().find((swing) => swing.kind === 'high' && swing.confirmedIndex < i);
+    const latestLow = [...swings].reverse().find((swing) => swing.kind === 'low' && swing.confirmedIndex < i);
+    if (latestHigh && candle.close > latestHigh.price) trend = 'bullish';
+    else if (latestLow && candle.close < latestLow.price) trend = 'bearish';
   }
 
   if (candles.length < 100) warnings.push('Historical sample is short; treat results as diagnostic, not evidence of a durable edge.');
