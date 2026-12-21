@@ -375,13 +375,16 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const lastClosedCandle = selectedNativeCandles?.at(-1) ?? sourceCandles15m.at(-1);
       const snapshotPrice = freshQuote?.mid ?? lastClosedCandle?.close ?? Number.NaN;
       const snapshotAt = freshQuote ? requestSnapshotAt : lastClosedCandle?.ts.toISOString() ?? requestSnapshotAt;
+      // Keep at most one higher-timeframe POI as context. It is not an
+      // additional entry or billable setup; the selected timeframe's single
+      // validated setup remains the only executable trade idea.
       const projectedEntries = scanProjectedEntries(
         multiTfResult.timeframes,
         snapshotPrice,
         rawTimeframe,
         snapshotAt,
         freshQuote ? 'live_quote' : 'last_closed_candle',
-      );
+      ).slice(0, 1);
 
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
