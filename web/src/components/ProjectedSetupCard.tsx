@@ -44,7 +44,6 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
 export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, scannedAt }: ProjectedSetupCardProps) {
   const scanLabel = scanStatus === 'snapshot' ? 'Snapshot checked'
     : scanStatus === 'closed' ? 'Market closed'
-    : scanStatus === 'paused' ? 'Paused while screen is hidden'
     : scanStatus === 'unavailable' ? 'Live scan unavailable'
     : 'Waiting for scan';
 
@@ -72,7 +71,7 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
                 </span>
                 <span className="rounded-md bg-dark-surface px-2 py-1 text-xs text-dark-on-surface-variant">{primary.label}</span>
               </div>
-              <p className="mt-1 text-xs text-dark-on-surface-variant">{primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed · awaiting live validation'}</p>
+              <p className="mt-1 text-xs text-dark-on-surface-variant">{primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed and quote-validated for this snapshot'}</p>
             </div>
             <div className="shrink-0 text-right">
               <p className="text-2xl font-bold tabular-nums text-dark-on-surface">{primary.score}<span className="text-xs font-medium text-dark-on-surface-variant">/100</span></p>
