@@ -58,21 +58,24 @@ test('confirms bullish FVG retracement only when the candle closes back above it
   assert.equal(result.confirmations.find((item) => item.direction === 'long')?.fvg, true);
 });
 
-test('requires sweep, structure, and a zone confirmation plus a candle pattern for confirmed status', () => {
+test('requires a sweep, a later displacement MSS, and a POI reaction for confirmed status', () => {
   const candles = [
     candle(0, 101, 104, 100, 103),
     candle(1, 103, 110, 102, 109),
     candle(2, 108, 112, 106, 111),
-    candle(3, 107, 109, 98, 108),
+    candle(3, 103, 105, 98, 102), // sell-side sweep and reclaim
+    candle(4, 102, 114, 101, 113), // later bullish displacement/MSS
+    candle(5, 112, 114, 107, 110), // retraces into the FVG
   ];
   const result = detectIctConfluence(candles, output({
-    zones: [{ type: 'fvg', top: 106, bottom: 104, direction: 'long', mitigated: false, startTs: candles[0].ts.toISOString() }],
-    liquidity: [{ price: 100, swept: true }],
-    structure: [{ type: 'CHoCH', direction: 'long', price: 105, ts: candles[3].ts.toISOString() }],
+    zones: [{ type: 'fvg', top: 110, bottom: 106, direction: 'long', mitigated: false, startTs: candles[4].ts.toISOString() }],
+    liquidity: [{ price: 100, swept: true, side: 'low' }],
+    structure: [{ type: 'CHoCH', direction: 'long', price: 110, ts: candles[4].ts.toISOString() }],
   }));
   const bullish = result.confirmations.find((item) => item.direction === 'long');
   assert.equal(bullish?.liquiditySweep, true);
   assert.equal(bullish?.structureShift, true);
+  assert.equal(bullish?.displacement, true);
   assert.equal(bullish?.fvg, true);
   assert.equal(bullish?.status, 'confirmed');
 });
