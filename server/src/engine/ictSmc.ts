@@ -394,7 +394,7 @@ function clusterSwings(swings: Swing[], tolerance: number): { price: number; cou
     );
     if (match) {
       match.prices.push(swing.price);
-      match.lastIndex = Math.max(match.lastIndex, swing.index);
+      match.lastIndex = Math.max(match.lastIndex, swing.confirmedIndex);
     } else {
       clusters.push({
         prices: [swing.price],
@@ -693,7 +693,7 @@ function buildSetup(
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
       rr,
-      confidence: 100,
+      confidence: 80,
       postNews: false,
     },
   ];
