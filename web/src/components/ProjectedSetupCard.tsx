@@ -4,7 +4,7 @@ interface ProjectedSetupCardProps {
   market: string;
   timeframe: string;
   primary: EntryModelCandidate | null;
-  scanStatus: 'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused';
+  scanStatus: 'idle' | 'snapshot' | 'closed' | 'unavailable';
   scannedAt: string | null;
 }
 
@@ -42,7 +42,7 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
 }
 
 export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, scannedAt }: ProjectedSetupCardProps) {
-  const scanLabel = scanStatus === 'monitoring' ? 'Scanning live'
+  const scanLabel = scanStatus === 'snapshot' ? 'Snapshot checked'
     : scanStatus === 'closed' ? 'Market closed'
     : scanStatus === 'paused' ? 'Paused while screen is hidden'
     : scanStatus === 'unavailable' ? 'Live scan unavailable'
@@ -107,8 +107,8 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
         </div>
       ) : (
         <div className="px-4 py-5">
-          <p className="text-base font-semibold text-dark-on-surface">No developing setup to rank yet</p>
-          <p className="mt-1 text-sm text-dark-on-surface-variant">Arcametra is waiting for a valid selected-timeframe scenario. It will promote the highest-scoring candidate when one forms.</p>
+          <p className="text-base font-semibold text-dark-on-surface">No actionable setup in this analysis</p>
+          <p className="mt-1 text-sm text-dark-on-surface-variant">No confirmed, executable setup passed this analysis. Click Analyze again when you want a fresh, independent scan.</p>
         </div>
       )}
 
