@@ -4,6 +4,7 @@ interface ProjectedSetupCardProps {
   market: string;
   timeframe: string;
   primary: EntryModelCandidate | null;
+  validatedSetup: boolean;
   scanStatus: 'idle' | 'snapshot' | 'closed' | 'unavailable';
   scannedAt: string | null;
 }
@@ -41,7 +42,7 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
   );
 }
 
-export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, scannedAt }: ProjectedSetupCardProps) {
+export function ProjectedSetupCard({ market, timeframe, primary, validatedSetup, scanStatus, scannedAt }: ProjectedSetupCardProps) {
   const scanLabel = scanStatus === 'snapshot' ? 'Snapshot checked'
     : scanStatus === 'closed' ? 'Market closed'
     : scanStatus === 'unavailable' ? 'Live scan unavailable'
@@ -56,6 +57,7 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
         </div>
         <span className="rounded-full border border-dark-tertiary/40 bg-dark-tertiary/10 px-3 py-1 text-xs font-semibold text-dark-tertiary">
           {scanStatus === 'closed' || scanStatus === 'unavailable' ? 'CANDLE SNAPSHOT'
+            : validatedSetup ? 'LIVE-VALIDATED'
             : primary?.status === 'confirmed' ? 'MODEL CONFIRMED'
             : primary ? 'DEVELOPING' : 'WAITING'}
         </span>
@@ -71,7 +73,7 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
                 </span>
                 <span className="rounded-md bg-dark-surface px-2 py-1 text-xs text-dark-on-surface-variant">{primary.label}</span>
               </div>
-              <p className="mt-1 text-xs text-dark-on-surface-variant">{primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed and quote-validated for this snapshot'}</p>
+              <p className="mt-1 text-xs text-dark-on-surface-variant">{validatedSetup ? 'Actionable setup returned by the server for this selected timeframe' : primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed · projected levels await live setup validation'}</p>
             </div>
             <div className="shrink-0 text-right">
               <p className="text-2xl font-bold tabular-nums text-dark-on-surface">{primary.score}<span className="text-xs font-medium text-dark-on-surface-variant">/100</span></p>
