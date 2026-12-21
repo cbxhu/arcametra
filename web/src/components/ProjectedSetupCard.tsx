@@ -99,9 +99,11 @@ export function ProjectedSetupCard({ market, timeframe, primary, validatedSetup,
                 ? 'Market closed: this is a last-session candle snapshot, not a live-validated trade. Recheck when the market reopens.'
                 : scanStatus === 'unavailable'
                   ? 'Live quote unavailable: this candle-derived scenario is context only, not a live-validated trade.'
-                  : primary.status === 'confirmed'
-                    ? 'Model conditions are confirmed on this timeframe, but this is not an active trade. Wait for live price validation.'
-                    : 'Conditional scenario only. Wait for a retest of the mapped entry area and the required selected-timeframe confirmation; invalidate beyond the marked level.'}
+                  : validatedSetup
+                    ? 'The server validated one actionable setup for this analysis. The marked invalidation is the point where the idea is no longer valid.'
+                    : primary.status === 'confirmed'
+                      ? 'The model identified a complete plan on this timeframe, but it did not pass live setup validation. Treat these levels as a projection, not an active trade.'
+                      : 'Conditional scenario only. Wait for the selected-timeframe trigger at the mapped entry area; invalidate beyond the marked level.'}
             </p>
           </div>
 
