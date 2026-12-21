@@ -28,6 +28,6 @@ All events use the selected timeframe's candles. There is no higher-timeframe ov
 
 ## Scope limits
 
-This is the first independently testable baseline, not a claim that every ICT model is implemented. CISD, Silver Bullet, Turtle Soup, breaker/Unicorn, OTE, IFVG/BPR, session-specific rules, richer internal/external liquidity hierarchy, and multi-timeframe context are follow-on modules. Each must have separate definitions and tests before it can be enabled.
+This is the first independently testable baseline, not a claim that every ICT model is implemented. Separate concept primitives now cover CISD, body-based OB, premium/discount, OTE, BPR overlap, IFVG close-through/retest, Turtle Soup failed-breakout classification, and New York Silver Bullet windows. These primitives are not yet independent executable entry models. Full lifecycle models for Silver Bullet, Turtle Soup, breaker/Unicorn, BOS continuation, richer internal/external liquidity hierarchy, and multi-timeframe context remain follow-on work. Each must have separate definitions and historical tests before it can be enabled.
 
 Do not integrate this engine into production until it has passed causal replay, historical holdout, realistic execution-cost, walk-forward, and independent review gates.
