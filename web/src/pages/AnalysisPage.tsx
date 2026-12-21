@@ -642,7 +642,7 @@ export function AnalysisPage() {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-label text-label-sm text-dark-on-surface">7 · Independent entry-model scan</span>
                 <span className="font-body text-body-xs text-dark-on-surface-variant">
-                  {liveScanStatus === 'snapshot' ? 'One-time snapshot' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'paused' ? 'Screen hidden · paused' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for scan'}
+                  {liveScanStatus === 'snapshot' ? 'One-time snapshot' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for analysis'}
                   {liveScannedAt ? ` · ${formatTime(liveScannedAt)}` : ''}
                 </span>
               </div>
@@ -677,7 +677,7 @@ export function AnalysisPage() {
                 </div>
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
-                   No valid trigger at this moment. Live discovery is {liveScanStatus === 'monitoring' ? 'not running in the background' : liveScanStatus === 'closed' ? 'paused because the market is closed' : liveScanStatus === 'paused' ? 'paused while this screen is hidden' : 'temporarily unavailable'}; click Analyze to request a new setup.
+                   No confirmed entry trigger passed this one-time scan. Click Analyze to request a new, independent analysis.
                 </p>
               )}
             </div>
