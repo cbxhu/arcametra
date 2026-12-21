@@ -34,6 +34,37 @@ function validCandle(candle: IctV2Candle): boolean {
     candle.low <= Math.min(candle.open, candle.close, candle.high);
 }
 
+export interface IctV2CandleNormalization {
+  candles: IctV2Candle[];
+  warnings: string[];
+}
+
+/** Normalize once so scanner and replay use identical candle indices. */
+export function normalizeIctV2Candles(input: IctV2Candle[]): IctV2CandleNormalization {
+  const valid = input.filter(validCandle);
+  const warnings: string[] = [...normalized.warnings];
+  if (valid.length !== input.length) {
+    warnings.push(`Excluded ${input.length - valid.length} malformed candle(s) before analysis.`);
+  }
+  let outOfOrder = 0;
+  for (let i = 1; i < valid.length; i += 1) {
+    if (valid[i].ts.getTime() < valid[i - 1].ts.getTime()) outOfOrder += 1;
+  }
+  if (outOfOrder) warnings.push(`Normalized ${outOfOrder} out-of-order candle transition(s) by timestamp.`);
+  const counts = new Map<number, number>();
+  for (const candle of valid) {
+    const timestamp = candle.ts.getTime();
+    counts.set(timestamp, (counts.get(timestamp) ?? 0) + 1);
+  }
+  const duplicates = [...counts.values()].reduce((sum, count) => sum + Math.max(0, count - 1), 0);
+  if (duplicates) warnings.push(`Excluded ${duplicates} duplicate-timestamp candle(s); ambiguous bars are not replayed.`);
+  const candles = valid
+    .filter((candle) => counts.get(candle.ts.getTime()) === 1)
+    .slice()
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  return { candles, warnings };
+}
+
 function median(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -173,7 +204,8 @@ export function scanIctV2(
   overrides: Partial<IctV2Config> = {},
 ): IctV2ScanResult {
   const config = { ...DEFAULT_ICT_V2_CONFIG, ...overrides };
-  const candles = input.filter(validCandle).slice().sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  const normalized = normalizeIctV2Candles(input);
+  const candles = normalized.candles;
   const events: IctV2Event[] = [];
   const setups: IctV2Setup[] = [];
   const swings: IctV2Swing[] = [];
