@@ -307,6 +307,15 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           sourceCandles1d,
           primaryTimeframe: rawTimeframe,
         });
+        // Keep the selected-timeframe engine injectable for deterministic route tests.
+        // Production uses the normal multi-timeframe engine; tests can supply a
+        // known EngineOutput to isolate billing/quota behavior from ICT discovery.
+        if (deps.runEngine) {
+          multiTfResult.timeframes.set(
+            rawTimeframe,
+            deps.runEngine(rawSymbol, rawTimeframe, selectedNativeCandles ?? sourceCandles15m),
+          );
+        }
         setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTimeSelected, rawTimeframe);
       }
 
