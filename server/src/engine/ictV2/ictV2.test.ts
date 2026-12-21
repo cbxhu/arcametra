@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runIctV2HistoricalBacktest, scanIctV2, detectIctV2Fvg, isIctV2Displacement } from './index.js';
+import type { IctV2Candle } from './types.js';
+
+type ArchivedDataset = { symbol: string; timeframe: string; rows: number[][] };
+const archive = JSON.parse(readFileSync(new URL('./fixtures/historical-candles.json', import.meta.url), 'utf8')) as {
+  source: string;
+  datasets: ArchivedDataset[];
+};
+function candlesFrom(rows: number[][]): IctV2Candle[] {
+  return rows.map(([ts, open, high, low, close, volume]) => ({
+    ts: new Date(ts), open, high, low, close, volume,
+  }));
+}
+function intervalMs(timeframe: string): number {
+  return timeframe === '1h' ? 3_600_000 : timeframe === '15m' ? 900_000 : 60_000;
+}
+
+test('ICT v2 primitives preserve standard FVG geometry and displacement direction', () => {
+  const candles: IctV2Candle[] = [
+    { ts: new Date(0), open: 10, high: 10.5, low: 9.5, close: 10.2, volume: 1 },
+    { ts: new Date(1), open: 10.2, high: 13, low: 10.1, close: 12.8, volume: 1 },
+    { ts: new Date(2), open: 12.7, high: 13.5, low: 11, close: 13.3, volume: 1 },
+  ];
+  const fvg = detectIctV2Fvg(candles, 2, 'long');
+  assert.deepEqual(fvg && [fvg.bottom, fvg.top], [10.5, 11]);
+  const displacementCandles: IctV2Candle[] = Array.from({ length: 5 }, (_, index) => ({
+    ts: new Date(index),
+    open: 100,
+    high: index === 4 ? 106 : 101,
+    low: index === 4 ? 99 : 99,
+    close: index === 4 ? 105.5 : 100,
+    volume: 1,
+  }));
+  assert.equal(isIctV2Displacement(displacementCandles, 4, 'long'), true);
+  assert.equal(isIctV2Displacement(displacementCandles, 4, 'short'), false);
+});
+
+test('archived historical replay is causal and reports a chronological holdout', () => {
+  assert.equal(archive.datasets.length, 3);
+  const report = archive.datasets.map((dataset) => {
+    const candles = candlesFrom(dataset.rows);
+    assert.ok(candles.length >= 100, `${dataset.symbol} ${dataset.timeframe} sample too small`);
+    assert.ok(candles.every((candle, index) => index === 0 || candle.ts > candles[index - 1].ts));
+    const split60 = Math.floor(candles.length * 0.6);
+    const split80 = Math.floor(candles.length * 0.8);
+    const scan = scanIctV2(dataset.symbol, dataset.timeframe, candles);
+    const backtest = runIctV2HistoricalBacktest(dataset.symbol, dataset.timeframe, candles, {
+      firstEvaluationIndex: split80,
+      lastEvaluationIndex: candles.length - 1,
+      maxHoldingBars: 48,
+    });
+    const step = intervalMs(dataset.timeframe);
+    const gaps = candles.slice(1).filter((candle, index) =>
+      candle.ts.getTime() - candles[index].ts.getTime() > step * 1.5).length;
+    const flat = candles.filter((candle) => candle.high === candle.low).length;
+    return {
+      symbol: dataset.symbol,
+      timeframe: dataset.timeframe,
+      candleCount: candles.length,
+      first: candles[0].ts.toISOString(),
+      last: candles.at(-1)!.ts.toISOString(),
+      trainBars: split60,
+      validationBars: split80 - split60,
+      holdoutBars: candles.length - split80,
+      gaps,
+      flatBars: flat,
+      eventCount: scan.events.length,
+      setupCount: scan.setups.length,
+      holdout: backtest,
+    };
+  });
+  assert.ok(report.every((item) => item.holdout.evaluationCandles > 0));
+  assert.ok(report.every((item) => Number.isFinite(item.holdout.netR)));
+  console.log('[ict-v2 archived historical holdout]', JSON.stringify({ source: archive.source, report }));
+});
+
+test('appending future candles cannot rewrite events or setups already knowable at the cutoff', () => {
+  const dataset = archive.datasets.find((item) => item.symbol === 'XAUUSD' && item.timeframe === '15m');
+  assert.ok(dataset);
+  const candles = candlesFrom(dataset.rows);
+  const cutoff = Math.floor(candles.length * 0.7);
+  const prefix = scanIctV2(dataset.symbol, dataset.timeframe, candles.slice(0, cutoff));
+  const complete = scanIctV2(dataset.symbol, dataset.timeframe, candles);
+  assert.deepEqual(prefix.events, complete.events.filter((event) => event.index < cutoff));
+  assert.deepEqual(prefix.setups, complete.setups.filter((setup) => setup.entryIndex < cutoff));
+});
