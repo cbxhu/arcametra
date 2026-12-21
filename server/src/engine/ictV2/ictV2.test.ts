@@ -89,6 +89,7 @@ test('archived historical replay is causal and reports a chronological holdout',
   });
   assert.ok(report.every((item) => item.holdout.evaluationCandles > 0));
   assert.ok(report.every((item) => Number.isFinite(item.holdout.netR)));
+  console.log(`[ict-v2 archived historical holdout] ${JSON.stringify({ source: archive.source, report })}`);
   t.diagnostic(`[ict-v2 archived historical holdout] ${JSON.stringify({ source: archive.source, report })}`);
 });
 
