@@ -433,6 +433,17 @@ test('analyzeVolume reports unavailable when history is insufficient', async () 
 });
 
 
+test('qualified setups expose absolute, percentage, and ATR-normalized target distance', () => {
+  const result = analyzeIctSmc('XAUUSD', '15m', setupSequence(), 1);
+  assert.equal(result.setups.length, 1);
+  const metrics = result.setups[0].targetMetrics;
+  assert.ok(metrics);
+  assert.ok(metrics.absolute > 0);
+  assert.ok(metrics.percent > 0);
+  assert.ok(metrics.atrMultiple !== null && metrics.atrMultiple > 0);
+  assert.equal(metrics.absolute, Number(Math.abs(result.setups[0].targets[0] - result.setups[0].entry).toFixed(8)));
+});
+
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
   assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
   assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
