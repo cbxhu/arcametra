@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterLiveSetups } from './liveSetupDiscovery.js';
+import { filterLiveSetups, isActionableTradeIdea, selectPrimaryEntryModelCandidate } from './liveSetupDiscovery.js';
 import type { EngineCandle, EngineMarketQuote, EngineSetup } from './ictSmc.js';
 import type { EntryModelCandidate } from './entryModelScanner.js';
 
@@ -188,4 +188,21 @@ describe('filterLiveSetups', () => {
     assert.equal(result.candidates[0].direction, 'long');
     assert.equal(result.rejectedCandidates, 3);
   });
+});
+
+
+test('billable trade idea requires exactly one complete live-validated plan with at least 2R', () => {
+  const valid = { ...setup('long', 100, 95, 110), entryZone: { bottom: 98, top: 102 }, rr: 2, confidence: 80 };
+  assert.equal(isActionableTradeIdea([valid], quote(99.9, 100.1)), true);
+  assert.equal(isActionableTradeIdea([], quote(99.9, 100.1)), false);
+  assert.equal(isActionableTradeIdea([valid, valid], quote(99.9, 100.1)), false);
+  assert.equal(isActionableTradeIdea([valid], quote(99.9, 100.1, 'closed')), false);
+  assert.equal(isActionableTradeIdea([{ ...valid, rr: 1.5 }], quote(99.9, 100.1)), false);
+  assert.equal(isActionableTradeIdea([{ ...valid, stop: 99 }], quote(99.9, 100.1)), false);
+});
+
+test('confirmed candidate outranks a higher-scoring developing scenario', () => {
+  const confirmed = { ...candidate('long', 98, 99, 97, 110), score: 66 };
+  const developing = { ...candidate('short', 101, 102, 103, 90), status: 'developing' as const, score: 99 };
+  assert.deepEqual(selectPrimaryEntryModelCandidate([developing, confirmed]), [confirmed]);
 });
