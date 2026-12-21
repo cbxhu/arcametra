@@ -10,7 +10,7 @@ import {
   Chip,
 } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
-import { fetchMe, runAnalysis, refreshLiveSetups, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse, type LiveSetupRefreshResponse } from '../lib/api.js';
+import { fetchMe, runAnalysis, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse, type LiveSetupRefreshResponse } from '../lib/api.js';
 import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { ProjectedSetupCard } from '../components/ProjectedSetupCard.js';
@@ -61,7 +61,7 @@ export function AnalysisPage() {
   const [liveConfluence, setLiveConfluence] = useState<LiveSetupRefreshResponse['confluence'] | null>(null);
   const [liveChartPatterns, setLiveChartPatterns] = useState<LiveSetupRefreshResponse['chartPatterns'] | null>(null);
   const [liveLifecycle, setLiveLifecycle] = useState<LiveSetupRefreshResponse['setupLifecycle'] | null>(null);
-  const [liveScanStatus, setLiveScanStatus] = useState<'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused'>('idle');
+  const [liveScanStatus, setLiveScanStatus] = useState<'idle' | 'snapshot' | 'closed' | 'unavailable'>('idle');
   const [liveScannedAt, setLiveScannedAt] = useState<string | null>(null);
 
   // Keep URL in sync with selected market
@@ -97,7 +97,7 @@ export function AnalysisPage() {
       setLiveLifecycle(null);
       const quoteStatus = data.multiTf?.timeframes?.[timeframe]?.marketQuote?.status;
       setLiveScanStatus(quoteStatus === 'closed' ? 'closed'
-        : quoteStatus === 'normal' || quoteStatus === 'wide' ? 'monitoring' : 'unavailable');
+        : quoteStatus === 'normal' || quoteStatus === 'wide' ? 'snapshot' : 'unavailable');
       setLiveScannedAt(new Date().toISOString());
       setOverview(toDeepAnalysisOverview(data, marketKey));
       // Update quota display from response
@@ -122,51 +122,8 @@ export function AnalysisPage() {
     }
   }, [accessToken]);
 
-  // Refresh setup discovery only while this analysis screen is mounted and visible.
-  // Refresh requests are quota-free and never save a second analysis.
-  useEffect(() => {
-    if (!analysisResponse || loading) return;
-    let active = true;
-    let inFlight = false;
-    const poll = async () => {
-      if (!active || document.visibilityState !== 'visible' || inFlight) return;
-      inFlight = true;
-      try {
-        const fresh = await refreshLiveSetups(accessToken, selectedMarketKey, selectedTimeframe);
-        if (!active) return;
-        setLiveSetups(fresh.setups);
-        setLiveCandidates(fresh.entryModelCandidates);
-        setLiveConfluence(fresh.confluence ?? null);
-        setLiveChartPatterns(fresh.chartPatterns ?? null);
-        setLiveLifecycle(fresh.setupLifecycle);
-        setLiveScannedAt(fresh.scannedAt);
-        setLiveScanStatus(fresh.marketQuote?.status === 'closed' ? 'closed' :
-          fresh.marketQuote?.status === 'normal' || fresh.marketQuote?.status === 'wide' ? 'monitoring' : 'unavailable');
-      } catch {
-        if (!active) return;
-        setLiveSetups([]);
-        setLiveCandidates([]);
-        setLiveConfluence(null);
-        setLiveChartPatterns(null);
-        setLiveLifecycle(null);
-        setLiveScanStatus('unavailable');
-      } finally {
-        inFlight = false;
-      }
-    };
-    void poll();
-    const interval = window.setInterval(() => { void poll(); }, 12000);
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') void poll();
-      else setLiveScanStatus('paused');
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [accessToken, analysisResponse?.analysis.id, selectedMarketKey, selectedTimeframe, loading]);
+  // A manual analysis is a one-shot snapshot. No background discovery,
+  // replacement candidate generation, or silent setup refresh is permitted.
 
   const handleMarketChange = (marketKey: string) => {
     // Clear overview when switching markets
@@ -214,7 +171,7 @@ export function AnalysisPage() {
   const executionMarkers = (analysisResponse?.multiTf?.markers?.[selectedTimeframe] ?? [])
     .filter((marker) => ['mss', 'cisd', 'bos', 'choch', 'ob', 'fvg', 'breaker'].includes(marker.kind))
     .sort((left, right) => left.confirmedAt.localeCompare(right.confirmedAt));
-  const selectedSetups = liveSetups ?? selectedOutput?.setups ?? [];
+  const selectedSetups = (liveSetups ?? selectedOutput?.setups ?? []).slice(0, 1);
   const entryModelCandidates = liveCandidates ?? selectedOutput?.entryModelCandidates ?? [];
   const projectedEntries = analysisResponse?.multiTf?.projectedEntries ?? [];
   // Rank developing and model-confirmed candidates. A confirmed candle
@@ -408,7 +365,7 @@ export function AnalysisPage() {
             <ProjectedSetupCard
               market={selectedMarket?.id ?? selectedMarketKey}
               timeframe={selectedTimeframe}
-              primary={rankedCandidates[0] ?? null}
+              primary={selectedSetups.length === 1 ? rankedCandidates.find((candidate) => candidate.status === 'confirmed') ?? null : null}
               scanStatus={liveScanStatus}
               scannedAt={liveScannedAt}
             />
@@ -546,7 +503,7 @@ export function AnalysisPage() {
               )}
               {selectedSetups.length > 0 ? (
                 <div className="flex flex-col gap-2 mt-2">
-                  {selectedSetups.slice(0, 3).map((setup, index) => (
+                  {selectedSetups.slice(0, 1).map((setup, index) => (
                     <div key={`${selectedTimeframe}-setup-${index}`} className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <div><p className="font-body text-body-xs text-dark-on-surface-variant">Direction</p><p className="font-label text-label-sm text-dark-on-surface">{setup.direction}</p></div>
                       <div><p className="font-body text-body-xs text-dark-on-surface-variant">Entry</p><p className="font-label text-label-sm text-dark-on-surface tabular-nums">{formatPrice(setup.entry)}</p></div>
@@ -557,7 +514,7 @@ export function AnalysisPage() {
                 </div>
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
-                   No live {selectedTimeframe} entry is valid at this snapshot. The engine keeps scanning for the next setup while this screen stays open.
+                   No live {selectedTimeframe} entry is valid at this snapshot. This analysis found no actionable setup. Click Analyze when you want to run a fresh analysis.
                 </p>
               )}
             </div>
@@ -685,7 +642,7 @@ export function AnalysisPage() {
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-label text-label-sm text-dark-on-surface">7 · Independent entry-model scan</span>
                 <span className="font-body text-body-xs text-dark-on-surface-variant">
-                  {liveScanStatus === 'monitoring' ? 'LIVE · rescans every 12s' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'paused' ? 'Screen hidden · paused' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for scan'}
+                  {liveScanStatus === 'snapshot' ? 'One-time snapshot' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'paused' ? 'Screen hidden · paused' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for scan'}
                   {liveScannedAt ? ` · ${formatTime(liveScannedAt)}` : ''}
                 </span>
               </div>
@@ -720,7 +677,7 @@ export function AnalysisPage() {
                 </div>
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
-                   No valid trigger at this moment. Live discovery is {liveScanStatus === 'monitoring' ? 'running every 12 seconds' : liveScanStatus === 'closed' ? 'paused because the market is closed' : liveScanStatus === 'paused' ? 'paused while this screen is hidden' : 'temporarily unavailable'}; it will replace missed or invalidated setups when a new one appears.
+                   No valid trigger at this moment. Live discovery is {liveScanStatus === 'monitoring' ? 'not running in the background' : liveScanStatus === 'closed' ? 'paused because the market is closed' : liveScanStatus === 'paused' ? 'paused while this screen is hidden' : 'temporarily unavailable'}; click Analyze to request a new setup.
                 </p>
               )}
             </div>
