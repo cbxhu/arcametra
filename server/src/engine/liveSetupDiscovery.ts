@@ -51,8 +51,8 @@ export function selectPrimaryEntryModelCandidate(
 ): EntryModelCandidate[] {
   if (candidates.length === 0) return [];
   const ranked = [...candidates].sort((a, b) =>
-    b.score - a.score ||
-    Number(b.status === 'confirmed') - Number(a.status === 'confirmed'));
+    Number(b.status === 'confirmed') - Number(a.status === 'confirmed') ||
+    b.score - a.score);
   return [ranked[0]];
 }
 
