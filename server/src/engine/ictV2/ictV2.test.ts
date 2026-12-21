@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runIctV2HistoricalBacktest, scanIctV2, detectIctV2Fvg, isIctV2Displacement } from './index.js';
+import { runIctV2HistoricalBacktest, scanIctV2, detectIctV2Fvg, isIctV2Displacement, normalizeIctV2Candles } from './index.js';
 import type { IctV2Candle } from './types.js';
 
 type ArchivedDataset = { symbol: string; timeframe: string; rows: number[][] };
@@ -17,6 +17,21 @@ function candlesFrom(rows: number[][]): IctV2Candle[] {
 function intervalMs(timeframe: string): number {
   return timeframe === '1h' ? 3_600_000 : timeframe === '15m' ? 900_000 : 60_000;
 }
+
+test('candle normalization reports malformed, out-of-order and duplicate timestamps', () => {
+  const valid = (ts: number): IctV2Candle => ({
+    ts: new Date(ts), open: 10, high: 11, low: 9, close: 10, volume: 1,
+  });
+  const malformed = { ...valid(3), high: 8 };
+  const result = normalizeIctV2Candles([valid(2), valid(1), valid(1), malformed]);
+  assert.deepEqual(result.candles.map((candle) => candle.ts.getTime()), [2]);
+  assert.ok(result.warnings.some((warning) => warning.includes('malformed')));
+  assert.ok(result.warnings.some((warning) => warning.includes('out-of-order')));
+  assert.ok(result.warnings.some((warning) => warning.includes('duplicate-timestamp')));
+  const scan = scanIctV2('XAUUSD', '15m', [valid(2), valid(1), valid(1), malformed]);
+  assert.equal(scan.candlesProcessed, 1);
+  assert.ok(scan.warnings.length >= 3);
+});
 
 test('ICT v2 primitives preserve standard FVG geometry and displacement direction', () => {
   const candles: IctV2Candle[] = [
