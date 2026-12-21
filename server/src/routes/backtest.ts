@@ -4,12 +4,17 @@ import {
   isSupportedTimeframe,
 } from '../config/markets.js';
 import { fetch15mCandles, aggregateCandles } from '../services/marketData.js';
-import { analyzeIctSmc, type EngineCandle } from '../engine/ictSmc.js';
+import type { EngineCandle } from '../engine/ictSmc.js';
 import { runBacktest } from '../lib/backtester.js';
+import { getSupabaseAdmin } from '../lib/supabase.js';
+import { getStoredCandles } from '../lib/storedCandleCache.js';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AuthenticatedRequest } from '../middleware/auth.js';
 
 export interface BacktestRouteDeps {
   getCandles?: (symbol: string, timeframe: string, limit: number) => Promise<EngineCandle[]>;
+  getStoredCandles?: (supabase: SupabaseClient, symbol: string, timeframe: string, limit: number) => Promise<EngineCandle[]>;
+  getSupabase?: () => SupabaseClient | null;
 }
 
 export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
@@ -46,50 +51,82 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
       return;
     }
 
-    // Default limit: enough history for a meaningful backtest.
-    const defaultLimit = timeframe === '1d' ? 500 : timeframe === '4h' ? 750 : 2000;
-    const limit = Math.min(defaultLimit, 5000);
+    const requestedLookbackDays = Number.isFinite(lookbackDays) && Number(lookbackDays) > 0
+      ? Math.min(Math.floor(Number(lookbackDays)), 3650)
+      : 30;
+    const defaultLimit = timeframe === '1d' ? 5000 : 10000;
 
     try {
-      let candles: EngineCandle[];
+      let candles: EngineCandle[] = [];
+      const supabase = (deps.getSupabase ?? getSupabaseAdmin)();
+      let dataSource: 'supabase' | 'live_provider' | 'unavailable' = supabase ? 'supabase' : 'unavailable';
 
-      if (deps.getCandles) {
-        const rows = await deps.getCandles(symbol as any, timeframe as any, limit);
-        candles = rows.map((row) => ({
-          ts: new Date(row.ts),
-          open: row.open,
-          high: row.high,
-          low: row.low,
-          close: row.close,
-          volume: row.volume,
-        }));
-      } else {
-        // Fetch 15m from Binance/Coinbase and aggregate to the requested timeframe.
-        const sourceLimit = 5000;
-        const source = await fetch15mCandles(symbol as any, sourceLimit);
-        if (source.candles.length === 0) {
-          res.status(502).json({
-            error: 'insufficient_data',
-            message: source.error ?? 'No candle data from provider',
-          });
-          return;
-        }
-        const tf = timeframe as '15m' | '1h' | '4h' | '1d';
-        const aggregated = tf === '15m' ? source.candles : aggregateCandles(source.candles, tf);
-        candles = aggregated.slice(-limit).map((c) => ({
-          ts: c.ts,
-          open: c.open,
-          high: c.high,
-          low: c.low,
-          close: c.close,
-          volume: c.volume,
-        }));
+      // Prefer the accumulated candle archive. Live provider windows are only
+      // a fallback and must never be presented as the requested historical range.
+      if (supabase) {
+        candles = await (deps.getStoredCandles ?? getStoredCandles)(
+          supabase,
+          symbol,
+          timeframe,
+          defaultLimit,
+        );
       }
+
+      if (candles.length < 100 && deps.getCandles) {
+        const fallback = await deps.getCandles(symbol, timeframe, defaultLimit);
+        if (fallback.length > candles.length) {
+          candles = fallback;
+          dataSource = 'live_provider';
+        }
+      } else if (candles.length < 100 && !deps.getCandles && timeframe !== '1m') {
+        // The live endpoint is based on 15m candles. It cannot provide genuine
+        // 1m history, so 1m backtests rely exclusively on stored 1m rows.
+        const source = await fetch15mCandles(symbol as any, 5000);
+        if (source.candles.length > 0) {
+          const tf = timeframe as '15m' | '1h' | '4h' | '1d';
+          const aggregated = tf === '15m' ? source.candles : aggregateCandles(source.candles, tf);
+          const fallback = aggregated.map((c) => ({
+            ts: c.ts,
+            open: c.open,
+            high: c.high,
+            low: c.low,
+            close: c.close,
+            volume: c.volume,
+          }));
+          if (fallback.length > candles.length) {
+            candles = fallback;
+            dataSource = 'live_provider';
+          }
+        }
+      }
+
+      candles = candles
+        .filter((c) => Number.isFinite(c.ts.getTime()))
+        .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+
+      if (candles.length > 0) {
+        const cutoff = Date.now() - requestedLookbackDays * 24 * 60 * 60 * 1000;
+        candles = candles.filter((c) => c.ts.getTime() >= cutoff);
+      }
+
+      const earliestCandleTime = candles[0]?.ts.toISOString() ?? null;
+      const latestCandleTime = candles[candles.length - 1]?.ts.toISOString() ?? null;
+      const coverageDays = candles.length > 1
+        ? Number(((candles[candles.length - 1].ts.getTime() - candles[0].ts.getTime()) / 86400000).toFixed(2))
+        : 0;
 
       if (candles.length < 100) {
         res.status(400).json({
           error: 'insufficient_data',
-          message: `Need at least 100 candles for backtesting, got ${candles.length}`,
+          message: `Need at least 100 candles within the requested ${requestedLookbackDays}-day window; found ${candles.length}. Historical coverage is not sufficient for this backtest.`,
+          dataCoverage: {
+            source: dataSource,
+            candleCount: candles.length,
+            earliestCandleTime,
+            latestCandleTime,
+            coverageDays,
+            requestedLookbackDays,
+          },
         });
         return;
       }
@@ -106,7 +143,15 @@ export function createBacktestRouter(deps: BacktestRouteDeps = {}) {
       res.json({
         symbol,
         timeframe,
-        lookbackDays,
+        lookbackDays: requestedLookbackDays,
+        dataCoverage: {
+          source: dataSource,
+          candleCount: candles.length,
+          earliestCandleTime,
+          latestCandleTime,
+          coverageDays,
+          requestedLookbackDays,
+        },
         ...restMetrics,
       });    } catch (err) {
       res.status(500).json({
