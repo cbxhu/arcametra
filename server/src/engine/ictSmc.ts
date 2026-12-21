@@ -103,7 +103,10 @@ export interface EngineOutput {
 }
 
 interface Swing {
+  /** Actual pivot candle index. */
   index: number;
+  /** First candle index at which the pivot is knowable (right-side confirmation complete). */
+  confirmedIndex: number;
   price: number;
   kind: 'high' | 'low';
 }
@@ -223,10 +226,10 @@ function detectSwings(candles: EngineCandle[], n: number): Swing[] {
     const left = candles.slice(i - n, i);
     const right = candles.slice(i + 1, i + n + 1);
     if (left.every((c) => current.high > c.high) && right.every((c) => current.high >= c.high)) {
-      found.push({ index: i, price: current.high, kind: 'high' });
+      found.push({ index: i, confirmedIndex: i + n, price: current.high, kind: 'high' });
     }
     if (left.every((c) => current.low < c.low) && right.every((c) => current.low <= c.low)) {
-      found.push({ index: i, price: current.low, kind: 'low' });
+      found.push({ index: i, confirmedIndex: i + n, price: current.low, kind: 'low' });
     }
   }
   return found.sort((a, b) => a.index - b.index);
@@ -246,9 +249,9 @@ function findStructure(
 
   const swingsByIndex = new Map<number, Swing[]>();
   for (const point of points) {
-    const list = swingsByIndex.get(point.index) ?? [];
+    const list = swingsByIndex.get(point.confirmedIndex) ?? [];
     list.push(point);
-    swingsByIndex.set(point.index, list);
+    swingsByIndex.set(point.confirmedIndex, list);
   }
 
   for (let i = 0; i < candles.length; i += 1) {
@@ -257,7 +260,7 @@ function findStructure(
       const type: StructureType = trend === 'bearish' ? 'CHoCH' : 'BOS';
       const recentLow = [...points]
         .reverse()
-        .find((p) => p.kind === 'low' && p.index <= i);
+        .find((p) => p.kind === 'low' && p.confirmedIndex <= i);
       const originLow =
         recentLow?.price ??
         Math.min(...candles.slice(lastHigh.index, i + 1).map((c) => c.low));
@@ -276,7 +279,7 @@ function findStructure(
       const type: StructureType = trend === 'bullish' ? 'CHoCH' : 'BOS';
       const recentHigh = [...points]
         .reverse()
-        .find((p) => p.kind === 'high' && p.index <= i);
+        .find((p) => p.kind === 'high' && p.confirmedIndex <= i);
       const originHigh =
         recentHigh?.price ??
         Math.max(...candles.slice(lastLow.index, i + 1).map((c) => c.high));
@@ -395,7 +398,7 @@ function clusterSwings(swings: Swing[], tolerance: number): { price: number; cou
     } else {
       clusters.push({
         prices: [swing.price],
-        lastIndex: swing.index,
+        lastIndex: swing.confirmedIndex,
         kind: swing.kind,
       });
     }
@@ -523,7 +526,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         price: roundPrice(point.price),
         swept: false,
         side: point.kind,
-        formedIndex: point.index,
+        formedIndex: point.confirmedIndex,
         sweptIndex: null,
         source: 'swing',
       });
@@ -645,7 +648,7 @@ function buildSetup(
     .find(
       (point) =>
         point.kind === (direction === 'long' ? 'low' : 'high') &&
-        point.index <= choch.eventIndex,
+        point.confirmedIndex <= choch.eventIndex,
     );
 
   const sweepLow = Math.min(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.low));
