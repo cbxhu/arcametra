@@ -261,7 +261,7 @@ test('generates qualified short setup and rejects setups with RR < 2', () => {
     candle(7, 102, 102.5, 96, 97, day2),   // swing low 96
     candle(8, 97, 104, 96.5, 102, day2),   // sweeps 103 (wick 104, close 102 < 103)
     candle(9, 102, 103, 98, 99, day2),     // low = 98
-    candle(10, 99, 99.5, 94, 95, day2),    // close 95 < 96 -> CHoCH bearish!
+    candle(10, 99, 99.5, 90.5, 91, day2), // wide-body bearish displacement through the confirmed swing low    // close 95 < 96 -> CHoCH bearish!
     candle(11, 95, 96, 91, 93, day2),      // bearish FVG [96, 98] (98 > 96)
     candle(12, 93, 97, 92, 96.5, day2),    // retraces into premium FVG [96, 98]
   ];
