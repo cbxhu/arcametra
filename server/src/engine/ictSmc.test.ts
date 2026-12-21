@@ -348,20 +348,22 @@ test('news: confidence reduced for setup within 60 min of high-impact event', ()
   const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
   assert.equal(result.news.state, 'cleared');
   assert.equal(result.news.blocked, false);
-  if (result.setups.length > 0) {
-    assert.ok(result.setups[0].confidence < 100, 'confidence should be reduced');
-    assert.ok(result.setups[0].confidence > 0);
-  }
+  const baseline = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, [], lastCandleTime);
+  assert.equal(result.setups.length, 1);
+  assert.equal(baseline.setups.length, 1);
+  assert.ok(result.setups[0].confidence < baseline.setups[0].confidence, 'nearby high-impact news should reduce the baseline score');
+  assert.ok(result.setups[0].confidence > 0);
 });
 
 test('news: confidence NOT reduced when event is older than 60 min', () => {
   const lastCandleTime = new Date('2024-01-09T00:00:00Z');
   const events = [newsEvent(lastCandleTime.getTime(), -120)]; // 120 min before = cleared, outside 60 min
   const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  const baseline = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, [], lastCandleTime);
   assert.equal(result.news.state, 'cleared');
-  if (result.setups.length > 0) {
-    assert.equal(result.setups[0].confidence, 100, 'confidence should not be reduced');
-  }
+  assert.equal(result.setups.length, 1);
+  assert.equal(baseline.setups.length, 1);
+  assert.equal(result.setups[0].confidence, baseline.setups[0].confidence, 'older news should leave the baseline score unchanged');
 });
 
 test('news: post-news tag applied when sweep + CHoCH after release candle', () => {
