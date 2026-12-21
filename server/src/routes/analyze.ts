@@ -454,12 +454,14 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       let liveSessionConsumed = false;
       let quotaResult: ConsumeQuotaResult = {
         allowed: true,
-        quota: buildQuotaSummary(
-          hasUnlimitedAnalysis ? 'unlimited' : quotaPeriod,
-          planInfo.quotaConfig.period ?? 'month',
-          planInfo.quotaConfig.limit,
-          hasUnlimitedAnalysis ? 0 : quotaUsedBefore,
-        ),
+        quota: hasUnlimitedAnalysis
+          ? buildQuotaSummary('unlimited', 'month', null, 0)
+          : buildQuotaSummary(
+              quotaPeriod,
+              planInfo.quotaConfig.period ?? 'month',
+              planInfo.quotaConfig.limit,
+              quotaUsedBefore,
+            ),
       };
       let liveSessionResult = { allowed: true, quota: getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan) };
 
