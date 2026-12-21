@@ -26,6 +26,25 @@ export interface LiveSetupScan {
   lifecycle: SetupLifecycleRecord[];
 }
 
+
+/** A billable result must contain exactly one fully specified, executable plan. */
+export function isActionableTradeIdea(
+  setups: EngineSetup[],
+  quote: EngineMarketQuote | null | undefined,
+): boolean {
+  if (setups.length !== 1 || !quote || (quote.status !== 'normal' && quote.status !== 'wide')) return false;
+  const setup = setups[0];
+  const zone = setup.entryZone;
+  const target = setup.targets[0];
+  if (!zone || ![setup.entry, setup.stop, target, zone.top, zone.bottom, setup.rr, setup.confidence].every(Number.isFinite)) return false;
+  if (zone.top <= zone.bottom || setup.entry < zone.bottom || setup.entry > zone.top) return false;
+  if (setup.direction === 'long' ? !(setup.stop < zone.bottom && target > setup.entry) : !(setup.stop > zone.top && target < setup.entry)) return false;
+  const risk = Math.abs(setup.entry - setup.stop);
+  const reward = Math.abs(target - setup.entry);
+  const actualRr = reward / risk;
+  return risk > 0 && Number.isFinite(actualRr) && actualRr >= 2 && setup.rr >= 2 && setup.confidence >= 65;
+}
+
 /** One scan produces one customer-facing trade idea, not one idea per model. */
 export function selectPrimaryEntryModelCandidate(
   candidates: EntryModelCandidate[],
