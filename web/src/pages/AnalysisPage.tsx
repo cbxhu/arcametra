@@ -15,6 +15,7 @@ import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { ProjectedSetupCard } from '../components/ProjectedSetupCard.js';
 import { MarketChips } from '../components/MarketChips.js';
+import { selectPrimaryTradeCandidate } from '../lib/tradeIdeaCandidate.js';
 
 function formatTime(iso: string): string {
   try {
@@ -212,19 +213,7 @@ export function AnalysisPage() {
   // Rank developing and model-confirmed candidates. A confirmed candle
   // pattern is still not an active trade until live quote validation.
   const rankedCandidates = [...entryModelCandidates].sort((a, b) => b.score - a.score);
-  const primaryTradeCandidate = selectedSetups.length === 1
-    ? (rankedCandidates.find((candidate) => candidate.status === 'confirmed' && candidate.direction === selectedSetups[0].direction) ?? {
-        model: 'sweep_mss_fvg' as const,
-        label: 'Validated ICT setup',
-        direction: selectedSetups[0].direction,
-        status: 'confirmed' as const,
-        score: selectedSetups[0].confidence ?? 70,
-        entryZone: selectedSetups[0].entryZone ?? { top: selectedSetups[0].entry, bottom: selectedSetups[0].entry },
-        invalidation: selectedSetups[0].stop,
-        target: selectedSetups[0].targets[0] ?? null,
-        reasons: ['One selected-timeframe setup passed structure, liquidity, displacement, POI, risk/reward and live-quote validation.'],
-      })
-    : null;
+  const primaryTradeCandidate = selectPrimaryTradeCandidate(selectedSetups, rankedCandidates);
   const formatPrice = (price: number) => price.toLocaleString(undefined, { maximumFractionDigits: 5 });
   const markerLabel = (kind: string) => ({
     mss: 'Market Structure Shift (MSS)', cisd: 'Change in State of Delivery (CISD)',
@@ -336,13 +325,13 @@ export function AnalysisPage() {
               timeframe={selectedTimeframe}
               onTimeframeChange={handleTimeframeChange}
               height={500}
-              tradeSetup={overview && overview.direction && overview.entry !== null && overview.stop !== null ? {
-                direction: overview.direction,
-                entry: overview.entry!,
-                stop: overview.stop!,
-                targets: overview.targets,
+              tradeSetup={primaryTradeCandidate?.entryZone && primaryTradeCandidate.invalidation !== null && primaryTradeCandidate.target !== null ? {
+                direction: primaryTradeCandidate.direction === 'long' ? 'buy' : 'sell',
+                entry: (primaryTradeCandidate.entryZone.top + primaryTradeCandidate.entryZone.bottom) / 2,
+                stop: primaryTradeCandidate.invalidation,
+                targets: [primaryTradeCandidate.target],
               } : null}
-              potentialSetups={rankedCandidates}
+              potentialSetups={primaryTradeCandidate ? [] : rankedCandidates}
               showSymbolSelect={false}
             />
 
@@ -414,6 +403,7 @@ export function AnalysisPage() {
               market={selectedMarket?.id ?? selectedMarketKey}
               timeframe={selectedTimeframe}
               primary={primaryTradeCandidate}
+              validatedSetup={selectedSetups.length === 1}
               scanStatus={liveScanStatus}
               scannedAt={liveScannedAt}
             />
