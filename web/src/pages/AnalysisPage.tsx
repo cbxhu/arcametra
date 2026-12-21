@@ -10,7 +10,7 @@ import {
   Chip,
 } from '../components/ui';
 import { MARKETS, DEFAULT_MARKET, type MarketConfig } from '../config/markets.js';
-import { fetchMe, runAnalysis, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse, type LiveSetupRefreshResponse } from '../lib/api.js';
+import { fetchMe, runAnalysis, refreshLiveSetups, type MarketOverviewResponse, type MeResponse, type AnalyzeSuccessResponse, type LiveSetupRefreshResponse } from '../lib/api.js';
 import { toDeepAnalysisOverview } from '../lib/deepAnalysis.js';
 import { MarketChart } from '../components/MarketChart.js';
 import { ProjectedSetupCard } from '../components/ProjectedSetupCard.js';
@@ -122,8 +122,43 @@ export function AnalysisPage() {
     }
   }, [accessToken]);
 
-  // A manual analysis is a one-shot snapshot. No background discovery,
-  // replacement candidate generation, or silent setup refresh is permitted.
+  // Monitor only the single setup returned by the manual analysis. The server
+  // reloads that saved setup by ID and updates lifecycle state; it cannot discover
+  // or substitute another candidate in the background.
+  useEffect(() => {
+    const analysisId = analysisResponse?.analysis.id;
+    const hasSavedSetup = (analysisResponse?.multiTf?.timeframes?.[selectedTimeframe]?.setups?.length ?? 0) === 1;
+    if (!analysisId || !hasSavedSetup || loading) return;
+    let active = true;
+    let inFlight = false;
+    const pollLifecycle = async () => {
+      if (!active || document.visibilityState !== 'visible' || inFlight) return;
+      inFlight = true;
+      try {
+        const fresh = await refreshLiveSetups(accessToken, analysisId, selectedMarketKey, selectedTimeframe);
+        if (!active) return;
+        setLiveSetups(fresh.setups);
+        setLiveLifecycle(fresh.setupLifecycle);
+        setLiveScannedAt(fresh.scannedAt);
+        setLiveScanStatus(fresh.marketQuote?.status === 'closed' ? 'closed' :
+          fresh.marketQuote?.status === 'normal' || fresh.marketQuote?.status === 'wide' ? 'snapshot' : 'unavailable');
+      } catch {
+        if (!active) return;
+        setLiveScanStatus('unavailable');
+      } finally {
+        inFlight = false;
+      }
+    };
+    void pollLifecycle();
+    const interval = window.setInterval(() => { void pollLifecycle(); }, 12000);
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') void pollLifecycle(); };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [accessToken, analysisResponse?.analysis.id, selectedMarketKey, selectedTimeframe, loading]);
 
   const handleMarketChange = (marketKey: string) => {
     // Clear overview when switching markets
@@ -653,9 +688,9 @@ export function AnalysisPage() {
 
             <div className="rounded-lg bg-dark-surface p-gutter-sm border border-dark-outline-variant/60">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-label text-label-sm text-dark-on-surface">7 · Independent entry-model scan</span>
+                <span className="font-label text-label-sm text-dark-on-surface">7 · Original entry-model snapshot</span>
                 <span className="font-body text-body-xs text-dark-on-surface-variant">
-                  {liveScanStatus === 'snapshot' ? 'One-time snapshot' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for analysis'}
+                  {liveScanStatus === 'snapshot' ? 'Existing setup check' : liveScanStatus === 'closed' ? 'Market closed' : liveScanStatus === 'unavailable' ? 'Live quote unavailable' : 'Waiting for analysis'}
                   {liveScannedAt ? ` · ${formatTime(liveScannedAt)}` : ''}
                 </span>
               </div>
@@ -690,7 +725,7 @@ export function AnalysisPage() {
                 </div>
               ) : (
                 <p className="font-body text-body-xs text-dark-on-surface-variant mt-2">
-                   No confirmed entry trigger passed this one-time scan. Click Analyze to request a new, independent analysis.
+                   No confirmed entry trigger passed the original scan. Click Analyze to request a new, independent analysis.
                 </p>
               )}
             </div>
