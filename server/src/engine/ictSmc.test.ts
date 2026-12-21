@@ -224,7 +224,7 @@ test('generates qualified long setup (sweep -> CHoCH -> discount FVG -> TP at op
     candle(7, 96, 102, 95.5, 101, day2),   // swing high 102
     candle(8, 101, 101.5, 94, 96, day2),   // sweeps 95 (wick 94, close 96 > 95)
     candle(9, 96, 100, 95, 99, day2),      // high = 100
-    candle(10, 99, 105, 98.5, 104, day2),  // close 104 > 102 -> CHoCH bullish!
+    candle(10, 99, 110, 98.5, 109, day2), // wide-body displacement through the confirmed swing high  // close 104 > 102 -> CHoCH bullish!
     candle(11, 104, 108, 103, 104, day2),  // valid bullish FVG [100, 103]: third close 104 < middle high 105
     candle(12, 106, 107, 101.5, 102.5, day2), // retraces into discount FVG [100, 103]
   ];
