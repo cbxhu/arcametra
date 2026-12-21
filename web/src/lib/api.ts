@@ -110,6 +110,7 @@ export interface EngineZone {
 export interface EngineLiquidity {
   price: number;
   swept: boolean;
+  side?: 'high' | 'low';
 }
 
 export interface EngineStructure {
