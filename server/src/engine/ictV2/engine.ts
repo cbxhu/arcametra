@@ -15,6 +15,7 @@ interface PendingSweep {
   sweepIndex: number;
   sweepLevel: number;
   sweepExtreme: number;
+  sweepBuffer: number;
   structureLevel: number;
   swingIndex: number;
   swingKey: string;
@@ -267,6 +268,7 @@ export function scanIctV2(
         sweepIndex: i,
         sweepLevel: swing.price,
         sweepExtreme: direction === 'long' ? candle.low : candle.high,
+        sweepBuffer,
         structureLevel: opposing.price,
         swingIndex: swing.index,
         swingKey: key,
@@ -280,8 +282,8 @@ export function scanIctV2(
       const sweep = pendingSweeps[p];
       if (i <= sweep.sweepIndex) continue;
       const invalidated = sweep.direction === 'long'
-        ? candle.low < sweep.sweepExtreme - sweepBuffer
-        : candle.high > sweep.sweepExtreme + sweepBuffer;
+        ? candle.low < sweep.sweepExtreme - sweep.sweepBuffer
+        : candle.high > sweep.sweepExtreme + sweep.sweepBuffer;
       if (invalidated || i - sweep.sweepIndex > config.maxBarsAfterSweep) {
         pendingSweeps.splice(p, 1);
         if (invalidated) events.push({ kind: 'setup_rejected', index: i, timestamp: candle.ts.toISOString(), direction: sweep.direction, detail: 'Sweep extreme was invalidated before a qualifying structure shift.' });
@@ -303,8 +305,8 @@ export function scanIctV2(
       const setup = pendingRetests[p];
       if (i <= setup.mssIndex) continue;
       const invalidated = setup.direction === 'long'
-        ? candle.low < setup.sweepExtreme - sweepBuffer
-        : candle.high > setup.sweepExtreme + sweepBuffer;
+        ? candle.low < setup.sweepExtreme - setup.sweepBuffer
+        : candle.high > setup.sweepExtreme + setup.sweepBuffer;
       if (invalidated || i - setup.mssIndex > config.maxBarsAfterMss) {
         pendingRetests.splice(p, 1);
         events.push({ kind: invalidated ? 'setup_rejected' : 'setup_expired', index: i, timestamp: candle.ts.toISOString(), direction: setup.direction, detail: invalidated ? 'Sweep extreme failed before the FVG retracement trigger.' : 'FVG retracement did not trigger within the allowed window.' });
@@ -312,7 +314,9 @@ export function scanIctV2(
       }
       if (!intersects(setup.fvg, candle) || !withinZone(setup.fvg, candle.close)) continue;
       const entry = candle.close;
-      const stop = setup.direction === 'long' ? setup.sweepExtreme - sweepBuffer : setup.sweepExtreme + sweepBuffer;
+      const stop = setup.direction === 'long'
+        ? setup.sweepExtreme - setup.sweepBuffer
+        : setup.sweepExtreme + setup.sweepBuffer;
       const target = chooseTarget(swings, sweptSwingKeys, takenSwingKeys, setup.direction, entry, i);
       if (target === null) {
         pendingRetests.splice(p, 1);
