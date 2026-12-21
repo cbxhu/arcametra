@@ -59,16 +59,24 @@ function makeQualifyingXauCandles() {
     [101, 101.5, 94, 96], [96, 100, 95, 99], [99, 110, 98.5, 109],
     [104, 108, 103, 104], [106, 107, 101.5, 102.5],
   ];
+  // Keep this synthetic fixture above the current 15m minimum target-distance
+  // threshold. The unscaled ~100 price series only produced sub-threshold
+  // targets, so quota tests never reached the billable-setup path.
+  const priceScale = 10;
   return rows.map(([open, high, low, close], index) => ({
     ts: new Date((index === 0 ? day1 : day2) + (index === 0 ? 0 : (index - 1) * 15 * 60_000)),
-    open, high, low, close, volume: 100,
+    open: open * priceScale,
+    high: high * priceScale,
+    low: low * priceScale,
+    close: close * priceScale,
+    volume: 100,
   }));
 }
 
 function makeFreshXauQuote() {
   return {
     XAUUSD: {
-      bid: 102.4, ask: 102.6, mid: 102.5,
+      bid: 1024, ask: 1026, mid: 1025,
       timestamp: new Date().toISOString(),
       marketState: 'open',
     },
