@@ -44,7 +44,7 @@ export function detectCisd(
   let runEnd = index - 1;
   if (!opposing(candles[runEnd])) return null;
   let runStart = runEnd;
-  while (runStart - 1 > afterIndex && opposing(candles[runStart - 1])) runStart -= 1;
+  while (runStart - 1 >= afterIndex && opposing(candles[runStart - 1])) runStart -= 1;
   const referenceOpen = candles[runStart].open;
   const previousClose = candles[index - 1].close;
   const currentClose = candles[index].close;
