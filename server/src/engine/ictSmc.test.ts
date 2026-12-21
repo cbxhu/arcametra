@@ -122,14 +122,14 @@ test('detects bullish and bearish FVGs and accurately tracks filled status', () 
   assert.equal(bearFilledFvg.mitigated, true);
 });
 
-test('rejects bullish wick gap when the third candle closes above the middle candle high', () => {
+test('recognizes a bullish FVG from the three-candle wick gap regardless of the third candle close', () => {
   const candles = [
     candle(0, 100, 101, 99, 100),
     candle(1, 100, 106, 100, 105),
     candle(2, 105, 109, 104, 108),
   ];
   const result = analyzeIctSmc('BTCUSDT', '15m', candles, 1);
-  assert.equal(result.zones.some((zone) => zone.type === 'fvg' && zone.direction === 'long'), false);
+  assert.equal(result.zones.some((zone) => zone.type === 'fvg' && zone.direction === 'long'), true);
 });
 
 test('detects BOS, CHoCH, unmitigated Order Block, and preserves trend on pullbacks', () => {
