@@ -16,6 +16,7 @@ import { livePriceCache } from './routes/livePrice.js';
 import { clearLiveSessionQuota } from './lib/liveSessionQuota.js';
 import { clearMeCache } from './routes/me.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
+import type { EngineOutput } from './engine/ictSmc.js';
 import { setTestSupabaseAdmin, resetTestSupabaseAdmin } from './lib/supabase.js';
 
 // Clear per-user cooldowns and daily LLM cap between tests so state does not
@@ -80,6 +81,30 @@ function makeFreshXauQuote() {
       timestamp: new Date().toISOString(),
       marketState: 'open',
     },
+  };
+}
+
+function makeBillableEngineOutput(symbol: string, timeframe: string): EngineOutput {
+  return {
+    symbol,
+    timeframe,
+    trend: 'bullish',
+    levels: [],
+    zones: [],
+    liquidity: [],
+    structure: [],
+    setups: [{
+      direction: 'long',
+      entry: 1025,
+      entryZone: { top: 1030, bottom: 1020 },
+      formedAt: new Date().toISOString(),
+      stop: 1010,
+      targets: [1060],
+      rr: 35 / 15,
+      confidence: 80,
+      postNews: false,
+    }],
+    news: { state: 'none', eventTitle: null, eventTimeUtc: null, minutesUntil: null, blocked: false },
   };
 }
 
@@ -203,6 +228,7 @@ test('POST /api/analyze enforces daily quota for free tier and refuses at the li
       getProfile: async () => freeProfile,
       getCandles: async () => makeQualifyingXauCandles(),
       getLatestQuote: async () => makeFreshXauQuote(),
+      runEngine: (symbol, timeframe) => makeBillableEngineOutput(symbol, timeframe),
       consumeQuota: async (_userId, period, periodType, limit) => {
         if (limit !== null && used >= limit) {
           return { allowed: false, quota: buildQuotaSummary(period, periodType, limit, used) };
@@ -262,6 +288,7 @@ test('POST /api/analyze refunds quota reservations when analysis persistence fai
       getProfile: async () => profile,
       getCandles: async () => makeQualifyingXauCandles(),
       getLatestQuote: async () => makeFreshXauQuote(),
+      runEngine: (symbol, timeframe) => makeBillableEngineOutput(symbol, timeframe),
       consumeQuota: async (_userId, period, periodType, limit) => {
         used += 1;
         return { allowed: true, quota: buildQuotaSummary(period, periodType, limit, used) };
@@ -1626,6 +1653,7 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
       getProfile: async () => freeProfile,
       getCandles: async () => makeQualifyingXauCandles(),
       getLatestQuote: async () => makeFreshXauQuote(),
+      runEngine: (symbol, timeframe) => makeBillableEngineOutput(symbol, timeframe),
       consumeQuota: async (_userId, _period, _periodType, limit) => {
         // Always allow monthly quota so we can test live session quota independently.
         return { allowed: true, quota: buildQuotaSummary('2026-12', 'month', limit ?? 5, 0) };
