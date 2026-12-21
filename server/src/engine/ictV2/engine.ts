@@ -42,7 +42,7 @@ export interface IctV2CandleNormalization {
 /** Normalize once so scanner and replay use identical candle indices. */
 export function normalizeIctV2Candles(input: IctV2Candle[]): IctV2CandleNormalization {
   const valid = input.filter(validCandle);
-  const warnings: string[] = [...normalized.warnings];
+  const warnings: string[] = [];
   if (valid.length !== input.length) {
     warnings.push(`Excluded ${input.length - valid.length} malformed candle(s) before analysis.`);
   }
@@ -214,7 +214,7 @@ export function scanIctV2(
   const sweptSwingKeys = new Set<string>();
   const takenSwingKeys = new Set<string>();
   let trend: 'bullish' | 'bearish' | 'range' = 'range';
-  const warnings: string[] = [];
+  const warnings: string[] = [...normalized.warnings];
 
   for (let i = 0; i < candles.length; i += 1) {
     const candle = candles[i];
