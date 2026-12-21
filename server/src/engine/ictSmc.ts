@@ -47,6 +47,12 @@ export interface EngineSetup {
   formedAt?: string;
   stop: number;
   targets: number[];
+  /** Distance from entry to the primary liquidity target, normalized for cross-asset review. */
+  targetMetrics?: {
+    absolute: number;
+    percent: number;
+    atrMultiple: number | null;
+  };
   rr: number;
   /** Confidence score 0-100. Reduced for setups near high-impact news. */
   confidence: number;
@@ -711,6 +717,13 @@ function buildSetup(
       formedAt: choch.ts,
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
+      targetMetrics: {
+        absolute: roundPrice(reward),
+        percent: roundPrice((reward / Math.abs(entry)) * 100),
+        atrMultiple: averageTrueRange(candles) > 0
+          ? roundPrice(reward / averageTrueRange(candles))
+          : null,
+      },
       rr,
       confidence: 80,
       postNews: false,
