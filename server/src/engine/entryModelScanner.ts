@@ -311,6 +311,16 @@ export function scanEntryModels(
   const ranked = results.map((candidate) => {
     let adjustment = 0;
     const reasons = [...candidate.reasons];
+    // No model becomes execution-confirmed from a local candle pattern alone.
+    // Require a recent liquidity sweep followed by a same-direction MSS; this
+    // prevents a naked FVG/OB retest or engulfing candle being promoted as a
+    // confirmed ICT trade trigger.
+    const hasConfirmedSequence = candidate.direction === 'long' ? longMssAfterSweep : shortMssAfterSweep;
+    const status = candidate.status === 'confirmed' && !hasConfirmedSequence ? 'developing' : candidate.status;
+    if (candidate.status === 'confirmed' && !hasConfirmedSequence) {
+      adjustment -= 18;
+      reasons.push('Pattern detected, but no recent same-direction liquidity sweep → MSS sequence confirms it.');
+    }
     if (output.trend === (candidate.direction === 'long' ? 'bullish' : 'bearish')) {
       adjustment += 4;
       reasons.push('Selected-timeframe structural trend supports this direction.');
@@ -351,7 +361,7 @@ export function scanEntryModels(
         reasons.push('Latest displacement direction conflicts with this scenario.');
       }
     }
-    return { ...candidate, score: Math.max(0, Math.min(100, candidate.score + adjustment)), reasons };
+    return { ...candidate, status, score: Math.max(0, Math.min(100, candidate.score + adjustment)), reasons };
   });
   return ranked.sort((a, b) => b.score - a.score);
 }
