@@ -123,6 +123,8 @@ export interface EngineStructure {
 export interface EngineSetup {
   direction: 'long' | 'short';
   entry: number;
+  entryZone?: { top: number; bottom: number };
+  formedAt?: string;
   stop: number;
   targets: number[];
   rr: number;
