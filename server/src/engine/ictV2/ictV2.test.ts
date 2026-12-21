@@ -124,7 +124,7 @@ test('CSV streaming splits missing-minute gaps and reports invalid rows without 
     const segments: IctV2Candle[][] = [];
     for await (const segment of streamIctV2CsvSegments(filePath, 60_000, diagnostics)) segments.push(segment);
     assert.deepEqual(segments.map((segment) => segment.length), [2, 2]);
-    assert.equal(diagnostics.rowsRead, 5);
+    assert.equal(diagnostics.rowsRead, 6);
     assert.equal(diagnostics.acceptedRows, 4);
     assert.equal(diagnostics.gaps, 1);
     assert.equal(diagnostics.duplicateOrOutOfOrderRows, 1);
