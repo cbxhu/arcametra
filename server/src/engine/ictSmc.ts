@@ -27,6 +27,7 @@ export interface EngineZone {
 export interface EngineLiquidity {
   price: number;
   swept: boolean;
+  side?: 'high' | 'low';
 }
 
 export interface EngineStructure {
@@ -170,6 +171,28 @@ export function analyzeVolume(candles: EngineCandle[]): EngineVolumeAnalysis {
   };
 }
 
+
+/** Require a measurable impulse candle for a structural shift; thresholds are
+ * deterministic heuristics, not claims about institutional order flow. */
+function isDisplacementCandle(candles: EngineCandle[], index: number, direction: Direction): boolean {
+  const candle = candles[index];
+  if (!candle) return false;
+  const range = candle.high - candle.low;
+  const body = Math.abs(candle.close - candle.open);
+  if (!(range > 0) || body / range < 0.6) return false;
+  const priorRanges = candles.slice(Math.max(0, index - 10), index)
+    .map((item) => item.high - item.low)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((a, b) => a - b);
+  if (priorRanges.length < 3) return false;
+  const median = priorRanges[Math.floor(priorRanges.length / 2)];
+  if (range < median * 1.1) return false;
+  const closeLocation = (candle.close - candle.low) / range;
+  return direction === 'long'
+    ? candle.close > candle.open && closeLocation >= 0.7
+    : candle.close < candle.open && closeLocation <= 0.3;
+}
+
 export function averageTrueRange(candles: EngineCandle[], period = 14): number {
   if (candles.length < 2) return 0;
   const ranges = candles.slice(1).map((candle, index) =>
@@ -291,7 +314,7 @@ function findZones(candles: EngineCandle[], structure: InternalStructure[]): Int
     const third = candles[i + 2];
     // Arcametra's bullish FVG rule: the third candle must close below
     // the middle candle's high. A wick gap alone is not sufficient.
-    if (first.high < third.low && third.close < middle.high) {
+    if (first.high < third.low) {
       zones.push({
         type: 'fvg',
         top: roundPrice(third.low),
@@ -581,16 +604,18 @@ function buildSetup(
   const choch = [...structure]
     .reverse()
     .find((event) => event.type === 'CHoCH' && event.direction === direction);
-  if (!choch) return [];
+  if (!choch || candles.length - 1 - choch.eventIndex > 12) return [];
+  // MSS must be a genuine impulse, not a marginal close through a swing.
+  if (!isDisplacementCandle(candles, choch.eventIndex, direction)) return [];
 
   const requiredSweepSide: 'high' | 'low' = direction === 'long' ? 'low' : 'high';
-  const sweep = liquidity.find(
-    (level) =>
-      level.side === requiredSweepSide &&
-      level.swept &&
-      level.sweptIndex !== null &&
-      level.sweptIndex <= choch.eventIndex,
-  );
+  // Use the most recent matching sweep and require it to precede this MSS
+  // within a bounded sequence. A stale historical sweep cannot activate a
+  // new setup several sessions later.
+  const sweep = liquidity
+    .filter((level) => level.side === requiredSweepSide && level.swept && level.sweptIndex !== null &&
+      level.sweptIndex <= choch.eventIndex && choch.eventIndex - level.sweptIndex <= 12)
+    .sort((a, b) => (b.sweptIndex ?? -1) - (a.sweptIndex ?? -1))[0];
   if (!sweep || sweep.sweptIndex === null) return [];
 
   const candidateZones = [...zones]
@@ -654,7 +679,7 @@ function buildSetup(
 
   const reward = Math.abs(nextTarget.price - entry);
   const rr = roundPrice(reward / risk);
-  if (!Number.isFinite(rr) || rr < 1.5) return [];
+  if (!Number.isFinite(rr) || rr < 2) return [];
 
   return [
     {
@@ -859,7 +884,7 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
+    liquidity: internalLiquidity.map(({ price, swept, side }) => ({ price, swept, side })),
     structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),
