@@ -50,8 +50,8 @@ async function requestJson(
 }
 
 function makeQualifyingXauCandles() {
-  const day1 = Date.UTC(2024, 0, 8, 0, 0);
-  const day2 = day1 + 24 * 60 * 60_000;
+  const day2 = Date.now() - 180 * 60_000;
+  const day1 = day2 - 24 * 60 * 60_000;
   const rows: [number, number, number, number][] = [
     [115, 125, 98, 108], [108, 110, 107, 109], [109, 112, 108, 111],
     [111, 111, 102, 103], [103, 104, 100, 101], [101, 107, 100.5, 106],
