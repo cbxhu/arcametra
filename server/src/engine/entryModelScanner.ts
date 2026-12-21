@@ -102,6 +102,17 @@ function add(
   reasons: string[],
 ): void {
   const entry = zone ? (zone.top + zone.bottom) / 2 : undefined;
+  // Invalidation must sit strictly beyond the complete entry zone. Several
+  // candle-rejection models originally used the candle wick as both the zone
+  // edge and the invalidation, producing identical displayed prices.
+  let safeInvalidation = invalidation;
+  if (zone && safeInvalidation !== null && Number.isFinite(zone.top) && Number.isFinite(zone.bottom)) {
+    const zoneWidth = Math.max(0, zone.top - zone.bottom);
+    const buffer = Math.max(zoneWidth * 0.05, Math.abs(entry ?? zone.bottom) * 1e-7);
+    safeInvalidation = direction === 'long'
+      ? Math.min(safeInvalidation, zone.bottom) - buffer
+      : Math.max(safeInvalidation, zone.top) + buffer;
+  }
   results.push({
     model,
     label: MODEL_LABELS[model],
@@ -109,7 +120,7 @@ function add(
     status,
     score: Math.max(0, Math.min(100, score)),
     entryZone: zone,
-    invalidation,
+    invalidation: safeInvalidation,
     target: entry === undefined ? null : nearestTarget(output, direction, entry),
     reasons,
   });

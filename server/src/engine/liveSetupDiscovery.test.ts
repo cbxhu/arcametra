@@ -26,8 +26,8 @@ describe('filterLiveSetups', () => {
       { ...setup('long', 105, 95, 110), entryZone: undefined },
       { ...setup('short', 95, 105, 90), entryZone: undefined },
     ], [], quote(99.9, 100.1));
-    assert.equal(result.setups.length, 2);
-    assert.equal(result.rejectedSetups, 2);
+    assert.equal(result.setups.length, 1);
+    assert.equal(result.rejectedSetups, 3);
   });
 
   it('keeps long and short setups while price retraces into their POI and marks them touched', () => {
@@ -35,7 +35,7 @@ describe('filterLiveSetups', () => {
       { ...setup('long', 100, 95, 110), entryZone: { bottom: 98, top: 102 } },
       { ...setup('short', 100, 105, 90), entryZone: { bottom: 98, top: 102 } },
     ], [], quote(99.9, 100.1));
-    assert.equal(result.setups.length, 2);
+    assert.equal(result.setups.length, 1);
     assert.deepEqual(result.lifecycle.map((item) => item.status), ['poi_touched', 'poi_touched']);
   });
 
@@ -48,6 +48,14 @@ describe('filterLiveSetups', () => {
     assert.equal(result.setups[0].direction, 'short');
     assert.equal(result.lifecycle[0].status, 'invalidated');
     assert.equal(result.lifecycle[1].status, 'pending');
+  });
+
+  it('returns one highest-confidence live engine setup', () => {
+    const weaker = { ...setup('long', 100, 95, 110), confidence: 62 };
+    const stronger = { ...setup('short', 110, 115, 100), confidence: 91 };
+    const result = filterLiveSetups([weaker, stronger], [], quote(100, 100.1));
+    assert.deepEqual(result.setups, [stronger]);
+    assert.equal(result.rejectedSetups, 1);
   });
 
   it('records stop and target hits as terminal lifecycle states', () => {
@@ -121,6 +129,15 @@ describe('filterLiveSetups', () => {
     assert.equal(result.lifecycle[0].status, 'unavailable');
   });
 
+
+  it('returns only the highest-ranked valid candidate as the single trade idea', () => {
+    const lower = { ...candidate('short', 100.5, 101.5, 102.5, 90), score: 61 };
+    const higher = { ...candidate('long', 98, 99, 97, 110), score: 84 };
+    const result = filterLiveSetups([], [lower, higher], quote(99.9, 100.1));
+    assert.deepEqual(result.candidates, [higher]);
+    assert.equal(result.rejectedCandidates, 1);
+  });
+
   it('remembers a POI touch after price has bounced away from the zone', () => {
     const formedAt = '2026-12-19T11:55:00.000Z';
     const candles: EngineCandle[] = [{
@@ -167,7 +184,8 @@ describe('filterLiveSetups', () => {
       candidate('long', 101, 102, 100, 110),
       candidate('short', 98, 99, 100, 90),
     ], quote(99.9, 100.1));
-    assert.equal(result.candidates.length, 2);
-    assert.equal(result.rejectedCandidates, 2);
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].direction, 'long');
+    assert.equal(result.rejectedCandidates, 3);
   });
 });
