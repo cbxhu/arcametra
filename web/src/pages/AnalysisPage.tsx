@@ -637,7 +637,7 @@ export function AnalysisPage() {
                       </Badge>
                     </div>
                     <p className="font-body text-body-xs text-dark-on-surface-variant mt-1">
-                      Sweep {confirmation.liquiditySweep ? '✓' : '—'} · Structure {confirmation.structureShift ? '✓' : '—'} · Fibonacci {confirmation.fibonacci ? '✓' : '—'} · FVG {confirmation.fvg ? '✓' : '—'} · Candle {confirmation.candlestickPatterns.length ? '✓' : '—'}
+                      Sweep {confirmation.liquiditySweep ? '✓' : '—'} · MSS {confirmation.structureShift ? '✓' : '—'} · Displacement {confirmation.displacement ? '✓' : '—'} · Fibonacci {confirmation.fibonacci ? '✓' : '—'} · FVG {confirmation.fvg ? '✓' : '—'} · Candle {confirmation.candlestickPatterns.length ? '✓' : '—'}
                     </p>
                     {confirmation.reasons.length > 0 && (
                       <ul className="mt-1 list-disc pl-4">
