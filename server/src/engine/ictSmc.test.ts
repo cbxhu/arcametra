@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, getMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -29,7 +29,7 @@ function setupSequence(): EngineCandle[] {
     candle(7, 96, 102, 95.5, 101, day2),
     candle(8, 101, 101.5, 94, 96, day2),
     candle(9, 96, 100, 95, 99, day2),
-    candle(10, 99, 105, 98.5, 104, day2),
+    candle(10, 99, 110, 98.5, 109, day2), // wide-body displacement through the confirmed swing high
     candle(11, 104, 108, 103, 106, day2),
     candle(12, 106, 107, 101.5, 102.5, day2),
   ];
@@ -122,14 +122,14 @@ test('detects bullish and bearish FVGs and accurately tracks filled status', () 
   assert.equal(bearFilledFvg.mitigated, true);
 });
 
-test('rejects bullish wick gap when the third candle closes above the middle candle high', () => {
+test('recognizes a bullish FVG from the three-candle wick gap regardless of the third candle close', () => {
   const candles = [
     candle(0, 100, 101, 99, 100),
     candle(1, 100, 106, 100, 105),
     candle(2, 105, 109, 104, 108),
   ];
   const result = analyzeIctSmc('BTCUSDT', '15m', candles, 1);
-  assert.equal(result.zones.some((zone) => zone.type === 'fvg' && zone.direction === 'long'), false);
+  assert.equal(result.zones.some((zone) => zone.type === 'fvg' && zone.direction === 'long'), true);
 });
 
 test('detects BOS, CHoCH, unmitigated Order Block, and preserves trend on pullbacks', () => {
@@ -224,7 +224,7 @@ test('generates qualified long setup (sweep -> CHoCH -> discount FVG -> TP at op
     candle(7, 96, 102, 95.5, 101, day2),   // swing high 102
     candle(8, 101, 101.5, 94, 96, day2),   // sweeps 95 (wick 94, close 96 > 95)
     candle(9, 96, 100, 95, 99, day2),      // high = 100
-    candle(10, 99, 105, 98.5, 104, day2),  // close 104 > 102 -> CHoCH bullish!
+    candle(10, 99, 110, 98.5, 109, day2), // wide-body displacement through the confirmed swing high  // close 104 > 102 -> CHoCH bullish!
     candle(11, 104, 108, 103, 104, day2),  // valid bullish FVG [100, 103]: third close 104 < middle high 105
     candle(12, 106, 107, 101.5, 102.5, day2), // retraces into discount FVG [100, 103]
   ];
@@ -261,7 +261,7 @@ test('generates qualified short setup and rejects setups with RR < 2', () => {
     candle(7, 102, 102.5, 96, 97, day2),   // swing low 96
     candle(8, 97, 104, 96.5, 102, day2),   // sweeps 103 (wick 104, close 102 < 103)
     candle(9, 102, 103, 98, 99, day2),     // low = 98
-    candle(10, 99, 99.5, 94, 95, day2),    // close 95 < 96 -> CHoCH bearish!
+    candle(10, 99, 99.5, 90.5, 91, day2), // wide-body bearish displacement through the confirmed swing low    // close 95 < 96 -> CHoCH bearish!
     candle(11, 95, 96, 91, 93, day2),      // bearish FVG [96, 98] (98 > 96)
     candle(12, 93, 97, 92, 96.5, day2),    // retraces into premium FVG [96, 98]
   ];
@@ -348,20 +348,22 @@ test('news: confidence reduced for setup within 60 min of high-impact event', ()
   const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
   assert.equal(result.news.state, 'cleared');
   assert.equal(result.news.blocked, false);
-  if (result.setups.length > 0) {
-    assert.ok(result.setups[0].confidence < 100, 'confidence should be reduced');
-    assert.ok(result.setups[0].confidence > 0);
-  }
+  const baseline = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, [], lastCandleTime);
+  assert.equal(result.setups.length, 1);
+  assert.equal(baseline.setups.length, 1);
+  assert.ok(result.setups[0].confidence < baseline.setups[0].confidence, 'nearby high-impact news should reduce the baseline score');
+  assert.ok(result.setups[0].confidence > 0);
 });
 
 test('news: confidence NOT reduced when event is older than 60 min', () => {
   const lastCandleTime = new Date('2024-01-09T00:00:00Z');
   const events = [newsEvent(lastCandleTime.getTime(), -120)]; // 120 min before = cleared, outside 60 min
   const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, events, lastCandleTime);
+  const baseline = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1, [], lastCandleTime);
   assert.equal(result.news.state, 'cleared');
-  if (result.setups.length > 0) {
-    assert.equal(result.setups[0].confidence, 100, 'confidence should not be reduced');
-  }
+  assert.equal(result.setups.length, 1);
+  assert.equal(baseline.setups.length, 1);
+  assert.equal(result.setups[0].confidence, baseline.setups[0].confidence, 'older news should leave the baseline score unchanged');
 });
 
 test('news: post-news tag applied when sweep + CHoCH after release candle', () => {
@@ -428,4 +430,16 @@ test('analyzeVolume reports unavailable when history is insufficient', async () 
   assert.equal(result.classification, 'unavailable');
   assert.equal(result.relativeVolume, null);
   assert.equal(result.confirmsDisplacement, false);
+});
+
+
+test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
+  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
+  assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('BTCUSD', '1m'), 4.5);
+  assert.equal(getMinimumTargetDistance('ETHUSDT', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('SOL/USDT', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('EURUSD', '1m'), null);
+  assert.equal(getMinimumTargetDistance('USOIL', '15m'), null);
+  assert.equal(getMinimumTargetDistance('BTCUSD', '1h'), null);
 });

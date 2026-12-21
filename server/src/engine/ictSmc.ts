@@ -27,6 +27,7 @@ export interface EngineZone {
 export interface EngineLiquidity {
   price: number;
   swept: boolean;
+  side?: 'high' | 'low';
 }
 
 export interface EngineStructure {
@@ -102,7 +103,10 @@ export interface EngineOutput {
 }
 
 interface Swing {
+  /** Actual pivot candle index. */
   index: number;
+  /** First candle index at which the pivot is knowable (right-side confirmation complete). */
+  confirmedIndex: number;
   price: number;
   kind: 'high' | 'low';
 }
@@ -170,6 +174,28 @@ export function analyzeVolume(candles: EngineCandle[]): EngineVolumeAnalysis {
   };
 }
 
+
+/** Require a measurable impulse candle for a structural shift; thresholds are
+ * deterministic heuristics, not claims about institutional order flow. */
+function isDisplacementCandle(candles: EngineCandle[], index: number, direction: Direction): boolean {
+  const candle = candles[index];
+  if (!candle) return false;
+  const range = candle.high - candle.low;
+  const body = Math.abs(candle.close - candle.open);
+  if (!(range > 0) || body / range < 0.6) return false;
+  const priorRanges = candles.slice(Math.max(0, index - 10), index)
+    .map((item) => item.high - item.low)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((a, b) => a - b);
+  if (priorRanges.length < 3) return false;
+  const median = priorRanges[Math.floor(priorRanges.length / 2)];
+  if (range < median * 1.1) return false;
+  const closeLocation = (candle.close - candle.low) / range;
+  return direction === 'long'
+    ? candle.close > candle.open && closeLocation >= 0.7
+    : candle.close < candle.open && closeLocation <= 0.3;
+}
+
 export function averageTrueRange(candles: EngineCandle[], period = 14): number {
   if (candles.length < 2) return 0;
   const ranges = candles.slice(1).map((candle, index) =>
@@ -200,10 +226,10 @@ function detectSwings(candles: EngineCandle[], n: number): Swing[] {
     const left = candles.slice(i - n, i);
     const right = candles.slice(i + 1, i + n + 1);
     if (left.every((c) => current.high > c.high) && right.every((c) => current.high >= c.high)) {
-      found.push({ index: i, price: current.high, kind: 'high' });
+      found.push({ index: i, confirmedIndex: i + n, price: current.high, kind: 'high' });
     }
     if (left.every((c) => current.low < c.low) && right.every((c) => current.low <= c.low)) {
-      found.push({ index: i, price: current.low, kind: 'low' });
+      found.push({ index: i, confirmedIndex: i + n, price: current.low, kind: 'low' });
     }
   }
   return found.sort((a, b) => a.index - b.index);
@@ -223,9 +249,9 @@ function findStructure(
 
   const swingsByIndex = new Map<number, Swing[]>();
   for (const point of points) {
-    const list = swingsByIndex.get(point.index) ?? [];
+    const list = swingsByIndex.get(point.confirmedIndex) ?? [];
     list.push(point);
-    swingsByIndex.set(point.index, list);
+    swingsByIndex.set(point.confirmedIndex, list);
   }
 
   for (let i = 0; i < candles.length; i += 1) {
@@ -234,7 +260,7 @@ function findStructure(
       const type: StructureType = trend === 'bearish' ? 'CHoCH' : 'BOS';
       const recentLow = [...points]
         .reverse()
-        .find((p) => p.kind === 'low' && p.index <= i);
+        .find((p) => p.kind === 'low' && p.confirmedIndex <= i);
       const originLow =
         recentLow?.price ??
         Math.min(...candles.slice(lastHigh.index, i + 1).map((c) => c.low));
@@ -253,7 +279,7 @@ function findStructure(
       const type: StructureType = trend === 'bullish' ? 'CHoCH' : 'BOS';
       const recentHigh = [...points]
         .reverse()
-        .find((p) => p.kind === 'high' && p.index <= i);
+        .find((p) => p.kind === 'high' && p.confirmedIndex <= i);
       const originHigh =
         recentHigh?.price ??
         Math.max(...candles.slice(lastLow.index, i + 1).map((c) => c.high));
@@ -291,7 +317,7 @@ function findZones(candles: EngineCandle[], structure: InternalStructure[]): Int
     const third = candles[i + 2];
     // Arcametra's bullish FVG rule: the third candle must close below
     // the middle candle's high. A wick gap alone is not sufficient.
-    if (first.high < third.low && third.close < middle.high) {
+    if (first.high < third.low) {
       zones.push({
         type: 'fvg',
         top: roundPrice(third.low),
@@ -368,11 +394,11 @@ function clusterSwings(swings: Swing[], tolerance: number): { price: number; cou
     );
     if (match) {
       match.prices.push(swing.price);
-      match.lastIndex = Math.max(match.lastIndex, swing.index);
+      match.lastIndex = Math.max(match.lastIndex, swing.confirmedIndex);
     } else {
       clusters.push({
         prices: [swing.price],
-        lastIndex: swing.index,
+        lastIndex: swing.confirmedIndex,
         kind: swing.kind,
       });
     }
@@ -500,7 +526,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         price: roundPrice(point.price),
         swept: false,
         side: point.kind,
-        formedIndex: point.index,
+        formedIndex: point.confirmedIndex,
         sweptIndex: null,
         source: 'swing',
       });
@@ -565,7 +591,19 @@ function computeDealingRange(
  * 4) Stop beyond the swing that started the move
  * 5) Take profit at the next opposing liquidity; reject if RR < 2
  */
+/** Minimum opposing-liquidity distance for short-term Gold and crypto setups. */
+export function getMinimumTargetDistance(symbol: string, timeframe: string): number | null {
+  const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  const isCryptoPair = /^(BTC|ETH|BNB|XRP|SOL|DOGE|ADA|TRX|AVAX|LINK|TON|SHIB|DOT|LTC|BCH|NEAR|UNI|ATOM|APT|ARB)(USD|USDT|USDC|BUSD)$/.test(normalized);
+  if (normalized !== 'XAUUSD' && !isCryptoPair) return null;
+  if (timeframe === '1m') return 4.5;
+  if (timeframe === '15m') return 9.5;
+  return null;
+}
+
 function buildSetup(
+  symbol: string,
+  timeframe: string,
   candles: EngineCandle[],
   trend: EngineOutput['trend'],
   points: Swing[],
@@ -581,16 +619,18 @@ function buildSetup(
   const choch = [...structure]
     .reverse()
     .find((event) => event.type === 'CHoCH' && event.direction === direction);
-  if (!choch) return [];
+  if (!choch || candles.length - 1 - choch.eventIndex > 12) return [];
+  // MSS must be a genuine impulse, not a marginal close through a swing.
+  if (!isDisplacementCandle(candles, choch.eventIndex, direction)) return [];
 
   const requiredSweepSide: 'high' | 'low' = direction === 'long' ? 'low' : 'high';
-  const sweep = liquidity.find(
-    (level) =>
-      level.side === requiredSweepSide &&
-      level.swept &&
-      level.sweptIndex !== null &&
-      level.sweptIndex <= choch.eventIndex,
-  );
+  // Use the most recent matching sweep and require it to precede this MSS
+  // within a bounded sequence. A stale historical sweep cannot activate a
+  // new setup several sessions later.
+  const sweep = liquidity
+    .filter((level) => level.side === requiredSweepSide && level.swept && level.sweptIndex !== null &&
+      level.sweptIndex <= choch.eventIndex && choch.eventIndex - level.sweptIndex <= 12)
+    .sort((a, b) => (b.sweptIndex ?? -1) - (a.sweptIndex ?? -1))[0];
   if (!sweep || sweep.sweptIndex === null) return [];
 
   const candidateZones = [...zones]
@@ -620,7 +660,7 @@ function buildSetup(
     .find(
       (point) =>
         point.kind === (direction === 'long' ? 'low' : 'high') &&
-        point.index <= choch.eventIndex,
+        point.confirmedIndex <= choch.eventIndex,
     );
 
   const sweepLow = Math.min(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.low));
@@ -649,12 +689,19 @@ function buildSetup(
     return direction === 'long' ? a.price - b.price : b.price - a.price;
   });
 
-  const nextTarget = opposingTargets[0];
+  // Use the nearest opposing liquidity pool that meets both the timeframe's
+  // minimum target distance and the structural 2R requirement. Never stretch
+  // a target through empty price space; if no real pool qualifies, reject it.
+  const minimumTargetDistance = getMinimumTargetDistance(symbol, timeframe) ?? 0;
+  const nextTarget = opposingTargets.find((level) => {
+    const rewardDistance = Math.abs(level.price - entry);
+    return rewardDistance >= minimumTargetDistance && rewardDistance / risk >= 2;
+  });
   if (!nextTarget) return [];
 
   const reward = Math.abs(nextTarget.price - entry);
   const rr = roundPrice(reward / risk);
-  if (!Number.isFinite(rr) || rr < 1.5) return [];
+  if (!Number.isFinite(rr) || rr < 2) return [];
 
   return [
     {
@@ -665,7 +712,7 @@ function buildSetup(
       stop: roundPrice(stop),
       targets: [roundPrice(nextTarget.price)],
       rr,
-      confidence: 100,
+      confidence: 80,
       postNews: false,
     },
   ];
@@ -812,6 +859,8 @@ export function analyzeIctSmc(
   }
 
   let setups = buildSetup(
+    symbol,
+    timeframe,
     candles,
     trend,
     points,
@@ -859,7 +908,7 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept }) => ({ price, swept })),
+    liquidity: internalLiquidity.map(({ price, swept, side }) => ({ price, swept, side })),
     structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),

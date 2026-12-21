@@ -38,6 +38,7 @@ export interface IctDirectionalConfirmation {
   score: number;
   liquiditySweep: boolean;
   structureShift: boolean;
+  displacement: boolean;
   fibonacci: boolean;
   fvg: boolean;
   candlestickPatterns: CandlestickPattern[];
@@ -156,18 +157,47 @@ function detectCandlestickPatterns(candles: EngineCandle[]): CandlestickPatternD
   return found;
 }
 
-function detectRecentSweep(candles: EngineCandle[], output: EngineOutput, direction: Direction): boolean {
-  const recent = candles.slice(-3);
-  return output.liquidity.some((pool) => pool.swept && recent.some((c) =>
-    direction === 'long' ? c.low < pool.price && c.close > pool.price : c.high > pool.price && c.close < pool.price));
+function detectRecentSweepIndex(candles: EngineCandle[], output: EngineOutput, direction: Direction): number | null {
+  const start = Math.max(0, candles.length - 3);
+  for (let index = candles.length - 1; index >= start; index -= 1) {
+    const candle = candles[index];
+    const found = output.liquidity.some((pool) => {
+      if (pool.side && pool.side !== (direction === 'long' ? 'low' : 'high')) return false;
+      return direction === 'long'
+        ? candle.low < pool.price && candle.close > pool.price
+        : candle.high > pool.price && candle.close < pool.price;
+    });
+    if (found) return index;
+  }
+  return null;
 }
 
-function detectRecentStructure(candles: EngineCandle[], output: EngineOutput, direction: Direction): boolean {
-  const recent = candles.slice(-13);
-  const firstTs = recent[0]?.ts.getTime() ?? 0;
-  return output.structure.some((event) =>
-    event.direction === direction && ['CHoCH', 'BOS'].includes(event.type) &&
-    new Date(event.ts).getTime() >= firstTs);
+function findRecentMssIndex(candles: EngineCandle[], output: EngineOutput, direction: Direction): number | null {
+  const firstRecent = Math.max(0, candles.length - 13);
+  for (let i = output.structure.length - 1; i >= 0; i -= 1) {
+    const event = output.structure[i];
+    if (event.type !== 'CHoCH' || event.direction !== direction) continue;
+    const index = candles.findIndex((candle) => candle.ts.toISOString() === event.ts);
+    if (index >= firstRecent) return index;
+  }
+  return null;
+}
+
+function confirmsDisplacement(candles: EngineCandle[], index: number, direction: Direction): boolean {
+  const current = candles[index];
+  if (!current) return false;
+  const range = current.high - current.low;
+  const body = Math.abs(current.close - current.open);
+  if (!(range > 0) || body / range < 0.6) return false;
+  const priorRanges = candles.slice(Math.max(0, index - 10), index)
+    .map((candle) => candle.high - candle.low)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((a, b) => a - b);
+  if (priorRanges.length < 3 || range < priorRanges[Math.floor(priorRanges.length / 2)] * 1.1) return false;
+  const closeLocation = (current.close - current.low) / range;
+  return direction === 'long'
+    ? current.close > current.open && closeLocation >= 0.7
+    : current.close < current.open && closeLocation <= 0.3;
 }
 
 function detectFvgConfirmation(candles: EngineCandle[], output: EngineOutput, direction: Direction): boolean {
@@ -187,24 +217,30 @@ export function detectIctConfluence(candlesInput: EngineCandle[], output: Engine
   const candlestickPatterns = detectCandlestickPatterns(candles);
   const confirmations: IctDirectionalConfirmation[] = (['long', 'short'] as const).map((direction) => {
     const fibAligned = fibonacci?.direction === direction && fibonacci.inOte;
-    const liquiditySweep = detectRecentSweep(candles, output, direction);
-    const structureShift = detectRecentStructure(candles, output, direction);
+    const sweepIndex = detectRecentSweepIndex(candles, output, direction);
+    const mssIndex = findRecentMssIndex(candles, output, direction);
+    const liquiditySweep = sweepIndex !== null;
+    // Require the MSS to occur on a later closed candle than the sweep. OHLC
+    // cannot establish the event order when both occur inside one candle.
+    const structureShift = sweepIndex !== null && mssIndex !== null && mssIndex > sweepIndex;
+    const displacement = structureShift && confirmsDisplacement(candles, mssIndex!, direction);
     const fvg = detectFvgConfirmation(candles, output, direction);
     const patterns = candlestickPatterns.filter((item) => item.direction === direction).map((item) => item.pattern);
     const chartPatternSupport = (chartPatterns?.patterns ?? []).filter((item) => item.direction === direction && item.score >= 60).map((item) => item.pattern);
     const reasons: string[] = [];
     if (liquiditySweep) reasons.push('Recent same-direction liquidity sweep and reclaim detected.');
-    if (structureShift) reasons.push('Recent same-direction BOS/CHoCH structure confirmation detected.');
+    if (structureShift) reasons.push('A later same-direction CHoCH/MSS followed the liquidity sweep.');
+    if (displacement) reasons.push('The MSS candle meets the measurable displacement threshold.');
     if (fibAligned) reasons.push('Price is interacting with the selected impulse OTE retracement zone (62%-79%).');
     if (fvg) reasons.push('Price revisited a same-direction FVG and closed back through its midpoint.');
     if (patterns.length) reasons.push(`Closed-candle pattern detected: ${patterns.join(', ')}.`);
     if (chartPatternSupport.length) reasons.push(`Supporting chart formations: ${chartPatternSupport.join(', ')}. These add context only and cannot independently confirm an entry.`);
     const score = Math.min(100,
-      (liquiditySweep ? 25 : 0) + (structureShift ? 20 : 0) +
+      (liquiditySweep ? 25 : 0) + (structureShift ? 15 : 0) + (displacement ? 15 : 0) +
       (fibAligned ? 20 : 0) + (fvg ? 20 : 0) + (patterns.length ? 10 : 0) + (chartPatternSupport.length ? 5 : 0));
-    const status = liquiditySweep && structureShift && (fibAligned || fvg) && patterns.length > 0
+    const status = liquiditySweep && structureShift && displacement && (fibAligned || fvg)
       ? 'confirmed' : 'developing';
-    return { direction, status, score, liquiditySweep, structureShift, fibonacci: !!fibAligned, fvg, candlestickPatterns: patterns, chartPatternSupport, reasons };
+    return { direction, status, score, liquiditySweep, structureShift, displacement, fibonacci: !!fibAligned, fvg, candlestickPatterns: patterns, chartPatternSupport, reasons };
   });
   return { fibonacci, candlestickPatterns, confirmations };
 }

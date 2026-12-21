@@ -8,9 +8,9 @@ import {
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
-import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput, type EngineSetup } from '../engine/ictSmc.js';
 import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
-import { filterLiveSetups, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
+import { filterLiveSetups, isActionableTradeIdea, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -190,35 +190,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         }
       }
 
-      // Pre-check quota (read only). Quota is consumed only after the analysis
-      // succeeds, so a failed run never deducts the limit.
+      // Analysis attempts are free unless this one-shot snapshot produces one
+      // fully validated executable setup. Read usage now, but enforce/consume it
+      // only after the engine has established that a billable idea exists.
+      const quotaPeriod = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+      let quotaUsedBefore = 0;
       if (!hasUnlimitedAnalysis && !usingCustomDeps) {
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        const used = await getPeriodUsage(supabase!, user.id, period);
-        if (planInfo.quotaConfig.limit !== null && used >= planInfo.quotaConfig.limit) {
-          const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
-          res.status(403).json({
-            error: 'quota_exceeded',
-            message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
-            plan: planInfo.effectivePlan,
-            quota: buildQuotaSummary(period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit, used),
-          });
-          return;
-        }
-      }
-
-      // Pre-check live session quota (in-memory, no Supabase call). Gives
-      // early feedback before we spend time fetching candles and running the
-      // engine.
-      const liveSessionInfo = getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
-      if (!liveSessionInfo.unlimited && liveSessionInfo.remaining !== null && liveSessionInfo.remaining <= 0) {
-        res.status(403).json({
-          error: 'session_quota_exceeded',
-          message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: liveSessionInfo,
-        });
-        return;
+        quotaUsedBefore = await getPeriodUsage(supabase!, user.id, quotaPeriod);
       }
 
       // Capture the live quote before candle loading and engine work so the
@@ -329,6 +307,15 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           sourceCandles1d,
           primaryTimeframe: rawTimeframe,
         });
+        // Keep the selected-timeframe engine injectable for deterministic route tests.
+        // Production uses the normal multi-timeframe engine; tests can supply a
+        // known EngineOutput to isolate billing/quota behavior from ICT discovery.
+        if (deps.runEngine) {
+          multiTfResult.timeframes.set(
+            rawTimeframe,
+            deps.runEngine(rawSymbol, rawTimeframe, selectedNativeCandles ?? sourceCandles15m),
+          );
+        }
         setCachedMultiTfAnalysis(rawSymbol, lastCandleTime15m, multiTfResult, rawTimeframe === '1m' ? 60_000 : undefined, lastCandleTimeSelected, rawTimeframe);
       }
 
@@ -397,13 +384,16 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       const lastClosedCandle = selectedNativeCandles?.at(-1) ?? sourceCandles15m.at(-1);
       const snapshotPrice = freshQuote?.mid ?? lastClosedCandle?.close ?? Number.NaN;
       const snapshotAt = freshQuote ? requestSnapshotAt : lastClosedCandle?.ts.toISOString() ?? requestSnapshotAt;
+      // Keep at most one higher-timeframe POI as context. It is not an
+      // additional entry or billable setup; the selected timeframe's single
+      // validated setup remains the only executable trade idea.
       const projectedEntries = scanProjectedEntries(
         multiTfResult.timeframes,
         snapshotPrice,
         rawTimeframe,
         snapshotAt,
         freshQuote ? 'live_quote' : 'last_closed_candle',
-      );
+      ).slice(0, 1);
 
       // Prepare markers for the requested timeframe (and optionally all)
       const requestedMarkers = multiTfResult.markers.get(rawTimeframe) ?? [];
@@ -465,45 +455,75 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ? `${baseExplanation} ${expiredSetupCount} previously detected setup(s) were excluded because their entry had passed or their risk/target boundary had already traded.`
         : baseExplanation;
 
-      // Consume quota only after the analysis succeeded.
-      let quotaResult: ConsumeQuotaResult;
-      if (hasUnlimitedAnalysis) {
-        quotaResult = { allowed: true, quota: buildQuotaSummary('unlimited', 'month', null, 0) };
-      } else if (usingCustomDeps) {
-        // For tests with custom deps, use the month-based quota
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        quotaResult = await deps.consumeQuota!(user.id, period, planInfo.quotaConfig.period ?? 'month', planInfo.quotaConfig.limit);
-      } else {
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        quotaResult = await consumeAnalysisQuota(supabase!, user.id, period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit);
-      }
+      // A customer is charged only for one complete, live-validated setup.
+      // Candle-only candidates, developing models, closed markets and empty
+      // scans remain free and cannot consume the live-session allowance.
+      const billableSetup = isActionableTradeIdea(requestedOutput.setups, requestedOutput.marketQuote);
+      let quotaConsumed = false;
+      let liveSessionConsumed = false;
+      let quotaResult: ConsumeQuotaResult = {
+        allowed: true,
+        quota: hasUnlimitedAnalysis
+          ? buildQuotaSummary('unlimited', 'month', null, 0)
+          : buildQuotaSummary(
+              quotaPeriod,
+              planInfo.quotaConfig.period ?? 'month',
+              planInfo.quotaConfig.limit,
+              quotaUsedBefore,
+            ),
+      };
+      let liveSessionResult = { allowed: true, quota: getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan) };
 
-      if (!quotaResult.allowed) {
-        const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
-        res.status(403).json({
-          error: 'quota_exceeded',
-          message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
-          plan: planInfo.effectivePlan,
-          quota: quotaResult.quota,
-        });
-        return;
-      }
-
-      // A session-limit race can happen after the read-only pre-check. If it
-      // does, release the persistent quota reservation made above.
-      const liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
-      if (!liveSessionResult.allowed) {
-        if (!hasUnlimitedAnalysis) {
-          if (deps.refundQuota) await deps.refundQuota(user.id, getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period));
-          else if (supabase) await releaseAnalysisQuota(supabase, user.id, getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period));
+      if (billableSetup) {
+        if (!hasUnlimitedAnalysis && !usingCustomDeps) {
+          const latestUsage = await getPeriodUsage(supabase!, user.id, quotaPeriod);
+          if (planInfo.quotaConfig.limit !== null && latestUsage >= planInfo.quotaConfig.limit) {
+            const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
+            res.status(403).json({
+              error: 'quota_exceeded',
+              message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
+              plan: planInfo.effectivePlan,
+              quota: buildQuotaSummary(quotaPeriod, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit, latestUsage),
+            });
+            return;
+          }
         }
-        res.status(403).json({
-          error: 'session_quota_exceeded',
-          message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: liveSessionResult.quota,
-        });
-        return;
+
+        if (hasUnlimitedAnalysis) {
+          quotaResult = { allowed: true, quota: buildQuotaSummary('unlimited', 'month', null, 0) };
+        } else if (usingCustomDeps) {
+          quotaResult = await deps.consumeQuota!(user.id, quotaPeriod, planInfo.quotaConfig.period ?? 'month', planInfo.quotaConfig.limit);
+        } else {
+          quotaResult = await consumeAnalysisQuota(supabase!, user.id, quotaPeriod, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit);
+        }
+        if (!quotaResult.allowed) {
+          const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
+          res.status(403).json({
+            error: 'quota_exceeded',
+            message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
+            plan: planInfo.effectivePlan,
+            quota: quotaResult.quota,
+          });
+          return;
+        }
+        quotaConsumed = !hasUnlimitedAnalysis;
+
+        liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
+        if (!liveSessionResult.allowed) {
+          if (quotaConsumed) {
+            if (deps.refundQuota) await deps.refundQuota(user.id, quotaPeriod);
+            else if (supabase) await releaseAnalysisQuota(supabase, user.id, quotaPeriod);
+            quotaConsumed = false;
+          }
+          res.status(403).json({
+            error: 'session_quota_exceeded',
+            message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
+            plan: planInfo.effectivePlan,
+            quota: liveSessionResult.quota,
+          });
+          return;
+        }
+        liveSessionConsumed = !liveSessionResult.quota.unlimited;
       }
 
       let analysis: SavedAnalysis;
@@ -537,11 +557,10 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       } catch (saveError) {
         // Saving can fail after both quotas were reserved. Always release the
         // in-memory reservation, even if the persistent rollback itself fails.
-        releaseLiveSessionQuota(user.id);
-        if (!hasUnlimitedAnalysis) {
-          const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-          if (deps.refundQuota) await deps.refundQuota(user.id, period);
-          else if (supabase) await releaseAnalysisQuota(supabase, user.id, period);
+        if (liveSessionConsumed) releaseLiveSessionQuota(user.id);
+        if (quotaConsumed) {
+          if (deps.refundQuota) await deps.refundQuota(user.id, quotaPeriod);
+          else if (supabase) await releaseAnalysisQuota(supabase, user.id, quotaPeriod);
         }
         throw saveError;
       }
@@ -556,7 +575,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           timeframes: Object.fromEntries(
             Array.from(multiTfResult.timeframes.entries()).map(([tf, output]) => [
               tf,
-              tf === rawTimeframe ? requestedOutput : output,
+              tf === rawTimeframe ? requestedOutput : { ...output, setups: [], entryModelCandidates: [] },
             ]),
           ),
           markers: Object.fromEntries(multiTfResult.markers),
@@ -608,109 +627,100 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
   });
 
 
-  // Lightweight on-screen monitor refresh. This endpoint deliberately does
-  // not save an analysis or consume analysis/session quota; it only refreshes
-  // the selected timeframe's latest closed candles and live quote.
+  // Lifecycle-only monitor. It reads the one setup saved by the original
+  // manual analysis and can only update that setup's state. It never reruns
+  // discovery, creates candidates, or replaces the customer's trade idea.
   router.post('/analyze/refresh', async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
       res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
       return;
     }
+    const analysisId = typeof req.body?.analysisId === 'string' ? req.body.analysisId.trim() : '';
     const symbol = typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
     const timeframe = typeof req.body?.timeframe === 'string' ? req.body.timeframe.trim().toLowerCase() : '';
-    if (!isSupportedSymbol(symbol) || !isSupportedTimeframe(timeframe)) {
-      res.status(400).json({ error: 'invalid_market', message: 'A supported symbol and timeframe are required.' });
+    if (!analysisId || !isSupportedSymbol(symbol) || !isSupportedTimeframe(timeframe)) {
+      res.status(400).json({ error: 'invalid_monitor_request', message: 'A saved analysis ID, supported symbol and timeframe are required.' });
       return;
     }
 
     try {
-      let candleResult: EngineCandle[] = [];
-      try {
-        candleResult = deps.getCandles
-          ? await deps.getCandles(symbol, timeframe, 500)
-          : (await fetchBiquoteOhlc(symbol, timeframe, 500)).candles;
-      } catch (candleError) {
-        console.warn('[analyze/refresh] live candle source unavailable:', candleError instanceof Error ? candleError.message : candleError);
+      const supabase = getSupabaseAdmin();
+      if (!supabase) {
+        res.status(503).json({ error: 'monitor_unavailable', message: 'Saved setup monitoring is temporarily unavailable.' });
+        return;
       }
-      // A closed-market provider may stop returning OHLC even though the last
-      // completed session is already stored. Use those candles for context only.
-      if (candleResult.length < 30 && !deps.getCandles) {
-        const supabase = getSupabaseAdmin();
-        if (supabase) {
-          try {
-            candleResult = await getStoredCandles(supabase, symbol, timeframe, 500);
-          } catch (storedError) {
-            console.warn('[analyze/refresh] stored candle fallback unavailable:', storedError instanceof Error ? storedError.message : storedError);
-          }
-        }
+      const { data: saved, error: savedError } = await supabase
+        .from('analyses')
+        .select('id, symbol, timeframe, result_json')
+        .eq('id', analysisId)
+        .eq('user_id', req.user.id)
+        .maybeSingle<{ id: string; symbol: string; timeframe: string; result_json: Record<string, unknown> }>();
+      if (savedError) throw new Error(`Failed to load saved setup: ${savedError.message}`);
+      if (!saved || saved.symbol !== symbol || saved.timeframe !== timeframe) {
+        res.status(404).json({ error: 'saved_setup_not_found', message: 'The original analysis or its setup could not be found.' });
+        return;
       }
-      const candles = candleResult
-        .map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }))
-        .filter((candle) => Number.isFinite(candle.ts.getTime()))
-        .sort((a, b) => a.ts.getTime() - b.ts.getTime());
-      let quoteResult: Record<string, MarketQuoteInput> = {};
-      try {
-        quoteResult = await (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]);
-      } catch (quoteError) {
-        console.warn('[analyze/refresh] live quote unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
-      }
-      if (candles.length < 30) {
-        res.status(503).json({
-          error: 'insufficient_candles',
-          message: `Not enough fresh ${timeframe} candles to refresh setup discovery.`,
-          scannedAt: new Date().toISOString(),
-          setups: [],
-          entryModelCandidates: [],
+
+      const rawSetups = Array.isArray(saved.result_json?.setups) ? saved.result_json.setups : [];
+      const setup = rawSetups[0] as EngineSetup | undefined;
+      if (rawSetups.length !== 1 || !setup) {
+        res.set('Cache-Control', 'no-store');
+        res.status(200).json({
+          symbol, timeframe, scannedAt: new Date().toISOString(), sourceCandleAt: null,
+          setups: [], entryModelCandidates: [], rejectedSetups: 0, rejectedCandidates: 0, setupLifecycle: [],
         });
         return;
       }
 
-      const output = deps.runEngine
-        ? deps.runEngine(symbol, timeframe, candles)
-        : analyzeIctSmc(symbol, timeframe, candles);
-      const rawQuote = quoteResult[symbol];
-      const quote = rawQuote
-        ? assessMarketQuote(rawQuote, timeframe, averageTrueRange(candles, 14))
-        : null;
+      let candles: EngineCandle[] = [];
+      try {
+        candles = deps.getCandles
+          ? await deps.getCandles(symbol, timeframe, 500)
+          : (await fetchBiquoteOhlc(symbol, timeframe, 500)).candles;
+      } catch (candleError) {
+        console.warn('[analyze/refresh] lifecycle candle source unavailable:', candleError instanceof Error ? candleError.message : candleError);
+      }
+      if (candles.length < 30 && !deps.getCandles) {
+        try { candles = await getStoredCandles(supabase, symbol, timeframe, 500); }
+        catch (storedError) { console.warn('[analyze/refresh] stored lifecycle candles unavailable:', storedError instanceof Error ? storedError.message : storedError); }
+      }
+      candles = candles
+        .map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }))
+        .filter((candle) => Number.isFinite(candle.ts.getTime()))
+        .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+
+      let quoteInput: MarketQuoteInput | undefined;
+      try { quoteInput = (await (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]))[symbol]; }
+      catch (quoteError) { console.warn('[analyze/refresh] lifecycle quote unavailable:', quoteError instanceof Error ? quoteError.message : quoteError); }
+      const quote = quoteInput ? assessMarketQuote(quoteInput, timeframe, averageTrueRange(candles, 14)) : null;
       const scan = quote
-        ? filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe, candles)
+        ? filterLiveSetups([setup], [], quote, timeframe, candles)
         : {
-            // Keep candle-derived candidates visible, but do not treat them as
-            // live entries or infer invalidation without a fresh quote.
-            setups: [],
-            candidates: selectPrimaryEntryModelCandidate(output.entryModelCandidates ?? []),
-            rejectedSetups: output.setups.length,
-            rejectedCandidates: Math.max(0, (output.entryModelCandidates ?? []).length - 1),
-            lifecycle: output.setups.map((setup, setupIndex) => ({
-              setupIndex,
-              direction: setup.direction,
-              status: 'unavailable' as const,
-              terminal: false,
-            })),
+            setups: [], candidates: [], rejectedSetups: 1, rejectedCandidates: 0,
+            lifecycle: [{ setupIndex: 0, direction: setup.direction, status: 'unavailable' as const, terminal: false }],
           };
+      // A closed/stale quote means "not currently verifiable", not that the
+      // previously issued setup has vanished. Preserve its snapshot for display.
+      const displaySetups = scan.lifecycle[0]?.status === 'unavailable' ? [setup] : scan.setups;
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
-        symbol,
-        timeframe,
-        scannedAt: new Date().toISOString(),
+        symbol, timeframe, scannedAt: new Date().toISOString(),
         sourceCandleAt: candles.at(-1)?.ts.toISOString() ?? null,
         ...(quote ? { marketQuote: quote } : {}),
-        setups: scan.setups,
-        entryModelCandidates: scan.candidates,
-        confluence: output.confluence,
-        chartPatterns: output.chartPatterns,
+        setups: displaySetups,
+        entryModelCandidates: [],
+        confluence: saved.result_json.confluence,
+        chartPatterns: saved.result_json.chartPatterns,
         rejectedSetups: scan.rejectedSetups,
-        rejectedCandidates: scan.rejectedCandidates,
+        rejectedCandidates: 0,
         setupLifecycle: scan.lifecycle,
       });
     } catch (err) {
-      console.error('[analyze/refresh] live setup scan failed:', err instanceof Error ? err.message : err);
+      console.error('[analyze/refresh] setup lifecycle check failed:', err instanceof Error ? err.message : err);
       res.status(503).json({
-        error: 'live_scan_unavailable',
-        message: 'Live setup refresh is temporarily unavailable. The previous snapshot is not being treated as current.',
-        scannedAt: new Date().toISOString(),
-        setups: [],
-        entryModelCandidates: [],
+        error: 'lifecycle_unavailable',
+        message: 'The existing setup could not be refreshed. No replacement setup was generated.',
+        scannedAt: new Date().toISOString(), setups: [], entryModelCandidates: [],
       });
     }
   });

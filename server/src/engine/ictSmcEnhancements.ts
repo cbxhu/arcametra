@@ -59,14 +59,13 @@ export function computeSetupConfidence(
   const sweptOnSide = output.liquidity.some(
     (l) =>
       l.swept &&
-      Math.abs(l.price - setup.entry) <= tolerance * 5,
+      l.side === requiredSide &&
+      Math.abs(l.price - setup.stop) <= tolerance * 5,
   );
-  // We can't tell side from public EngineLiquidity (no side field), so use
-  // price proximity as a heuristic: any swept level near entry counts.
   if (sweptOnSide) score += 15;
 
   // 3) CHoCH present in structure (+10): structure has at least one CHoCH
-  const hasChoch = output.structure.some((s) => s.type === 'CHoCH');
+  const hasChoch = output.structure.some((s) => s.type === 'CHoCH' && s.direction === setup.direction && (!setup.formedAt || s.ts === setup.formedAt));
   if (hasChoch) score += 10;
 
   // 4) Price near equilibrium (+10): entry within 1x ATR of equilibrium level

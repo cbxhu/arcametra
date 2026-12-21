@@ -110,6 +110,7 @@ export interface EngineZone {
 export interface EngineLiquidity {
   price: number;
   swept: boolean;
+  side?: 'high' | 'low';
 }
 
 export interface EngineStructure {
@@ -122,6 +123,8 @@ export interface EngineStructure {
 export interface EngineSetup {
   direction: 'long' | 'short';
   entry: number;
+  entryZone?: { top: number; bottom: number };
+  formedAt?: string;
   stop: number;
   targets: number[];
   rr: number;
@@ -185,6 +188,7 @@ export interface IctDirectionalConfirmation {
   score: number;
   liquiditySweep: boolean;
   structureShift: boolean;
+  displacement: boolean;
   fibonacci: boolean;
   fvg: boolean;
   candlestickPatterns: CandlestickPattern[];
@@ -555,6 +559,7 @@ export interface LiveSetupRefreshResponse {
 
 export async function refreshLiveSetups(
   accessToken: string,
+  analysisId: string,
   symbol: string,
   timeframe: string,
 ): Promise<LiveSetupRefreshResponse> {
@@ -566,7 +571,7 @@ export async function refreshLiveSetups(
       'Content-Type': 'application/json',
       'Cache-Control': 'no-cache',
     },
-    body: JSON.stringify({ symbol, timeframe }),
+    body: JSON.stringify({ analysisId, symbol, timeframe }),
   });
   const data = (await res.json()) as LiveSetupRefreshResponse & ApiErrorPayload;
   if (!res.ok) throw new ApiError(res.status, data);

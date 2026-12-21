@@ -16,6 +16,7 @@ import { livePriceCache } from './routes/livePrice.js';
 import { clearLiveSessionQuota } from './lib/liveSessionQuota.js';
 import { clearMeCache } from './routes/me.js';
 import { buildQuotaSummary, type ProfileRow } from './services/plans.js';
+import type { EngineOutput } from './engine/ictSmc.js';
 import { setTestSupabaseAdmin, resetTestSupabaseAdmin } from './lib/supabase.js';
 
 // Clear per-user cooldowns and daily LLM cap between tests so state does not
@@ -47,6 +48,64 @@ async function requestJson(
   const res = await fetch(`http://127.0.0.1:${address.port}${path}`, init);
   const body = (await res.json()) as Record<string, unknown>;
   return { status: res.status, body };
+}
+
+function makeQualifyingXauCandles() {
+  const day2 = Date.now() - 180 * 60_000;
+  const day1 = day2 - 24 * 60 * 60_000;
+  const rows: [number, number, number, number][] = [
+    [115, 125, 98, 108], [108, 110, 107, 109], [109, 112, 108, 111],
+    [111, 111, 102, 103], [103, 104, 100, 101], [101, 107, 100.5, 106],
+    [106, 106, 96, 97], [97, 98, 95, 96], [96, 102, 95.5, 101],
+    [101, 101.5, 94, 96], [96, 100, 95, 99], [99, 110, 98.5, 109],
+    [104, 108, 103, 104], [106, 107, 101.5, 102.5],
+  ];
+  // Keep this synthetic fixture above the current 15m minimum target-distance
+  // threshold. The unscaled ~100 price series only produced sub-threshold
+  // targets, so quota tests never reached the billable-setup path.
+  const priceScale = 10;
+  return rows.map(([open, high, low, close], index) => ({
+    ts: new Date((index === 0 ? day1 : day2) + (index === 0 ? 0 : (index - 1) * 15 * 60_000)),
+    open: open * priceScale,
+    high: high * priceScale,
+    low: low * priceScale,
+    close: close * priceScale,
+    volume: 100,
+  }));
+}
+
+function makeFreshXauQuote() {
+  return {
+    XAUUSD: {
+      bid: 1024, ask: 1026, mid: 1025,
+      timestamp: new Date().toISOString(),
+      marketState: 'open',
+    },
+  };
+}
+
+function makeBillableEngineOutput(symbol: string, timeframe: string): EngineOutput {
+  return {
+    symbol,
+    timeframe,
+    trend: 'bullish',
+    levels: [],
+    zones: [],
+    liquidity: [],
+    structure: [],
+    setups: [{
+      direction: 'long',
+      entry: 1025,
+      entryZone: { top: 1030, bottom: 1020 },
+      formedAt: new Date().toISOString(),
+      stop: 1010,
+      targets: [1060],
+      rr: 35 / 15,
+      confidence: 80,
+      postNews: false,
+    }],
+    news: { state: 'none', eventTitle: null, eventTimeUtc: null, minutesUntil: null, blocked: false },
+  };
 }
 
 function makeProfile(overrides: Partial<ProfileRow> = {}): ProfileRow {
@@ -167,9 +226,9 @@ test('POST /api/analyze enforces daily quota for free tier and refuses at the li
       token === 'valid-token' ? { id: freeProfile.id, email: freeProfile.email } : null,
     analyzeDeps: {
       getProfile: async () => freeProfile,
-      getCandles: async () => [
-        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-      ],
+      getCandles: async () => makeQualifyingXauCandles(),
+      getLatestQuote: async () => makeFreshXauQuote(),
+      runEngine: (symbol, timeframe) => makeBillableEngineOutput(symbol, timeframe),
       consumeQuota: async (_userId, period, periodType, limit) => {
         if (limit !== null && used >= limit) {
           return { allowed: false, quota: buildQuotaSummary(period, periodType, limit, used) };
@@ -208,7 +267,7 @@ test('POST /api/analyze enforces daily quota for free tier and refuses at the li
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '1h' }),
+      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
     });
     assert.equal(blockedRes.status, 403);
     assert.equal(blockedRes.body.error, 'quota_exceeded');
@@ -227,9 +286,9 @@ test('POST /api/analyze refunds quota reservations when analysis persistence fai
     verifyToken: async () => ({ id: profile.id, email: profile.email }),
     analyzeDeps: {
       getProfile: async () => profile,
-      getCandles: async () => [
-        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-      ],
+      getCandles: async () => makeQualifyingXauCandles(),
+      getLatestQuote: async () => makeFreshXauQuote(),
+      runEngine: (symbol, timeframe) => makeBillableEngineOutput(symbol, timeframe),
       consumeQuota: async (_userId, period, periodType, limit) => {
         used += 1;
         return { allowed: true, quota: buildQuotaSummary(period, periodType, limit, used) };
@@ -1592,9 +1651,9 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
   const server = await makeQuotaServer({
     analyzeDeps: {
       getProfile: async () => freeProfile,
-      getCandles: async () => [
-        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-      ],
+      getCandles: async () => makeQualifyingXauCandles(),
+      getLatestQuote: async () => makeFreshXauQuote(),
+      runEngine: (symbol, timeframe) => makeBillableEngineOutput(symbol, timeframe),
       consumeQuota: async (_userId, _period, _periodType, limit) => {
         // Always allow monthly quota so we can test live session quota independently.
         return { allowed: true, quota: buildQuotaSummary('2026-12', 'month', limit ?? 5, 0) };
@@ -1637,7 +1696,7 @@ test('POST /api/analyze enforces live session quota for free tier (3 per window)
         Authorization: 'Bearer valid-token',
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '1h' }),
+      body: JSON.stringify({ symbol: 'XAUUSD', timeframe: '15m' }),
     });
     assert.equal(blockedRes.status, 403);
     assert.equal(blockedRes.body.error, 'session_quota_exceeded');
@@ -1654,9 +1713,8 @@ test('POST /api/analyze allows max tier unlimited live session quota', async () 
   const server = await makeQuotaServer({
     analyzeDeps: {
       getProfile: async () => maxProfile,
-      getCandles: async () => [
-        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-      ],
+      getCandles: async () => makeQualifyingXauCandles(),
+      getLatestQuote: async () => makeFreshXauQuote(),
       consumeQuota: async (_userId, _period, _periodType, _limit) => ({
         allowed: true,
         quota: buildQuotaSummary('unlimited', 'month', null, 0),
@@ -1705,9 +1763,8 @@ test('POST /api/analyze gives admins unlimited daily and live-session quotas', a
     analyzeDeps: {
       getProfile: async () => adminProfile,
       isAdmin: async (userId) => userId === adminProfile.id,
-      getCandles: async () => [
-        { ts: new Date('2024-01-01T00:00:00Z'), open: 2000, high: 2010, low: 1995, close: 2005, volume: 10 },
-      ],
+      getCandles: async () => makeQualifyingXauCandles(),
+      getLatestQuote: async () => makeFreshXauQuote(),
       consumeQuota: async () => {
         quotaConsumed = true;
         return { allowed: false, quota: buildQuotaSummary('2026-12-17', 'day', 3, 3) };

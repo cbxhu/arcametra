@@ -4,7 +4,7 @@ interface ProjectedSetupCardProps {
   market: string;
   timeframe: string;
   primary: EntryModelCandidate | null;
-  scanStatus: 'idle' | 'monitoring' | 'closed' | 'unavailable' | 'paused';
+  scanStatus: 'idle' | 'snapshot' | 'closed' | 'unavailable';
   scannedAt: string | null;
 }
 
@@ -42,9 +42,8 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
 }
 
 export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, scannedAt }: ProjectedSetupCardProps) {
-  const scanLabel = scanStatus === 'monitoring' ? 'Scanning live'
+  const scanLabel = scanStatus === 'snapshot' ? 'Snapshot checked'
     : scanStatus === 'closed' ? 'Market closed'
-    : scanStatus === 'paused' ? 'Paused while screen is hidden'
     : scanStatus === 'unavailable' ? 'Live scan unavailable'
     : 'Waiting for scan';
 
@@ -72,7 +71,7 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
                 </span>
                 <span className="rounded-md bg-dark-surface px-2 py-1 text-xs text-dark-on-surface-variant">{primary.label}</span>
               </div>
-              <p className="mt-1 text-xs text-dark-on-surface-variant">{primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed · awaiting live validation'}</p>
+              <p className="mt-1 text-xs text-dark-on-surface-variant">{primary.status === 'developing' ? 'Conditional plan · wait for the selected-timeframe trigger' : 'Model conditions confirmed and quote-validated for this snapshot'}</p>
             </div>
             <div className="shrink-0 text-right">
               <p className="text-2xl font-bold tabular-nums text-dark-on-surface">{primary.score}<span className="text-xs font-medium text-dark-on-surface-variant">/100</span></p>
@@ -107,8 +106,8 @@ export function ProjectedSetupCard({ market, timeframe, primary, scanStatus, sca
         </div>
       ) : (
         <div className="px-4 py-5">
-          <p className="text-base font-semibold text-dark-on-surface">No developing setup to rank yet</p>
-          <p className="mt-1 text-sm text-dark-on-surface-variant">Arcametra is waiting for a valid selected-timeframe scenario. It will promote the highest-scoring candidate when one forms.</p>
+          <p className="text-base font-semibold text-dark-on-surface">No actionable setup in this analysis</p>
+          <p className="mt-1 text-sm text-dark-on-surface-variant">No confirmed, executable setup passed this analysis. Click Analyze again when you want a fresh, independent scan.</p>
         </div>
       )}
 
