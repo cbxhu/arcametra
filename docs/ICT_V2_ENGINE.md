@@ -22,7 +22,8 @@ All events use the selected timeframe's candles. There is no higher-timeframe ov
 - A setup cannot use candles after its event/entry timestamp.
 - Historical replay includes a 60% training/context segment, 20% validation segment, and final 20% chronological holdout. No thresholds are tuned on the holdout.
 - If one OHLC candle touches both stop and target, the backtest counts a loss.
-- Results exclude spread, fees, slippage, funding and partial fills; these must be modelled before any performance claim.
+- Close-triggered entries are assumed filled at the signal candle close; spread, fees, slippage, funding and partial fills are not yet modelled.
+- Trades still open at the holding limit are marked to the final allowed candle close and their realized R is included. Entries with no later evaluation candle are censored, not silently dropped into the win/loss sample.
 - The archived data fixture is a read-only snapshot of the project's existing `public.candles` table captured 2026-12-21. It contains XAUUSD 15m/1h and BTCUSD 15m candles. It does not contain 1m history.
 - The archive includes data gaps and flat candles. The historical test reports these rather than silently filling or fabricating candles.
 
@@ -30,4 +31,4 @@ All events use the selected timeframe's candles. There is no higher-timeframe ov
 
 This is the first independently testable baseline, not a claim that every ICT model is implemented. Separate concept primitives now cover CISD, body-based OB, premium/discount, OTE, BPR overlap, IFVG close-through/retest, Turtle Soup failed-breakout classification, and New York Silver Bullet windows. These primitives are not yet independent executable entry models. Full lifecycle models for Silver Bullet, Turtle Soup, breaker/Unicorn, BOS continuation, richer internal/external liquidity hierarchy, and multi-timeframe context remain follow-on work. Each must have separate definitions and historical tests before it can be enabled.
 
-Do not integrate this engine into production until it has passed causal replay, historical holdout, realistic execution-cost, walk-forward, and independent review gates.
+The backtest remains diagnostic: the available archive is short and lacks 1m history, and execution costs are excluded. Do not infer profitability from passing tests or a small holdout. Do not integrate this engine into production until it has passed causal replay, historical holdout, realistic execution-cost, walk-forward, and independent review gates.
