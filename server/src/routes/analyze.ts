@@ -8,7 +8,7 @@ import {
 } from '../config/markets.js';
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
-import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput, type EngineSetup } from '../engine/ictSmc.js';
 import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
 import { filterLiveSetups, isActionableTradeIdea, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
 import {
@@ -613,109 +613,100 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
   });
 
 
-  // Lightweight on-screen monitor refresh. This endpoint deliberately does
-  // not save an analysis or consume analysis/session quota; it only refreshes
-  // the selected timeframe's latest closed candles and live quote.
+  // Lifecycle-only monitor. It reads the one setup saved by the original
+  // manual analysis and can only update that setup's state. It never reruns
+  // discovery, creates candidates, or replaces the customer's trade idea.
   router.post('/analyze/refresh', async (req: AuthenticatedRequest, res: Response) => {
     if (!req.user) {
       res.status(401).json({ error: 'unauthorized', message: 'Authentication required' });
       return;
     }
+    const analysisId = typeof req.body?.analysisId === 'string' ? req.body.analysisId.trim() : '';
     const symbol = typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase() : '';
     const timeframe = typeof req.body?.timeframe === 'string' ? req.body.timeframe.trim().toLowerCase() : '';
-    if (!isSupportedSymbol(symbol) || !isSupportedTimeframe(timeframe)) {
-      res.status(400).json({ error: 'invalid_market', message: 'A supported symbol and timeframe are required.' });
+    if (!analysisId || !isSupportedSymbol(symbol) || !isSupportedTimeframe(timeframe)) {
+      res.status(400).json({ error: 'invalid_monitor_request', message: 'A saved analysis ID, supported symbol and timeframe are required.' });
       return;
     }
 
     try {
-      let candleResult: EngineCandle[] = [];
-      try {
-        candleResult = deps.getCandles
-          ? await deps.getCandles(symbol, timeframe, 500)
-          : (await fetchBiquoteOhlc(symbol, timeframe, 500)).candles;
-      } catch (candleError) {
-        console.warn('[analyze/refresh] live candle source unavailable:', candleError instanceof Error ? candleError.message : candleError);
+      const supabase = getSupabaseAdmin();
+      if (!supabase) {
+        res.status(503).json({ error: 'monitor_unavailable', message: 'Saved setup monitoring is temporarily unavailable.' });
+        return;
       }
-      // A closed-market provider may stop returning OHLC even though the last
-      // completed session is already stored. Use those candles for context only.
-      if (candleResult.length < 30 && !deps.getCandles) {
-        const supabase = getSupabaseAdmin();
-        if (supabase) {
-          try {
-            candleResult = await getStoredCandles(supabase, symbol, timeframe, 500);
-          } catch (storedError) {
-            console.warn('[analyze/refresh] stored candle fallback unavailable:', storedError instanceof Error ? storedError.message : storedError);
-          }
-        }
+      const { data: saved, error: savedError } = await supabase
+        .from('analyses')
+        .select('id, symbol, timeframe, result_json')
+        .eq('id', analysisId)
+        .eq('user_id', req.user.id)
+        .maybeSingle<{ id: string; symbol: string; timeframe: string; result_json: Record<string, unknown> }>();
+      if (savedError) throw new Error(`Failed to load saved setup: ${savedError.message}`);
+      if (!saved || saved.symbol !== symbol || saved.timeframe !== timeframe) {
+        res.status(404).json({ error: 'saved_setup_not_found', message: 'The original analysis or its setup could not be found.' });
+        return;
       }
-      const candles = candleResult
-        .map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }))
-        .filter((candle) => Number.isFinite(candle.ts.getTime()))
-        .sort((a, b) => a.ts.getTime() - b.ts.getTime());
-      let quoteResult: Record<string, MarketQuoteInput> = {};
-      try {
-        quoteResult = await (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]);
-      } catch (quoteError) {
-        console.warn('[analyze/refresh] live quote unavailable:', quoteError instanceof Error ? quoteError.message : quoteError);
-      }
-      if (candles.length < 30) {
-        res.status(503).json({
-          error: 'insufficient_candles',
-          message: `Not enough fresh ${timeframe} candles to refresh setup discovery.`,
-          scannedAt: new Date().toISOString(),
-          setups: [],
-          entryModelCandidates: [],
+
+      const rawSetups = Array.isArray(saved.result_json?.setups) ? saved.result_json.setups : [];
+      const setup = rawSetups[0] as EngineSetup | undefined;
+      if (rawSetups.length !== 1 || !setup) {
+        res.set('Cache-Control', 'no-store');
+        res.status(200).json({
+          symbol, timeframe, scannedAt: new Date().toISOString(), sourceCandleAt: null,
+          setups: [], entryModelCandidates: [], rejectedSetups: 0, rejectedCandidates: 0, setupLifecycle: [],
         });
         return;
       }
 
-      const output = deps.runEngine
-        ? deps.runEngine(symbol, timeframe, candles)
-        : analyzeIctSmc(symbol, timeframe, candles);
-      const rawQuote = quoteResult[symbol];
-      const quote = rawQuote
-        ? assessMarketQuote(rawQuote, timeframe, averageTrueRange(candles, 14))
-        : null;
+      let candles: EngineCandle[] = [];
+      try {
+        candles = deps.getCandles
+          ? await deps.getCandles(symbol, timeframe, 500)
+          : (await fetchBiquoteOhlc(symbol, timeframe, 500)).candles;
+      } catch (candleError) {
+        console.warn('[analyze/refresh] lifecycle candle source unavailable:', candleError instanceof Error ? candleError.message : candleError);
+      }
+      if (candles.length < 30 && !deps.getCandles) {
+        try { candles = await getStoredCandles(supabase, symbol, timeframe, 500); }
+        catch (storedError) { console.warn('[analyze/refresh] stored lifecycle candles unavailable:', storedError instanceof Error ? storedError.message : storedError); }
+      }
+      candles = candles
+        .map((candle) => ({ ...candle, ts: candle.ts instanceof Date ? candle.ts : new Date(candle.ts) }))
+        .filter((candle) => Number.isFinite(candle.ts.getTime()))
+        .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+
+      let quoteInput: MarketQuoteInput | undefined;
+      try { quoteInput = (await (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]))[symbol]; }
+      catch (quoteError) { console.warn('[analyze/refresh] lifecycle quote unavailable:', quoteError instanceof Error ? quoteError.message : quoteError); }
+      const quote = quoteInput ? assessMarketQuote(quoteInput, timeframe, averageTrueRange(candles, 14)) : null;
       const scan = quote
-        ? filterLiveSetups(output.setups, output.entryModelCandidates ?? [], quote, timeframe, candles)
+        ? filterLiveSetups([setup], [], quote, timeframe, candles)
         : {
-            // Keep candle-derived candidates visible, but do not treat them as
-            // live entries or infer invalidation without a fresh quote.
-            setups: [],
-            candidates: selectPrimaryEntryModelCandidate(output.entryModelCandidates ?? []),
-            rejectedSetups: output.setups.length,
-            rejectedCandidates: Math.max(0, (output.entryModelCandidates ?? []).length - 1),
-            lifecycle: output.setups.map((setup, setupIndex) => ({
-              setupIndex,
-              direction: setup.direction,
-              status: 'unavailable' as const,
-              terminal: false,
-            })),
+            setups: [], candidates: [], rejectedSetups: 1, rejectedCandidates: 0,
+            lifecycle: [{ setupIndex: 0, direction: setup.direction, status: 'unavailable' as const, terminal: false }],
           };
+      // A closed/stale quote means "not currently verifiable", not that the
+      // previously issued setup has vanished. Preserve its snapshot for display.
+      const displaySetups = scan.lifecycle[0]?.status === 'unavailable' ? [setup] : scan.setups;
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
-        symbol,
-        timeframe,
-        scannedAt: new Date().toISOString(),
+        symbol, timeframe, scannedAt: new Date().toISOString(),
         sourceCandleAt: candles.at(-1)?.ts.toISOString() ?? null,
         ...(quote ? { marketQuote: quote } : {}),
-        setups: scan.setups,
-        entryModelCandidates: scan.candidates,
-        confluence: output.confluence,
-        chartPatterns: output.chartPatterns,
+        setups: displaySetups,
+        entryModelCandidates: [],
+        confluence: saved.result_json.confluence,
+        chartPatterns: saved.result_json.chartPatterns,
         rejectedSetups: scan.rejectedSetups,
-        rejectedCandidates: scan.rejectedCandidates,
+        rejectedCandidates: 0,
         setupLifecycle: scan.lifecycle,
       });
     } catch (err) {
-      console.error('[analyze/refresh] live setup scan failed:', err instanceof Error ? err.message : err);
+      console.error('[analyze/refresh] setup lifecycle check failed:', err instanceof Error ? err.message : err);
       res.status(503).json({
-        error: 'live_scan_unavailable',
-        message: 'Live setup refresh is temporarily unavailable. The previous snapshot is not being treated as current.',
-        scannedAt: new Date().toISOString(),
-        setups: [],
-        entryModelCandidates: [],
+        error: 'lifecycle_unavailable',
+        message: 'The existing setup could not be refreshed. No replacement setup was generated.',
+        scannedAt: new Date().toISOString(), setups: [], entryModelCandidates: [],
       });
     }
   });
