@@ -591,7 +591,19 @@ function computeDealingRange(
  * 4) Stop beyond the swing that started the move
  * 5) Take profit at the next opposing liquidity; reject if RR < 2
  */
+/** Minimum opposing-liquidity distance for short-term Gold and crypto setups. */
+export function getMinimumTargetDistance(symbol: string, timeframe: string): number | null {
+  const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  const isCryptoPair = /^(BTC|ETH|BNB|XRP|SOL|DOGE|ADA|TRX|AVAX|LINK|TON|SHIB|DOT|LTC|BCH|NEAR|UNI|ATOM|APT|ARB)(USD|USDT|USDC|BUSD)$/.test(normalized);
+  if (normalized !== 'XAUUSD' && !isCryptoPair) return null;
+  if (timeframe === '1m') return 4.5;
+  if (timeframe === '15m') return 9.5;
+  return null;
+}
+
 function buildSetup(
+  symbol: string,
+  timeframe: string,
   candles: EngineCandle[],
   trend: EngineOutput['trend'],
   points: Swing[],
@@ -677,7 +689,14 @@ function buildSetup(
     return direction === 'long' ? a.price - b.price : b.price - a.price;
   });
 
-  const nextTarget = opposingTargets[0];
+  // Use the nearest opposing liquidity pool that meets both the timeframe's
+  // minimum target distance and the structural 2R requirement. Never stretch
+  // a target through empty price space; if no real pool qualifies, reject it.
+  const minimumTargetDistance = getMinimumTargetDistance(symbol, timeframe) ?? 0;
+  const nextTarget = opposingTargets.find((level) => {
+    const rewardDistance = Math.abs(level.price - entry);
+    return rewardDistance >= minimumTargetDistance && rewardDistance / risk >= 2;
+  });
   if (!nextTarget) return [];
 
   const reward = Math.abs(nextTarget.price - entry);
@@ -840,6 +859,8 @@ export function analyzeIctSmc(
   }
 
   let setups = buildSetup(
+    symbol,
+    timeframe,
     candles,
     trend,
     points,
