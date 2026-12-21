@@ -10,7 +10,7 @@ import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput } from '../engine/ictSmc.js';
 import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
-import { filterLiveSetups, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
+import { filterLiveSetups, isActionableTradeIdea, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
 import {
   getCachedEngineOutput,
   setCachedEngineOutput,
@@ -190,35 +190,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         }
       }
 
-      // Pre-check quota (read only). Quota is consumed only after the analysis
-      // succeeds, so a failed run never deducts the limit.
+      // Analysis attempts are free unless this one-shot snapshot produces one
+      // fully validated executable setup. Read usage now, but enforce/consume it
+      // only after the engine has established that a billable idea exists.
+      const quotaPeriod = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
+      let quotaUsedBefore = 0;
       if (!hasUnlimitedAnalysis && !usingCustomDeps) {
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        const used = await getPeriodUsage(supabase!, user.id, period);
-        if (planInfo.quotaConfig.limit !== null && used >= planInfo.quotaConfig.limit) {
-          const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
-          res.status(403).json({
-            error: 'quota_exceeded',
-            message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
-            plan: planInfo.effectivePlan,
-            quota: buildQuotaSummary(period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit, used),
-          });
-          return;
-        }
-      }
-
-      // Pre-check live session quota (in-memory, no Supabase call). Gives
-      // early feedback before we spend time fetching candles and running the
-      // engine.
-      const liveSessionInfo = getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
-      if (!liveSessionInfo.unlimited && liveSessionInfo.remaining !== null && liveSessionInfo.remaining <= 0) {
-        res.status(403).json({
-          error: 'session_quota_exceeded',
-          message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: liveSessionInfo,
-        });
-        return;
+        quotaUsedBefore = await getPeriodUsage(supabase!, user.id, quotaPeriod);
       }
 
       // Capture the live quote before candle loading and engine work so the
@@ -465,45 +443,73 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ? `${baseExplanation} ${expiredSetupCount} previously detected setup(s) were excluded because their entry had passed or their risk/target boundary had already traded.`
         : baseExplanation;
 
-      // Consume quota only after the analysis succeeded.
-      let quotaResult: ConsumeQuotaResult;
-      if (hasUnlimitedAnalysis) {
-        quotaResult = { allowed: true, quota: buildQuotaSummary('unlimited', 'month', null, 0) };
-      } else if (usingCustomDeps) {
-        // For tests with custom deps, use the month-based quota
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        quotaResult = await deps.consumeQuota!(user.id, period, planInfo.quotaConfig.period ?? 'month', planInfo.quotaConfig.limit);
-      } else {
-        const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-        quotaResult = await consumeAnalysisQuota(supabase!, user.id, period, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit);
-      }
+      // A customer is charged only for one complete, live-validated setup.
+      // Candle-only candidates, developing models, closed markets and empty
+      // scans remain free and cannot consume the live-session allowance.
+      const billableSetup = isActionableTradeIdea(requestedOutput.setups, requestedOutput.marketQuote);
+      let quotaConsumed = false;
+      let liveSessionConsumed = false;
+      let quotaResult: ConsumeQuotaResult = {
+        allowed: true,
+        quota: buildQuotaSummary(
+          hasUnlimitedAnalysis ? 'unlimited' : quotaPeriod,
+          planInfo.quotaConfig.period ?? 'month',
+          planInfo.quotaConfig.limit,
+          hasUnlimitedAnalysis ? 0 : quotaUsedBefore,
+        ),
+      };
+      let liveSessionResult = { allowed: true, quota: getLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan) };
 
-      if (!quotaResult.allowed) {
-        const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
-        res.status(403).json({
-          error: 'quota_exceeded',
-          message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
-          plan: planInfo.effectivePlan,
-          quota: quotaResult.quota,
-        });
-        return;
-      }
-
-      // A session-limit race can happen after the read-only pre-check. If it
-      // does, release the persistent quota reservation made above.
-      const liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
-      if (!liveSessionResult.allowed) {
-        if (!hasUnlimitedAnalysis) {
-          if (deps.refundQuota) await deps.refundQuota(user.id, getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period));
-          else if (supabase) await releaseAnalysisQuota(supabase, user.id, getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period));
+      if (billableSetup) {
+        if (!hasUnlimitedAnalysis && !usingCustomDeps) {
+          const latestUsage = await getPeriodUsage(supabase!, user.id, quotaPeriod);
+          if (planInfo.quotaConfig.limit !== null && latestUsage >= planInfo.quotaConfig.limit) {
+            const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
+            res.status(403).json({
+              error: 'quota_exceeded',
+              message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
+              plan: planInfo.effectivePlan,
+              quota: buildQuotaSummary(quotaPeriod, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit, latestUsage),
+            });
+            return;
+          }
         }
-        res.status(403).json({
-          error: 'session_quota_exceeded',
-          message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
-          plan: planInfo.effectivePlan,
-          quota: liveSessionResult.quota,
-        });
-        return;
+
+        if (hasUnlimitedAnalysis) {
+          quotaResult = { allowed: true, quota: buildQuotaSummary('unlimited', 'month', null, 0) };
+        } else if (usingCustomDeps) {
+          quotaResult = await deps.consumeQuota!(user.id, quotaPeriod, planInfo.quotaConfig.period ?? 'month', planInfo.quotaConfig.limit);
+        } else {
+          quotaResult = await consumeAnalysisQuota(supabase!, user.id, quotaPeriod, planInfo.quotaConfig.period!, planInfo.quotaConfig.limit);
+        }
+        if (!quotaResult.allowed) {
+          const periodLabel = planInfo.quotaConfig.period === 'day' ? 'Daily' : 'Monthly';
+          res.status(403).json({
+            error: 'quota_exceeded',
+            message: `${periodLabel} analysis limit reached. Upgrade options coming soon.`,
+            plan: planInfo.effectivePlan,
+            quota: quotaResult.quota,
+          });
+          return;
+        }
+        quotaConsumed = !hasUnlimitedAnalysis;
+
+        liveSessionResult = consumeLiveSessionQuota(user.id, hasUnlimitedAnalysis ? 'max' : planInfo.effectivePlan);
+        if (!liveSessionResult.allowed) {
+          if (quotaConsumed) {
+            if (deps.refundQuota) await deps.refundQuota(user.id, quotaPeriod);
+            else if (supabase) await releaseAnalysisQuota(supabase, user.id, quotaPeriod);
+            quotaConsumed = false;
+          }
+          res.status(403).json({
+            error: 'session_quota_exceeded',
+            message: 'Live session analysis limit reached. Try again in an hour, or upgrade for more analyses.',
+            plan: planInfo.effectivePlan,
+            quota: liveSessionResult.quota,
+          });
+          return;
+        }
+        liveSessionConsumed = !liveSessionResult.quota.unlimited;
       }
 
       let analysis: SavedAnalysis;
@@ -537,11 +543,10 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       } catch (saveError) {
         // Saving can fail after both quotas were reserved. Always release the
         // in-memory reservation, even if the persistent rollback itself fails.
-        releaseLiveSessionQuota(user.id);
-        if (!hasUnlimitedAnalysis) {
-          const period = getCurrentPeriodKey(new Date(), planInfo.quotaConfig.period);
-          if (deps.refundQuota) await deps.refundQuota(user.id, period);
-          else if (supabase) await releaseAnalysisQuota(supabase, user.id, period);
+        if (liveSessionConsumed) releaseLiveSessionQuota(user.id);
+        if (quotaConsumed) {
+          if (deps.refundQuota) await deps.refundQuota(user.id, quotaPeriod);
+          else if (supabase) await releaseAnalysisQuota(supabase, user.id, quotaPeriod);
         }
         throw saveError;
       }
@@ -556,7 +561,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           timeframes: Object.fromEntries(
             Array.from(multiTfResult.timeframes.entries()).map(([tf, output]) => [
               tf,
-              tf === rawTimeframe ? requestedOutput : output,
+              tf === rawTimeframe ? requestedOutput : { ...output, setups: [], entryModelCandidates: [] },
             ]),
           ),
           markers: Object.fromEntries(multiTfResult.markers),
