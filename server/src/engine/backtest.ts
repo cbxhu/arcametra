@@ -307,11 +307,12 @@ export function runPrimaryIctBacktest(
   // Bound repeated engine work. Full-history replay is quadratic because the
   // production analyzer rebuilds all structures from its input on every bar.
   // The window is deliberately configurable; 0 retains legacy full-history behavior.
-  // Default to exact full-history replay. A positive value explicitly opts into
-  // bounded approximate history; zero and undefined both mean full history.
-  const analysisWindow = options.analysisWindowCandles === undefined || options.analysisWindowCandles === 0
+  // Keep the safe bounded default for routine runs. Set 0 explicitly to use
+  // the stateful exact full-history replay path.
+  const defaultWindow = timeframe === '1m' ? 1500 : timeframe === '15m' ? 500 : 1500;
+  const analysisWindow = options.analysisWindowCandles === 0
     ? 0
-    : Math.max(warmup + 1, options.analysisWindowCandles);
+    : Math.max(warmup + 1, options.analysisWindowCandles ?? defaultWindow);
   const warnings: string[] = [];
   if (candles.length <= warmup + 1) {
     return {
