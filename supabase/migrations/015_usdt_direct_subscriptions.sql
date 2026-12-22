@@ -40,6 +40,8 @@ create table if not exists public.crypto_payments (
   created_at timestamptz not null default now()
 );
 
+create unique index if not exists crypto_payments_invoice_unique_idx
+  on public.crypto_payments (invoice_id);
 create index if not exists crypto_payments_user_created_idx
   on public.crypto_payments (user_id, created_at desc);
 create index if not exists crypto_payments_status_idx
