@@ -1,0 +1,323 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { env } from '../config/env.js';
+import { getSupabaseAdmin } from '../lib/supabase.js';
+import { clearProfileCache } from '../lib/profileCache.js';
+import type { AuthenticatedRequest } from '../middleware/auth.js';
+
+export type UsdtNetwork = 'bep20' | 'erc20' | 'trc20';
+export type PaidTier = 'pro' | 'max';
+
+const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const EVM_USDT: Record<'bep20' | 'erc20', { contract: string; decimals: number; confirmations: number }> = {
+  bep20: { contract: '0x55d398326f99059ff775485246999027b3197955', decimals: 18, confirmations: 15 },
+  erc20: { contract: '0xdac17f958d2ee523a2206206994597c13d831ec7', decimals: 6, confirmations: 12 },
+};
+const TRON_USDT_CONTRACT = 'a614f803b6fd780986a42c78ec9c7f77e6ded13';
+
+interface ChainPayment {
+  amount: string;
+  confirmations: number;
+  recipient: string;
+}
+
+export interface PaymentsRouteDeps {
+  supabase?: SupabaseClient | null;
+  fetcher?: typeof fetch;
+  now?: () => Date;
+}
+
+function parseUnits(value: string, decimals: number): bigint {
+  if (!/^\d+(?:\.\d+)?$/.test(value)) throw new Error('Invalid decimal amount');
+  const [whole, fraction = ''] = value.split('.');
+  if (fraction.length > decimals) throw new Error('Amount precision exceeds token decimals');
+  return BigInt(whole) * (10n ** BigInt(decimals)) + BigInt((fraction + '0'.repeat(decimals)).slice(0, decimals) || '0');
+}
+
+function formatUnits(value: bigint, decimals: number): string {
+  const base = 10n ** BigInt(decimals);
+  const whole = value / base;
+  const fraction = (value % base).toString().padStart(decimals, '0').replace(/0+$/, '');
+  return fraction ? `${whole}.${fraction}` : whole.toString();
+}
+
+async function postJson<T>(url: string, body: unknown, fetcher: typeof fetch, headers: Record<string, string> = {}): Promise<T> {
+  const response = await fetcher(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Blockchain provider returned HTTP ${response.status}`);
+  return response.json() as Promise<T>;
+}
+
+async function verifyEvmPayment(
+  network: 'bep20' | 'erc20',
+  txHash: string,
+  wallet: string,
+  fetcher: typeof fetch,
+): Promise<ChainPayment> {
+  if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) throw new Error(`Invalid ${network.toUpperCase()} receiving wallet configuration`);
+  const config = EVM_USDT[network];
+  const rpc = network === 'bep20' ? env.bscRpcUrl : env.ethereumRpcUrl;
+  const receiptResult = await postJson<{ result?: any; error?: { message?: string } }>(
+    rpc,
+    { jsonrpc: '2.0', id: 1, method: 'eth_getTransactionReceipt', params: [txHash] },
+    fetcher,
+  );
+  if (receiptResult.error) throw new Error(receiptResult.error.message ?? 'Blockchain receipt lookup failed');
+  const receipt = receiptResult.result;
+  if (!receipt) throw new Error('Transaction not found yet. Wait for it to appear on-chain.');
+  if (receipt.status !== '0x1') throw new Error('Transaction failed on-chain.');
+
+  const latestResult = await postJson<{ result?: string; error?: { message?: string } }>(
+    rpc,
+    { jsonrpc: '2.0', id: 2, method: 'eth_blockNumber', params: [] },
+    fetcher,
+  );
+  if (!latestResult.result) throw new Error('Unable to read latest block height');
+  const confirmations = Number(BigInt(latestResult.result) - BigInt(receipt.blockNumber) + 1n);
+  if (confirmations < config.confirmations) {
+    throw new Error(`Payment is not final yet (${Math.max(0, confirmations)}/${config.confirmations} confirmations).`);
+  }
+
+  const expectedRecipient = wallet.slice(2).toLowerCase().padStart(64, '0');
+  let total = 0n;
+  for (const log of receipt.logs ?? []) {
+    if (String(log.address).toLowerCase() !== config.contract.toLowerCase()) continue;
+    const topics: string[] = log.topics ?? [];
+    if (String(topics[0]).toLowerCase() !== TRANSFER_TOPIC) continue;
+    if (String(topics[2] ?? '').slice(-64).toLowerCase() !== expectedRecipient) continue;
+    if (typeof log.data === 'string' && /^0x[0-9a-f]+$/i.test(log.data)) total += BigInt(log.data);
+  }
+  if (total <= 0n) throw new Error('No USDT transfer to the configured receiving wallet was found in this transaction.');
+  return { amount: formatUnits(total, config.decimals), confirmations, recipient: wallet };
+}
+
+function base58Decode(value: string): Buffer {
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let number = 0n;
+  for (const char of value) {
+    const digit = alphabet.indexOf(char);
+    if (digit < 0) throw new Error('Invalid TRON wallet address');
+    number = number * 58n + BigInt(digit);
+  }
+  let hex = number.toString(16);
+  if (hex.length % 2) hex = `0${hex}`;
+  let decoded = number === 0n ? Buffer.alloc(0) : Buffer.from(hex, 'hex');
+  let zeros = 0;
+  while (value[zeros] === '1') zeros += 1;
+  decoded = Buffer.concat([Buffer.alloc(zeros), decoded]);
+  return decoded;
+}
+
+function tronAddressPayload(address: string): string {
+  const decoded = base58Decode(address);
+  if (decoded.length !== 25) throw new Error('Invalid TRON wallet address length');
+  const payload = decoded.subarray(0, 21);
+  const checksum = decoded.subarray(21);
+  const first = crypto.createHash('sha256').update(payload).digest();
+  const expected = crypto.createHash('sha256').update(first).digest().subarray(0, 4);
+  if (!crypto.timingSafeEqual(checksum, expected) || payload[0] !== 0x41) {
+    throw new Error('Invalid TRON wallet address checksum');
+  }
+  return payload.subarray(1).toString('hex').toLowerCase();
+}
+
+async function verifyTronPayment(txHash: string, wallet: string, fetcher: typeof fetch): Promise<ChainPayment> {
+  const recipientHex = tronAddressPayload(wallet);
+  const headers: Record<string, string> = {};
+  if (env.tronGridApiKey) headers['TRON-PRO-API-KEY'] = env.tronGridApiKey;
+  const info = await postJson<any>(
+    'https://api.trongrid.io/walletsolidity/gettransactioninfobyid',
+    { value: txHash },
+    fetcher,
+    headers,
+  );
+  if (!info?.id) throw new Error('Transaction not found in TRON solidified blocks yet.');
+  if (info.result === 'FAILED' || info.receipt?.result === 'REVERT') throw new Error('Transaction failed on-chain.');
+
+  let total = 0n;
+  for (const log of info.log ?? []) {
+    const contract = String(log.address ?? '').replace(/^41/i, '').toLowerCase();
+    const topics: string[] = log.topics ?? [];
+    if (contract !== TRON_USDT_CONTRACT || String(topics[0] ?? '').toLowerCase() !== TRANSFER_TOPIC.slice(2)) continue;
+    if (String(topics[2] ?? '').slice(-40).toLowerCase() !== recipientHex) continue;
+    if (typeof log.data === 'string' && /^[0-9a-f]+$/i.test(log.data)) total += BigInt(`0x${log.data}`);
+  }
+  if (total <= 0n) throw new Error('No USDT TRC20 transfer to the configured receiving wallet was found.');
+  return { amount: formatUnits(total, 6), confirmations: 1, recipient: wallet };
+}
+
+export async function verifyUsdtTransaction(
+  network: UsdtNetwork,
+  txHash: string,
+  wallet: string,
+  fetcher: typeof fetch = fetch,
+): Promise<ChainPayment> {
+  if (network === 'trc20') {
+    if (!/^[a-fA-F0-9]{64}$/.test(txHash)) throw new Error('Enter a valid TRON transaction ID.');
+    return verifyTronPayment(txHash, wallet, fetcher);
+  }
+  if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) throw new Error('Enter a valid EVM transaction hash.');
+  return verifyEvmPayment(network, txHash, wallet, fetcher);
+}
+
+function walletFor(network: UsdtNetwork): string {
+  if (network === 'bep20') return env.usdtBep20Wallet;
+  if (network === 'erc20') return env.usdtErc20Wallet;
+  return env.usdtTrc20Wallet;
+}
+
+export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
+  const router = express.Router();
+  const supabase = deps.supabase ?? getSupabaseAdmin();
+  const fetcher = deps.fetcher ?? fetch;
+  const now = deps.now ?? (() => new Date());
+
+  router.get('/payments/config', (_req, res) => {
+    res.json({
+      networks: [
+        { id: 'bep20', label: 'BNB Smart Chain (BEP20)', wallet: env.usdtBep20Wallet, confirmations: 15 },
+        { id: 'erc20', label: 'Ethereum (ERC20)', wallet: env.usdtErc20Wallet, confirmations: 12 },
+        { id: 'trc20', label: 'TRON (TRC20)', wallet: env.usdtTrc20Wallet, confirmations: 1 },
+      ],
+      prices: { pro: env.priceProUsd, max: env.priceMaxUsd },
+      currency: 'USDT',
+    });
+  });
+
+  router.get('/payments/history', async (req: AuthenticatedRequest, res) => {
+    if (!supabase || !req.user) {
+      res.status(503).json({ error: 'payments_unavailable' });
+      return;
+    }
+    const { data, error } = await supabase
+      .from('crypto_payments')
+      .select('id, tier, network, tx_hash, amount_usdt, confirmations, status, paid_at')
+      .eq('user_id', req.user.id)
+      .order('created_at', { ascending: false })
+      .limit(20);
+    if (error) {
+      res.status(500).json({ error: 'payment_history_unavailable' });
+      return;
+    }
+    res.json({ payments: data ?? [] });
+  });
+
+  router.post('/payments/verify', async (req: AuthenticatedRequest, res) => {
+    if (!supabase || !req.user) {
+      res.status(503).json({ error: 'payments_unavailable' });
+      return;
+    }
+    const { tier, network, txHash } = req.body as { tier?: unknown; network?: unknown; txHash?: unknown };
+    if (tier !== 'pro' && tier !== 'max') {
+      res.status(400).json({ error: 'invalid_plan', message: 'Choose Pro or Max.' });
+      return;
+    }
+    if (network !== 'bep20' && network !== 'erc20' && network !== 'trc20') {
+      res.status(400).json({ error: 'invalid_network', message: 'Choose BEP20, ERC20 or TRC20.' });
+      return;
+    }
+    if (typeof txHash !== 'string' || txHash.length > 100) {
+      res.status(400).json({ error: 'invalid_transaction', message: 'Enter a valid transaction hash.' });
+      return;
+    }
+
+    const wallet = walletFor(network);
+    if (!wallet) {
+      res.status(503).json({ error: 'wallet_not_configured', message: 'Payments on this network are not configured yet.' });
+      return;
+    }
+
+    let verified: ChainPayment;
+    try {
+      verified = await verifyUsdtTransaction(network, txHash.trim(), wallet, fetcher);
+    } catch (error) {
+      res.status(422).json({
+        error: 'payment_not_verified',
+        message: error instanceof Error ? error.message : 'Unable to verify this transaction.',
+      });
+      return;
+    }
+
+    const price = tier === 'pro' ? env.priceProUsd : env.priceMaxUsd;
+    if (Number(verified.amount) + 1e-8 < price) {
+      res.status(422).json({
+        error: 'insufficient_payment',
+        message: `Verified transfer is ${verified.amount} USDT; ${tier.toUpperCase()} requires ${price} USDT.`,
+      });
+      return;
+    }
+
+    const { data: payment, error: paymentError } = await supabase
+      .from('crypto_payments')
+      .insert({
+        user_id: req.user.id,
+        user_email: req.user.email,
+        tier,
+        network,
+        tx_hash: txHash.trim().toLowerCase(),
+        amount_usdt: verified.amount,
+        recipient_wallet: verified.recipient,
+        confirmations: verified.confirmations,
+        status: 'confirmed',
+      })
+      .select('id')
+      .single<{ id: string }>();
+
+    if (paymentError || !payment) {
+      if (paymentError?.code === '23505') {
+        res.status(409).json({ error: 'transaction_already_used', message: 'This transaction has already been submitted.' });
+        return;
+      }
+      res.status(500).json({ error: 'payment_record_failed', message: 'The transfer was verified but could not be recorded. Contact support before submitting it again.' });
+      return;
+    }
+
+    const { data: profile, error: profileReadError } = await supabase
+      .from('profiles')
+      .select('plan_expires_at')
+      .eq('id', req.user.id)
+      .maybeSingle<{ plan_expires_at: string | null }>();
+    if (profileReadError) {
+      await supabase.from('crypto_payments').update({ status: 'activation_pending' }).eq('id', payment.id);
+      res.status(500).json({ error: 'activation_pending', message: 'Payment verified. Subscription activation needs support review.' });
+      return;
+    }
+
+    const currentExpiry = profile?.plan_expires_at ? Date.parse(profile.plan_expires_at) : NaN;
+    const startsAt = Number.isFinite(currentExpiry) && currentExpiry > now().getTime()
+      ? new Date(currentExpiry)
+      : now();
+    const expiresAt = new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { error: updateError } = await supabase
+      .from('profiles')
+      .update({ plan: tier, plan_expires_at: expiresAt })
+      .eq('id', req.user.id);
+    if (updateError) {
+      await supabase.from('crypto_payments').update({ status: 'activation_pending' }).eq('id', payment.id);
+      res.status(500).json({ error: 'activation_pending', message: 'Payment verified. Subscription activation needs support review.' });
+      return;
+    }
+
+    await supabase.from('user_audit_log').insert({
+      user_id: req.user.id,
+      user_email: req.user.email,
+      event_type: 'crypto_subscription_payment',
+      plan: tier,
+      amount_minor: Math.round(Number(verified.amount) * 100),
+      currency: 'USDT',
+      payment_id: txHash.trim().toLowerCase(),
+      subscription_id: payment.id,
+      status: 'confirmed',
+      metadata: { network, confirmations: verified.confirmations, recipient: verified.recipient },
+    });
+    clearProfileCache(req.user.id);
+    res.json({ ok: true, tier, expiresAt, amount: verified.amount, network });
+  });
+
+  return router;
+}
