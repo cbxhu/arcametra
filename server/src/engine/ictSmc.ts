@@ -612,6 +612,30 @@ export function getMinimumTargetDistance(symbol: string, timeframe: string): num
   return null;
 }
 
+/**
+ * Volatility-adjust the minimum opposing-liquidity excursion using the ATR
+ * of the selected chart timeframe. Gold uses a wider M1 multiple and a
+ * timeframe-native M15 multiple; crypto retains its existing capped rule
+ * until its own historical replay is calibrated.
+ */
+export function getVolatilityAdjustedMinimumTargetDistance(
+  symbol: string,
+  timeframe: string,
+  atr: number,
+): number | null {
+  const base = getMinimumTargetDistance(symbol, timeframe);
+  if (base === null) return null;
+  if (!Number.isFinite(atr) || atr <= 0) return base;
+
+  const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  if (normalized === 'XAUUSD') {
+    const multiple = timeframe === '1m' ? 4 : timeframe === '15m' ? 2 : 0;
+    return multiple > 0 ? Math.max(base, atr * multiple) : base;
+  }
+
+  return Math.max(base, Math.min(base * 2, atr * 6));
+}
+
 function buildSetup(
   symbol: string,
   timeframe: string,
@@ -701,13 +725,10 @@ function buildSetup(
   const localCandidates = localOpposing.filter((level) => !level.swept);
   const htfCandidates = higherTimeframeOpposing.filter((level) => !level.swept);
 
-  // Require a volatility-aware minimum excursion. Gold 1m now has a higher
-  // baseline; ATR can raise either timeframe's floor in active regimes.
+  // Use the selected timeframe's own ATR so volatile Gold regimes do not
+  // get flattened by a fixed 2x-baseline cap.
   const atr = averageTrueRange(candles, 14);
-  const baseMinimum = getMinimumTargetDistance(symbol, timeframe) ?? 0;
-  const minimumTargetDistance = baseMinimum > 0 && atr > 0
-    ? Math.max(baseMinimum, Math.min(baseMinimum * 2, atr * 6))
-    : baseMinimum;
+  const minimumTargetDistance = getVolatilityAdjustedMinimumTargetDistance(symbol, timeframe, atr) ?? 0;
   const isValidTarget = (level: InternalLiquidity) => {
     const distance = Math.abs(level.price - entry);
     return distance >= minimumTargetDistance && distance / risk >= 2;
