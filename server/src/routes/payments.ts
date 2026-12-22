@@ -185,6 +185,20 @@ function walletFor(network: UsdtNetwork): string {
   return env.usdtTrc20Wallet;
 }
 
+async function activateCryptoPayment(
+  supabase: SupabaseClient,
+  paymentId: string,
+): Promise<{ status: 'activated'; expires_at: string }> {
+  const { data, error } = await supabase.rpc('activate_crypto_subscription', {
+    p_payment_id: paymentId,
+  });
+  if (error) throw new Error(error.message || 'Subscription activation failed.');
+  if (!data || data.status !== 'activated' || typeof data.expires_at !== 'string') {
+    throw new Error('Subscription activation returned an invalid result.');
+  }
+  return data as { status: 'activated'; expires_at: string };
+}
+
 export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
   const router = express.Router();
   const supabase = deps.supabase ?? getSupabaseAdmin();
@@ -270,6 +284,64 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
     res.status(503).json({ error: 'invoice_amount_unavailable', message: 'Unable to reserve a unique payment amount. Please retry.' });
   });
 
+  router.post('/payments/activation/retry', async (req: AuthenticatedRequest, res) => {
+    if (!supabase || !req.user) {
+      res.status(503).json({ error: 'payments_unavailable' });
+      return;
+    }
+    const { paymentId } = req.body as { paymentId?: unknown };
+    if (typeof paymentId !== 'string' || paymentId.length > 64) {
+      res.status(400).json({ error: 'invalid_payment', message: 'Payment reference is invalid.' });
+      return;
+    }
+    const { data: payment, error: paymentReadError } = await supabase
+      .from('crypto_payments')
+      .select('id, user_id, tier, network, amount_usdt, tx_hash, confirmations, recipient_wallet, status')
+      .eq('id', paymentId)
+      .eq('user_id', req.user.id)
+      .maybeSingle<{ id: string; user_id: string; tier: PaidTier; network: UsdtNetwork; amount_usdt: string; tx_hash: string; confirmations: number; recipient_wallet: string; status: string }>();
+    if (paymentReadError) {
+      res.status(500).json({ error: 'payment_lookup_failed', message: 'Unable to load this payment.' });
+      return;
+    }
+    if (!payment) {
+      res.status(404).json({ error: 'payment_not_found', message: 'Payment record not found.' });
+      return;
+    }
+    if (payment.status === 'activated') {
+      const { data: profile } = await supabase.from('profiles').select('plan_expires_at').eq('id', req.user.id).maybeSingle<{ plan_expires_at: string | null }>();
+      res.json({ ok: true, tier: payment.tier, expiresAt: profile?.plan_expires_at ?? null, alreadyActive: true });
+      return;
+    }
+    if (payment.status !== 'activation_pending' && payment.status !== 'confirmed') {
+      res.status(409).json({ error: 'payment_not_pending', message: 'This payment is not awaiting activation.' });
+      return;
+    }
+    try {
+      const activation = await activateCryptoPayment(supabase, payment.id);
+      await supabase.from('user_audit_log').insert({
+        user_id: req.user.id,
+        user_email: req.user.email,
+        event_type: 'crypto_subscription_payment',
+        plan: payment.tier,
+        amount_minor: Math.round(Number(payment.amount_usdt) * 100),
+        currency: 'USDT',
+        payment_id: payment.tx_hash,
+        subscription_id: payment.id,
+        status: 'confirmed',
+        metadata: { network: payment.network, confirmations: payment.confirmations, recipient: payment.recipient_wallet, activation_retry: true },
+      });
+      clearProfileCache(req.user.id);
+      res.json({ ok: true, tier: payment.tier, expiresAt: activation.expires_at });
+    } catch {
+      res.status(202).json({
+        error: 'activation_pending',
+        paymentId: payment.id,
+        message: 'Your payment remains verified. Activation is still pending; please retry shortly. Do not send another payment.',
+      });
+    }
+  });
+
   router.post('/payments/verify', async (req: AuthenticatedRequest, res) => {
     if (!supabase || !req.user) {
       res.status(503).json({ error: 'payments_unavailable' });
@@ -348,7 +420,7 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
         amount_usdt: verified.amount,
         recipient_wallet: verified.recipient,
         confirmations: verified.confirmations,
-        status: 'confirmed',
+        status: 'activation_pending',
       })
       .select('id')
       .single<{ id: string }>();
@@ -362,34 +434,19 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       return;
     }
 
-    await supabase.from('crypto_payment_invoices').update({ status: 'paid' }).eq('id', invoice.id).in('status', ['pending', 'expired']);
-
-    const { data: profile, error: profileReadError } = await supabase
-      .from('profiles')
-      .select('plan, plan_expires_at')
-      .eq('id', req.user.id)
-      .maybeSingle<{ plan: string; plan_expires_at: string | null }>();
-    if (profileReadError) {
-      await supabase.from('crypto_payments').update({ status: 'activation_pending' }).eq('id', payment.id);
-      res.status(500).json({ error: 'activation_pending', message: 'Payment verified. Subscription activation needs support review.' });
+    let activation: { expires_at: string };
+    try {
+      activation = await activateCryptoPayment(supabase, payment.id);
+    } catch {
+      res.status(202).json({
+        error: 'activation_pending',
+        paymentId: payment.id,
+        message: 'Payment verified. Subscription activation is pending. You do not need to pay again; retry activation below.',
+      });
       return;
     }
 
-    const currentExpiry = profile?.plan_expires_at ? Date.parse(profile.plan_expires_at) : NaN;
-    const startsAt = profile?.plan === invoice.tier && Number.isFinite(currentExpiry) && currentExpiry > now().getTime()
-      ? new Date(currentExpiry)
-      : now();
-    const expiresAt = new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    const { error: updateError } = await supabase
-      .from('profiles')
-      .update({ plan: invoice.tier, plan_expires_at: expiresAt })
-      .eq('id', req.user.id);
-    if (updateError) {
-      await supabase.from('crypto_payments').update({ status: 'activation_pending' }).eq('id', payment.id);
-      res.status(500).json({ error: 'activation_pending', message: 'Payment verified. Subscription activation needs support review.' });
-      return;
-    }
-
+    const expiresAt = activation.expires_at;
     await supabase.from('user_audit_log').insert({
       user_id: req.user.id,
       user_email: req.user.email,
