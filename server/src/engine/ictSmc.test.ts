@@ -238,7 +238,7 @@ test('generates qualified long setup (sweep -> CHoCH -> discount FVG -> TP at op
   const setup = res.setups[0];
   assert.equal(setup.direction, 'long');
   assert.equal(setup.entry, 102.5);
-  assert.equal(setup.stop, 94);
+  assert.ok(setup.stop < 94, 'long invalidation must sit beyond the structural sweep extreme');
   assert.deepEqual(setup.targets, [125]);
   assert.ok(setup.rr >= 2);
 });
@@ -270,7 +270,7 @@ test('generates qualified short setup and rejects setups with RR < 2', () => {
   assert.equal(shortRes.trend, 'bearish');
   assert.equal(shortRes.setups.length, 1);
   assert.equal(shortRes.setups[0].direction, 'short');
-  assert.equal(shortRes.setups[0].stop, 104);
+  assert.ok(shortRes.setups[0].stop > 104, 'short invalidation must sit beyond the structural sweep extreme');
   assert.deepEqual(shortRes.setups[0].targets, [70]);
   assert.ok(shortRes.setups[0].rr >= 2);
 
