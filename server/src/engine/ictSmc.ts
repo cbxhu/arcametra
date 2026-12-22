@@ -1020,9 +1020,14 @@ function buildSetup(
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
 
   const direction: Direction = trend === 'bullish' ? 'long' : 'short';
-  const choch = [...structure]
-    .reverse()
-    .find((event) => event.type === 'CHoCH' && event.direction === direction);
+  let choch: InternalStructure | undefined;
+  for (let i = structure.length - 1; i >= 0; i -= 1) {
+    const event = structure[i];
+    if (event.type === 'CHoCH' && event.direction === direction) {
+      choch = event;
+      break;
+    }
+  }
   if (!choch || currentIndex - choch.eventIndex > 12) return [];
   // MSS must be a genuine impulse, not a marginal close through a swing.
   if (!isDisplacementCandle(candles, choch.eventIndex, direction)) return [];
@@ -1037,19 +1042,21 @@ function buildSetup(
     .sort((a, b) => (b.sweptIndex ?? -1) - (a.sweptIndex ?? -1))[0];
   if (!sweep || sweep.sweptIndex === null) return [];
 
-  const candidateZones = [...zones]
-    .reverse()
-    .filter((zone) => {
-      if (zone.direction !== direction || zone.mitigated) return false;
-      if (zone.formedIndex < sweep.sweptIndex!) return false;
-      const inHalf =
-        direction === 'long' ? zone.bottom <= equilibrium : zone.top >= equilibrium;
-      if (!inHalf) return false;
-      // Ensure price has not already invalidated the zone beyond its far boundary
-      return direction === 'long' ? last.close >= zone.bottom : last.close <= zone.top;
-    });
-
-  const zone = candidateZones[0];
+  let zone: InternalZone | undefined;
+  for (let i = zones.length - 1; i >= 0; i -= 1) {
+    const candidate = zones[i];
+    if (candidate.direction !== direction || candidate.mitigated ||
+        candidate.formedIndex < sweep.sweptIndex!) continue;
+    const inHalf = direction === 'long'
+      ? candidate.bottom <= equilibrium
+      : candidate.top >= equilibrium;
+    if (!inHalf) continue;
+    // Ensure price has not already invalidated the zone beyond its far boundary.
+    if (direction === 'long' ? last.close >= candidate.bottom : last.close <= candidate.top) {
+      zone = candidate;
+      break;
+    }
+  }
   if (!zone) return [];
 
   const entry =
@@ -1059,13 +1066,15 @@ function buildSetup(
         ? zone.top
         : zone.bottom;
 
-  const recentStopSwing = [...points]
-    .reverse()
-    .find(
-      (point) =>
-        point.kind === (direction === 'long' ? 'low' : 'high') &&
-        point.confirmedIndex <= choch.eventIndex,
-    );
+  let recentStopSwing: Swing | undefined;
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const point = points[i];
+    if (point.kind === (direction === 'long' ? 'low' : 'high') &&
+        point.confirmedIndex <= choch.eventIndex) {
+      recentStopSwing = point;
+      break;
+    }
+  }
 
   const sweepLow = Math.min(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.low));
   const sweepHigh = Math.max(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.high));
