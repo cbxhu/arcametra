@@ -27,6 +27,7 @@ export interface BacktestTrade {
   takeProfit: number;
   direction: 'long' | 'short';
   rr: number;
+  targetSource?: { timeframe: string; classification: 'internal' | 'external'; source?: string };
   outcome: 'win' | 'loss' | 'open';
   exitIndex?: number;
   exitTime?: string;
@@ -145,7 +146,13 @@ export interface BacktestMetrics {
 function simulateTrade(
   candles: EngineCandle[],
   entryIndex: number,
-  setup: { entry: number; stop: number; takeProfit: number; direction: 'long' | 'short' },
+  setup: {
+    entry: number;
+    stop: number;
+    takeProfit: number;
+    direction: 'long' | 'short';
+    targetSource?: BacktestTrade['targetSource'];
+  },
 ): BacktestTrade {
   const entryCandle = candles[entryIndex];
   const entryPrice = setup.entry;
@@ -160,6 +167,7 @@ function simulateTrade(
     stopPrice,
     takeProfit,
     direction,
+    targetSource: setup.targetSource,
     rr: Math.abs((takeProfit - entryPrice) / (entryPrice - stopPrice)),
     outcome: 'open',
   };
@@ -346,6 +354,7 @@ export function runBacktest(
       stop: setup.stop,
       takeProfit: setup.targets[0],
       direction: setup.direction,
+      targetSource: setup.targetSource,
     });
     inTrade = true;
 
