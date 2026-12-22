@@ -550,6 +550,7 @@ export interface LiveSetupRefreshResponse {
   };
   setups: EngineSetup[];
   entryModelCandidates: EntryModelCandidate[];
+  signalCreated?: number;
   confluence?: IctConfluenceOutput;
   chartPatterns?: ChartPatternOutput;
   rejectedSetups: number;
