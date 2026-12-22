@@ -508,3 +508,15 @@ test('15m ignores swept higher-timeframe liquidity and falls back to its own val
   assert.equal(result.setups.length, 1);
   assert.deepEqual(result.setups[0].targets, [125]);
 });
+
+
+test('qualified setup invalidation stays beyond structure with a volatility-aware minimum risk distance', () => {
+  const candles = setupSequence();
+  const output = analyzeIctSmc('XAUUSD', '15m', candles, 1);
+  assert.equal(output.setups.length, 1);
+  const setup = output.setups[0];
+  const atr = averageTrueRange(candles, 14);
+  const risk = setup.entry - setup.stop;
+  assert.ok(setup.stop < setup.entryZone!.bottom);
+  assert.ok(risk >= Math.max(atr * 0.35, Math.abs(setup.entry) * 0.00005));
+});
