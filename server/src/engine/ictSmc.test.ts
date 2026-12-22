@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, getMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -484,10 +484,20 @@ test('1m and 15m select timeframe-native targets when both local and HTF pools q
   assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
 });
 
-test('XAUUSD 1m target floor is increased without changing the 15m or crypto floors', () => {
+test('Gold target floors expand with selected-timeframe ATR without a fixed volatility cap', () => {
   assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 6.5);
   assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '1m', 1), 6.5);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '1m', 2), 8);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '15m', 1), 9.5);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '15m', 9), 18);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '15m', 30), 60);
+});
+
+test('crypto keeps its existing capped ATR target adjustment pending its own replay', () => {
   assert.equal(getMinimumTargetDistance('BTCUSD', '1m'), 4.5);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('BTCUSD', '1m', 1), 6);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('BTCUSD', '1m', 3), 9);
 });
 
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
