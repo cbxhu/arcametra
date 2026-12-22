@@ -732,14 +732,13 @@ function buildSetup(
   const validLocal = localCandidates.filter(qualifies);
   const validHtf = htfCandidates.filter(qualifies);
 
-  // M1 targets its own intraday pools first; M15 targets confirmed 1h pools
-  // first. The other timeframe is only a fallback when its preferred pool
-  // has no valid 2R objective.
-  const preferredCandidates = timeframe === '1m'
-    ? (validLocal.length ? validLocal : validHtf)
-    : timeframe === '15m'
-      ? (validHtf.length ? validHtf : validLocal)
-      : [...validLocal, ...validHtf];
+  // The selected timeframe owns structure, entry and invalidation. For
+  // short-term execution, use the mapped higher-timeframe liquidity pools as
+  // the primary draw (M1: 15m/1h; M15: 1h/4h), falling back to selected-TF
+  // liquidity only when no genuine HTF objective passes distance and 2R.
+  const preferredCandidates = timeframe === '1m' || timeframe === '15m'
+    ? (validHtf.length ? validHtf : validLocal)
+    : [...validLocal, ...validHtf];
   const nextTarget = preferredCandidates
     .sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry))[0];
   if (!nextTarget) return [];
