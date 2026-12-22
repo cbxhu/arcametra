@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyUsdtTransaction } from './payments.js';
+import { toMicroUsdt, verifyUsdtTransaction } from './payments.js';
 
 const wallet = '0x1111111111111111111111111111111111111111';
 const transferTopic = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -73,4 +73,13 @@ test('rejects malformed transaction hashes before making a provider request', as
     /valid EVM transaction hash/,
   );
   assert.equal(called, false);
+});
+
+test('matches invoice amounts at six USDT decimals without floating-point rounding', () => {
+  assert.equal(toMicroUsdt('10.000001'), 10_000_001n);
+  assert.equal(toMicroUsdt('50'), 50_000_000n);
+  assert.equal(toMicroUsdt('10.000001000000'), 10_000_001n);
+  assert.equal(toMicroUsdt('10.000001000001'), null);
+  assert.equal(toMicroUsdt('10.0000011'), null);
+  assert.equal(toMicroUsdt('invalid'), null);
 });
