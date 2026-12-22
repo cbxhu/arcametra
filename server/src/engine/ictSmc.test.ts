@@ -483,6 +483,20 @@ test('1m uses its intraday pool while 15m uses the completed 1h liquidity object
   assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
 });
 
+test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () => {
+  const sequence = setupSequence();
+  const chochTime = sequence[10].ts.getTime();
+  const futurePool = [{
+    price: 135, swept: false, side: 'high' as const,
+    formedAt: new Date(chochTime + 60 * 60_000).toISOString(),
+  }];
+  const result = analyzeIctSmc(
+    'XAUUSD', '15m', sequence, 1, undefined, undefined, futurePool,
+  );
+  assert.equal(result.setups.length, 1);
+  assert.deepEqual(result.setups[0].targets, [125]);
+});
+
 test('15m ignores swept higher-timeframe liquidity and falls back to its own valid pool', () => {
   const sweptExternal = [{
     price: 135, swept: true, side: 'high' as const,
