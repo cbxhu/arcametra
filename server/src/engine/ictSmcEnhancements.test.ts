@@ -241,3 +241,14 @@ test('setup confidence rewards aligned high-volume displacement', () => {
   const confirmed = computeSetupConfidence(setup, longSetupSequence, output);
   assert.equal(confirmed, Math.min(100, baseline + 8));
 });
+
+
+test('closed HTF analysis cache reuses unchanged causal HTF prefixes', () => {
+  const cache = new Map<string, import('./ictSmc.js').EngineOutput>();
+  const uncached = analyzeIctSmcWithHtfBias('BTCUSDT', '15m', longSetupSequence, longSetupSequence, 1);
+  const cachedFirst = analyzeIctSmcWithHtfBias('BTCUSDT', '15m', longSetupSequence, longSetupSequence, 1, undefined, undefined, false, cache);
+  const cachedSecond = analyzeIctSmcWithHtfBias('BTCUSDT', '15m', longSetupSequence, longSetupSequence, 1, undefined, undefined, false, cache);
+  assert.deepEqual(cachedFirst, uncached);
+  assert.deepEqual(cachedSecond, uncached);
+  assert.equal(cache.size, 1);
+});
