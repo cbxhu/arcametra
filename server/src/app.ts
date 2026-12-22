@@ -27,6 +27,7 @@ import { createBacktestRouter, type BacktestRouteDeps } from './routes/backtest.
 import { createSignalOutcomesRouter, type SignalOutcomesRouteDeps } from './routes/signalOutcomes.js';
 import { createMarketOverviewRouter } from './routes/marketOverview.js';
 import { createTelegramBotRouter, createTelegramUserRouter, cleanupExpiredTelegramLinkCodes } from './routes/telegram.js';
+import { createPaymentsRouter, type PaymentsRouteDeps } from './routes/payments.js';
 import { computeAllMarketOverviews } from './services/marketOverview.js';
 import { recordEgress } from './routes/me.js';
 import { takeSupabaseCalls } from './lib/supabaseCounter.js';
@@ -44,6 +45,7 @@ export interface AppOptions {
   candlesDeps?: CandlesRouteDeps;
   adminDeps?: AdminRouteDeps;
   signalOutcomesDeps?: SignalOutcomesRouteDeps;
+  paymentsDeps?: PaymentsRouteDeps;
   notBannedDeps?: {
     checkBanned?: (userId: string) => Promise<{ banned: boolean; reason: string | null }>;
   };
@@ -172,6 +174,7 @@ export function createApp(options: AppOptions = {}) {
   app.use('/api', authMiddleware, notBannedMiddleware);
   app.use('/api', authMiddleware, createCalendarRouter());
   app.use('/api', authMiddleware, createMeRouter(options.meDeps));
+  app.use('/api', authMiddleware, createPaymentsRouter(options.paymentsDeps));
   app.use(
     '/api',
     authMiddleware,
