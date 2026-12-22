@@ -126,9 +126,11 @@ export function analyzeIctSmcWithHtfBias(
     ? analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize)
     : null;
 
-  // Add the next external liquidity layer without allowing unfinished HTF
-  // candles into the selected-timeframe decision. M1 receives 15m + 1h;
-  // M15 receives 1h + 4h. HTF data changes objectives only, never LTF triggers.
+  // Add every pool from each supplied higher timeframe, including both
+  // internal-range liquidity (swings/equal highs-lows) and external-range
+  // liquidity (prior day/week references). Ignore unfinished HTF candles.
+  // M1 receives 15m + 1h; M15 receives 1h + 4h. HTF data changes objectives
+  // only, never selected-timeframe structure, entry or invalidation.
   const additionalLiquidity = additionalHtfContexts.flatMap((context) => {
     const interval = intervalMs[context.timeframe] ?? 0;
     const completed = context.candles.filter((candle) =>
