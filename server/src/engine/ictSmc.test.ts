@@ -491,7 +491,7 @@ test('XAUUSD 1m target floor is increased without changing the 15m or crypto flo
 });
 
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
-  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
+  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 6.5);
   assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
   assert.equal(getMinimumTargetDistance('BTCUSD', '1m'), 4.5);
   assert.equal(getMinimumTargetDistance('ETHUSDT', '15m'), 9.5);
