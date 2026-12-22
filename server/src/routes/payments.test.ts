@@ -83,3 +83,20 @@ test('matches invoice amounts at six USDT decimals without floating-point roundi
   assert.equal(toMicroUsdt('10.0000011'), null);
   assert.equal(toMicroUsdt('invalid'), null);
 });
+
+test('rejects multiple matching EVM transfers instead of combining them', async () => {
+  const transfer = {
+    address: '0xdac17f958d2ee523a2206206994597c13d831ec7',
+    topics: [transferTopic, `0x${'2'.repeat(64)}`, recipientTopic],
+    data: '0x4c4b40',
+  };
+  const responses = [
+    { result: { status: '0x1', blockNumber: '0x10', logs: [transfer, transfer] } },
+    { result: '0x30' },
+  ];
+  const fetcher = (async () => jsonResponse(responses.shift())) as typeof fetch;
+  await assert.rejects(
+    verifyUsdtTransaction('erc20', `0x${'d'.repeat(64)}`, wallet, fetcher),
+    /multiple USDT transfers/,
+  );
+});
