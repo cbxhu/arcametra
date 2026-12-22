@@ -241,3 +241,26 @@ test('setup confidence rewards aligned high-volume displacement', () => {
   const confirmed = computeSetupConfidence(setup, longSetupSequence, output);
   assert.equal(confirmed, Math.min(100, baseline + 8));
 });
+
+test('M15 setup can target a completed 4h liquidity pool when it is the valid HTF objective', () => {
+  const day2 = Date.UTC(2024, 0, 9, 0, 0);
+  const fourHourBase = day2 - 60 * 4 * 60 * 60_000;
+  const fourHourLiquidity: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 120, index === 50 ? 150 : 130, 110, 120, fourHourBase, 240),
+  );
+
+  const output = analyzeIctSmcWithHtfBias(
+    'BTCUSDT',
+    '15m',
+    longSetupSequence,
+    undefined,
+    1,
+    undefined,
+    undefined,
+    false,
+    [{ timeframe: '4h', candles: fourHourLiquidity }],
+  );
+
+  assert.equal(output.setups.length, 1);
+  assert.equal(output.setups[0].targets[0], 150);
+});
