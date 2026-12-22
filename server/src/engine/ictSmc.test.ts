@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, IncrementalIctReplayState, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -519,4 +519,30 @@ test('minimum target distances are enforced only for XAUUSD and crypto pairs on 
   assert.equal(getMinimumTargetDistance('EURUSD', '1m'), null);
   assert.equal(getMinimumTargetDistance('USOIL', '15m'), null);
   assert.equal(getMinimumTargetDistance('BTCUSD', '1h'), null);
+});
+
+
+test('incremental swing and structure state matches full-history analysis at every candle', () => {
+  const candles: EngineCandle[] = Array.from({ length: 240 }, (_, index) => {
+    const close = 1900 + Math.sin(index / 4) * 8 + Math.sin(index / 17) * 13 + index * 0.025;
+    return {
+      ts: new Date(Date.UTC(2026, 1, 1) + index * 60_000),
+      open: close - Math.sin(index) * 1.4,
+      high: close + 1 + Math.abs(Math.sin(index / 2)) * 2,
+      low: close - 1 - Math.abs(Math.cos(index / 3)) * 2,
+      close,
+      volume: 100 + index % 23,
+    };
+  });
+  const state = new IncrementalIctReplayState(3);
+  for (let index = 0; index < candles.length; index += 1) {
+    const context = state.update(candles[index]);
+    const prefix = candles.slice(0, index + 1);
+    const expected = analyzeIctSmc('XAUUSD', '1m', prefix, 3);
+    const actual = analyzeIctSmc('XAUUSD', '1m', prefix, 3, undefined, undefined, [], context);
+    assert.deepEqual(actual.structure, expected.structure, `structure mismatch at candle ${index}`);
+    assert.equal(actual.trend, expected.trend, `trend mismatch at candle ${index}`);
+    assert.deepEqual(actual.zones, expected.zones, `zones mismatch at candle ${index}`);
+    assert.deepEqual(actual.liquidity, expected.liquidity, `liquidity mismatch at candle ${index}`);
+  }
 });
