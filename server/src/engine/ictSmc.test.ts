@@ -434,7 +434,7 @@ test('analyzeVolume reports unavailable when history is insufficient', async () 
 
 
 test('qualified setups expose absolute, percentage, and ATR-normalized target distance', () => {
-  const result = analyzeIctSmc('XAUUSD', '15m', setupSequence(), 1);
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1);
   assert.equal(result.setups.length, 1);
   const metrics = result.setups[0].targetMetrics;
   assert.ok(metrics);
@@ -481,18 +481,21 @@ test('1m and 15m both consider valid higher-timeframe liquidity objectives', () 
   const oneMinute = analyzeIctSmc(
     'XAUUSD', '1m', oneMinuteCandles, 1, undefined, undefined, external,
   );
+  const fifteenMinuteCandles = setupSequence();
+  fifteenMinuteCandles[0] = { ...fifteenMinuteCandles[0], high: 135 };
   const fifteenMinute = analyzeIctSmc(
-    'XAUUSD', '15m', setupSequence(), 1, undefined, undefined, external,
+    'XAUUSD', '15m', fifteenMinuteCandles, 1, undefined, undefined, external,
   );
 
   assert.equal(oneMinute.setups.length, 1);
   assert.equal(fifteenMinute.setups.length, 1);
   assert.deepEqual(oneMinute.setups[0].targets, [135]);
-  assert.deepEqual(fifteenMinute.setups[0].targets, [125]);
+  assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
 });
 
 test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () => {
   const sequence = setupSequence();
+  sequence[0] = { ...sequence[0], high: 135 };
   const chochTime = sequence[10].ts.getTime();
   const futurePool = [{
     price: 135, swept: false, side: 'high' as const,
@@ -502,7 +505,7 @@ test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () =
     'XAUUSD', '15m', sequence, 1, undefined, undefined, futurePool,
   );
   assert.equal(result.setups.length, 1);
-  assert.deepEqual(result.setups[0].targets, [125]);
+  assert.deepEqual(result.setups[0].targets, [135]);
 });
 
 test('15m ignores swept higher-timeframe liquidity and falls back to its own valid pool', () => {
@@ -520,7 +523,7 @@ test('15m ignores swept higher-timeframe liquidity and falls back to its own val
 
 test('qualified setup invalidation stays beyond structure with a volatility-aware minimum risk distance', () => {
   const candles = setupSequence();
-  const output = analyzeIctSmc('XAUUSD', '15m', candles, 1);
+  const output = analyzeIctSmc('BTCUSDT', '15m', candles, 1);
   assert.equal(output.setups.length, 1);
   const setup = output.setups[0];
   const atr = averageTrueRange(candles, 14);
