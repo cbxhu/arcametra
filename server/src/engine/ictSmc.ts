@@ -602,9 +602,27 @@ export function getMinimumTargetDistance(symbol: string, timeframe: string): num
   const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
   const isCryptoPair = /^(BTC|ETH|BNB|XRP|SOL|DOGE|ADA|TRX|AVAX|LINK|TON|SHIB|DOT|LTC|BCH|NEAR|UNI|ATOM|APT|ARB)(USD|USDT|USDC|BUSD)$/.test(normalized);
   if (normalized !== 'XAUUSD' && !isCryptoPair) return null;
-  if (timeframe === '1m') return 4.5;
+  if (timeframe === '1m') return normalized === 'XAUUSD' ? 6.5 : 4.5;
   if (timeframe === '15m') return 9.5;
   return null;
+}
+
+/** Use the selected chart timeframe's ATR so M1 and M15 do not share a fixed target floor. */
+export function getVolatilityAdjustedMinimumTargetDistance(
+  symbol: string,
+  timeframe: string,
+  atr: number,
+): number | null {
+  const base = getMinimumTargetDistance(symbol, timeframe);
+  if (base === null) return null;
+  if (!Number.isFinite(atr) || atr <= 0) return base;
+
+  const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  if (normalized === 'XAUUSD') {
+    const multiple = timeframe === '1m' ? 4 : timeframe === '15m' ? 2 : 0;
+    return multiple > 0 ? Math.max(base, atr * multiple) : base;
+  }
+  return Math.max(base, Math.min(base * 2, atr * 6));
 }
 
 function buildSetup(
@@ -617,6 +635,7 @@ function buildSetup(
   liquidity: InternalLiquidity[],
   structure: InternalStructure[],
   equilibrium: number | null,
+  externalLiquidity: EngineLiquidity[] = [],
 ): EngineSetup[] {
   const last = candles.at(-1);
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
@@ -681,28 +700,42 @@ function buildSetup(
   if (!Number.isFinite(risk) || risk <= 0) return [];
 
   const opposingSide: 'high' | 'low' = direction === 'long' ? 'high' : 'low';
-  const allOpposing = liquidity.filter((level) => {
-    if (level.side !== opposingSide) return false;
-    if (level.formedIndex > choch.eventIndex) return false;
-    return direction === 'long' ? level.price > entry : level.price < entry;
-  });
+  const isBeyondEntry = (price: number) =>
+    direction === 'long' ? price > entry : price < entry;
 
-  const poolOpposing = allOpposing.filter((level) => level.source !== 'swing');
-  const opposingCandidates = poolOpposing.length > 0 ? poolOpposing : allOpposing;
+  const localCandidates = liquidity.filter((level) =>
+    level.side === opposingSide &&
+    level.formedIndex <= choch.eventIndex &&
+    !level.swept &&
+    isBeyondEntry(level.price),
+  );
+  const htfCandidates = externalLiquidity.filter((level) =>
+    level.side === opposingSide &&
+    !level.swept &&
+    Number.isFinite(level.price) &&
+    isBeyondEntry(level.price),
+  );
 
-  const opposingTargets = opposingCandidates.sort((a, b) => {
-    if (a.swept !== b.swept) return a.swept ? 1 : -1;
-    return direction === 'long' ? a.price - b.price : b.price - a.price;
-  });
-
-  // Use the nearest opposing liquidity pool that meets both the timeframe's
-  // minimum target distance and the structural 2R requirement. Never stretch
-  // a target through empty price space; if no real pool qualifies, reject it.
-  const minimumTargetDistance = getMinimumTargetDistance(symbol, timeframe) ?? 0;
-  const nextTarget = opposingTargets.find((level) => {
+  const atr = averageTrueRange(candles, 14);
+  const minimumTargetDistance =
+    getVolatilityAdjustedMinimumTargetDistance(symbol, timeframe, atr) ?? 0;
+  const qualifies = (level: { price: number }) => {
     const rewardDistance = Math.abs(level.price - entry);
     return rewardDistance >= minimumTargetDistance && rewardDistance / risk >= 2;
-  });
+  };
+  const validLocal = localCandidates.filter(qualifies);
+  const validHtf = htfCandidates.filter(qualifies);
+
+  // M1 targets its own intraday pools first; M15 targets confirmed 1h pools
+  // first. The other timeframe is only a fallback when its preferred pool
+  // has no valid 2R objective.
+  const preferredCandidates = timeframe === '1m'
+    ? (validLocal.length ? validLocal : validHtf)
+    : timeframe === '15m'
+      ? (validHtf.length ? validHtf : validLocal)
+      : [...validLocal, ...validHtf];
+  const nextTarget = preferredCandidates
+    .sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry))[0];
   if (!nextTarget) return [];
 
   const reward = Math.abs(nextTarget.price - entry);
@@ -720,9 +753,7 @@ function buildSetup(
       targetMetrics: {
         absolute: roundPrice(reward),
         percent: roundPrice((reward / Math.abs(entry)) * 100),
-        atrMultiple: averageTrueRange(candles) > 0
-          ? roundPrice(reward / averageTrueRange(candles))
-          : null,
+        atrMultiple: atr > 0 ? roundPrice(reward / atr) : null,
       },
       rr,
       confidence: 80,
@@ -821,6 +852,7 @@ export function analyzeIctSmc(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
+  externalLiquidity: EngineLiquidity[] = [],
 ): EngineOutput {
   const candles = [...input]
     .filter(
@@ -881,6 +913,7 @@ export function analyzeIctSmc(
     internalLiquidity,
     internalStructure,
     dealingRange?.equilibrium ?? null,
+    externalLiquidity,
   );
 
   // ---- News layer ----
