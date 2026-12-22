@@ -187,13 +187,15 @@ test('model targets use the nearest unswept annotated HTF liquidity pool and exp
     ...emptyOutput,
     targetLiquidity: [
       { price: 9.8, swept: false, side: 'low', timeframe: '1h', classification: 'internal', source: 'swing' },
+      { price: 9.3, swept: false, side: 'high', timeframe: '4h', classification: 'internal', source: 'swing' },
       { price: 9.2, swept: false, side: 'low', timeframe: '4h', classification: 'external', source: 'pdl' },
     ],
   };
   const candidate = scanEntryModels(candles, output)
     .find((item) => item.model === 'turtle_soup' && item.direction === 'short');
   assert.ok(candidate);
-  // The nearest 1h pool is less than 2R; the farther 4h pool is selected.
+  // The nearest 1h pool is less than 2R, and the 4h high-side pool is not a
+  // valid target for a short. The farther opposing 4h low-side pool is selected.
   assert.equal(candidate.target, 9.2);
   assert.deepEqual(candidate.targetSource, {
     timeframe: '4h',
