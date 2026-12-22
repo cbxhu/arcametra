@@ -544,6 +544,7 @@ test('incremental swing and structure state matches full-history analysis at eve
     assert.equal(actual.trend, expected.trend, `trend mismatch at candle ${index}`);
     assert.deepEqual(actual.zones, expected.zones, `zones mismatch at candle ${index}`);
     assert.deepEqual(actual.liquidity, expected.liquidity, `liquidity mismatch at candle ${index}`);
+    assert.deepEqual(actual.setups, expected.setups, `setup mismatch at candle ${index}`);
     assert.deepEqual(
       actual.levels.filter((level) => level.type === 'equilibrium'),
       expected.levels.filter((level) => level.type === 'equilibrium'),
