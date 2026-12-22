@@ -327,6 +327,7 @@ function findStructure(
 export interface IncrementalIctReplayContext {
   swings: Swing[];
   structure: InternalStructure[];
+  zones: InternalZone[];
   trend: EngineOutput['trend'];
 }
 
@@ -334,6 +335,8 @@ export class IncrementalIctReplayState {
   private readonly candles: EngineCandle[] = [];
   private readonly swings: Swing[] = [];
   private readonly events: InternalStructure[] = [];
+  private readonly zones: InternalZone[] = [];
+  private readonly seenObKeys = new Set<string>();
   private lastHigh: Swing | undefined;
   private lastLow: Swing | undefined;
   private recentHigh: Swing | undefined;
@@ -408,11 +411,65 @@ export class IncrementalIctReplayState {
       if (point.kind === 'high') this.lastHigh = point;
       else this.lastLow = point;
     }
+
+    // Existing zones can only become mitigated on a candle after formation.
+    for (const zone of this.zones) {
+      if (zone.mitigated) continue;
+      if ((zone.direction === 'long' && candle.low <= zone.bottom) ||
+          (zone.direction === 'short' && candle.high >= zone.top)) {
+        zone.mitigated = true;
+      }
+    }
+
+    // FVGs become knowable on their third candle.
+    if (i >= 2) {
+      const first = this.candles[i - 2];
+      if (first.high < candle.low) {
+        this.zones.push({
+          type: 'fvg', top: roundPrice(candle.low), bottom: roundPrice(first.high),
+          direction: 'long', mitigated: false, startTs: first.ts.toISOString(), formedIndex: i,
+        });
+      } else if (first.low > candle.high) {
+        this.zones.push({
+          type: 'fvg', top: roundPrice(first.low), bottom: roundPrice(candle.high),
+          direction: 'short', mitigated: false, startTs: first.ts.toISOString(), formedIndex: i,
+        });
+      }
+    }
+
+    // Match findZones' first opposite candle search for each new BOS/CHoCH.
+    const latestEvent = this.events.at(-1);
+    if (latestEvent?.eventIndex === i) {
+      for (let j = i - 1; j >= Math.max(0, i - 12); j -= 1) {
+        const candidate = this.candles[j];
+        const opposite = latestEvent.direction === 'long'
+          ? candidate.close < candidate.open
+          : candidate.close > candidate.open;
+        if (!opposite) continue;
+        const startTs = candidate.ts.toISOString();
+        const key = `${latestEvent.direction}:${startTs}`;
+        if (!this.seenObKeys.has(key)) {
+          this.seenObKeys.add(key);
+          this.zones.push({
+            type: 'ob',
+            top: roundPrice(Math.max(candidate.open, candidate.close)),
+            bottom: roundPrice(Math.min(candidate.open, candidate.close)),
+            direction: latestEvent.direction,
+            mitigated: false,
+            startTs,
+            formedIndex: i,
+          });
+        }
+        break;
+      }
+    }
+    this.zones.sort((a, b) => a.formedIndex - b.formedIndex);
+    if (this.zones.length > 24) this.zones.splice(0, this.zones.length - 24);
     return this.snapshot();
   }
 
   snapshot(): IncrementalIctReplayContext {
-    return { swings: this.swings, structure: this.events, trend: this.trend };
+    return { swings: this.swings, structure: this.events, zones: this.zones, trend: this.trend };
   }
 
   get candleCount(): number {
@@ -1066,7 +1123,7 @@ export function analyzeIctSmc(
     ? { events: incrementalContext.structure, trend: incrementalContext.trend }
     : findStructure(candles, points);
   const { events: internalStructure, trend } = structureResult;
-  const internalZones = findZones(candles, internalStructure);
+  const internalZones = incrementalContext?.zones ?? findZones(candles, internalStructure);
   const internalLiquidity = findLiquidity(candles, points, tolerance);
   const dealingRange = computeDealingRange(candles, points);
 
