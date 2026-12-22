@@ -175,3 +175,28 @@ test('XAUUSD M1 entry-model candidates cannot advertise sub-floor profit targets
   assert.equal(candidate.target, null);
   assert.match(candidate.reasons.join(' '), /minimum-distance and 2R requirements/);
 });
+
+
+test('model targets use the nearest unswept annotated HTF liquidity pool and expose its provenance', () => {
+  const candles = [
+    candle(0, 8, 10, 7, 9),
+    candle(1, 9, 9.5, 7.5, 8),
+    candle(2, 8, 11, 7.8, 9.5),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    targetLiquidity: [
+      { price: 9.8, swept: false, side: 'low', timeframe: '1h', classification: 'internal', source: 'swing' },
+      { price: 9.2, swept: false, side: 'low', timeframe: '4h', classification: 'external', source: 'pdl' },
+    ],
+  };
+  const candidate = scanEntryModels(candles, output)
+    .find((item) => item.model === 'turtle_soup' && item.direction === 'short');
+  assert.ok(candidate);
+  assert.equal(candidate.target, 9.8);
+  assert.deepEqual(candidate.targetSource, {
+    timeframe: '1h',
+    classification: 'internal',
+    source: 'swing',
+  });
+});
