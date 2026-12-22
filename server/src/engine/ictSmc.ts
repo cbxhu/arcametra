@@ -206,16 +206,23 @@ function isDisplacementCandle(candles: EngineCandle[], index: number, direction:
 }
 
 export function averageTrueRange(candles: EngineCandle[], period = 14): number {
-  if (candles.length < 2) return 0;
-  const ranges = candles.slice(1).map((candle, index) =>
-    Math.max(
+  if (candles.length < 2 || period <= 0) return 0;
+  // ATR is a trailing window; calculating every historical true range before
+  // slicing the last N values made every replay candle pay O(history) cost.
+  const firstIndex = Math.max(1, candles.length - Math.floor(period));
+  let total = 0;
+  let count = 0;
+  for (let i = firstIndex; i < candles.length; i += 1) {
+    const candle = candles[i];
+    const previousClose = candles[i - 1].close;
+    total += Math.max(
       candle.high - candle.low,
-      Math.abs(candle.high - candles[index].close),
-      Math.abs(candle.low - candles[index].close),
-    ),
-  );
-  const recent = ranges.slice(-period);
-  return recent.reduce((sum, value) => sum + value, 0) / recent.length;
+      Math.abs(candle.high - previousClose),
+      Math.abs(candle.low - previousClose),
+    );
+    count += 1;
+  }
+  return count ? total / count : 0;
 }
 
 function getTolerance(candles: EngineCandle[]): number {
