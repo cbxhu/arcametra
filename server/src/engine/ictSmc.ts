@@ -469,10 +469,23 @@ function computePeriodHighLow(
 /**
  * Detects equal highs/lows, previous day/week high & low, and liquidity sweeps.
  */
+const LIQUIDITY_LOOKBACK_CANDLES = 1000;
+
 function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: number): InternalLiquidity[] {
   const candidates: InternalLiquidity[] = [];
+  // Restrict liquidity pools and sweep checks to the most recent 1,000 bars.
+  // Keep swing indices in the full-candle coordinate system for setup building.
+  const offset = Math.max(0, candles.length - LIQUIDITY_LOOKBACK_CANDLES);
+  const lookbackCandles = candles.slice(offset);
+  const lookbackPoints = points
+    .filter((point) => point.index >= offset)
+    .map((point) => ({
+      ...point,
+      index: point.index - offset,
+      confirmedIndex: point.confirmedIndex - offset,
+    }));
 
-  const clusters = clusterSwings(points, tolerance);
+  const clusters = clusterSwings(lookbackPoints, tolerance);
   for (const cluster of clusters) {
     if (cluster.count >= 2) {
       candidates.push({
@@ -486,14 +499,14 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  const prevDay = computePeriodHighLow(candles, (ts) => ts.toISOString().slice(0, 10));
+  const prevDay = computePeriodHighLow(lookbackCandles, (ts) => ts.toISOString().slice(0, 10));
   if (prevDay) {
     candidates.push(
       {
         price: prevDay.prevHigh,
         swept: false,
         side: 'high',
-        formedIndex: prevDay.currentStartIndex - 1,
+        formedIndex: offset + prevDay.currentStartIndex - 1,
         sweptIndex: null,
         source: 'pdh',
       },
@@ -508,14 +521,14 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     );
   }
 
-  const prevWeek = computePeriodHighLow(candles, getIsoWeekKey);
+  const prevWeek = computePeriodHighLow(lookbackCandles, getIsoWeekKey);
   if (prevWeek) {
     candidates.push(
       {
         price: prevWeek.prevHigh,
         swept: false,
         side: 'high',
-        formedIndex: prevWeek.currentStartIndex - 1,
+        formedIndex: offset + prevWeek.currentStartIndex - 1,
         sweptIndex: null,
         source: 'pwh',
       },
@@ -531,7 +544,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
   }
 
   // Include distinct swing highs/lows so short series or single swings remain represented
-  for (const point of points) {
+  for (const point of lookbackPoints) {
     const exists = candidates.some(
       (level) => level.side === point.kind && Math.abs(level.price - point.price) <= tolerance,
     );
@@ -540,7 +553,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         price: roundPrice(point.price),
         swept: false,
         side: point.kind,
-        formedIndex: point.confirmedIndex,
+        formedIndex: offset + point.confirmedIndex,
         sweptIndex: null,
         source: 'swing',
       });
@@ -548,7 +561,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
   }
 
   for (const level of candidates) {
-    for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
+    for (let i = Math.max(offset, level.formedIndex + 1); i < candles.length; i += 1) {
       const c = candles[i];
       const isSweep =
         level.side === 'high'
