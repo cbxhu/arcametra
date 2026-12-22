@@ -363,5 +363,42 @@ export function scanEntryModels(
     }
     return { ...candidate, status, score: Math.max(0, Math.min(100, candidate.score + adjustment)), reasons };
   });
-  return ranked.sort((a, b) => b.score - a.score);
+  // Entry-model candidates use a separate target selector from the primary ICT
+  // setup builder. Apply the same XAUUSD timeframe-native target floor here so
+  // a pattern candidate cannot advertise a sub-dollar M1 objective.
+  const trueRanges = bars.slice(1).map((bar, index) => Math.max(
+    bar.high - bar.low,
+    Math.abs(bar.high - bars[index].close),
+    Math.abs(bar.low - bars[index].close),
+  ));
+  const recentRanges = trueRanges.slice(-14);
+  const atr = recentRanges.length
+    ? recentRanges.reduce((sum, value) => sum + value, 0) / recentRanges.length
+    : 0;
+  const normalizedSymbol = output.symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  const baseMinimumTarget = normalizedSymbol === 'XAUUSD'
+    ? output.timeframe === '1m' ? 6.5 : output.timeframe === '15m' ? 9.5 : 0
+    : 0;
+  const atrMultiple = output.timeframe === '1m' ? 4 : output.timeframe === '15m' ? 2 : 0;
+  const minimumTargetDistance = baseMinimumTarget > 0
+    ? Math.max(baseMinimumTarget, atr > 0 ? atr * atrMultiple : 0)
+    : 0;
+  const guarded = ranked.map((candidate) => {
+    if (candidate.target === null || minimumTargetDistance <= 0) return candidate;
+    const entry = candidate.entryZone
+      ? (candidate.entryZone.top + candidate.entryZone.bottom) / 2
+      : Number.NaN;
+    const reward = Math.abs(candidate.target - entry);
+    const risk = candidate.invalidation === null ? 0 : Math.abs(entry - candidate.invalidation);
+    if (reward >= minimumTargetDistance && (risk <= 0 || reward / risk >= 2)) return candidate;
+    return {
+      ...candidate,
+      target: null,
+      reasons: [
+        ...candidate.reasons,
+        `No valid opposing-liquidity target meets the ${minimumTargetDistance.toFixed(2)} XAUUSD ${output.timeframe} minimum-distance and 2R requirements; this candidate is not an executable trade plan.`,
+      ],
+    };
+  });
+  return guarded.sort((a, b) => b.score - a.score);
 }
