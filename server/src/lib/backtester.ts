@@ -72,7 +72,24 @@ export function aggregateBacktestCandles(
   }).sort((a, b) => a.ts.getTime() - b.ts.getTime());
 }
 
-export function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
+export function latestClosedWindow(
+  candles: EngineCandle[],
+  timeframe: string,
+  ltfCloseTime: number,
+  limit = 500,
+): EngineCandle[] {
+  const intervalMs = (TIMEFRAME_MINUTES[timeframe] ?? 0) * 60_000;
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (candles[middle].ts.getTime() + intervalMs <= ltfCloseTime) low = middle + 1;
+    else high = middle;
+  }
+  return candles.slice(Math.max(0, low - limit), low);
+}
+
+function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
   parentTimeframe?: string;
   parentCandles: EngineCandle[];
   additional: Array<{ timeframe: string; candles: EngineCandle[] }>;
@@ -285,10 +302,18 @@ export function runBacktest(
     // lookback while avoiding quadratic replay cost on multi-year datasets.
     const window = candles.slice(Math.max(0, i - 499), i + 1);
     const now = candles[i].ts;
+    const ltfCloseTime = now.getTime() + (TIMEFRAME_MINUTES[timeframe] ?? 1) * 60_000;
+    const parentWindow = htfContext.parentTimeframe
+      ? latestClosedWindow(htfContext.parentCandles, htfContext.parentTimeframe, ltfCloseTime)
+      : [];
+    const additionalWindows = htfContext.additional.map((context) => ({
+      timeframe: context.timeframe,
+      candles: latestClosedWindow(context.candles, context.timeframe, ltfCloseTime),
+    }));
     const output = htfContext.parentTimeframe
       ? analyzeIctSmcWithHtfBias(
-          symbol, timeframe, window, htfContext.parentCandles, 3,
-          useNewsLayer ? calendarEvents : [], now, false, htfContext.additional,
+          symbol, timeframe, window, parentWindow, 3,
+          useNewsLayer ? calendarEvents : [], now, false, additionalWindows,
         )
       : useNewsLayer && calendarEvents.length > 0
         ? analyzeIctSmc(symbol, timeframe, window, 3, calendarEvents, now)
