@@ -1,4 +1,5 @@
 import { analyzeIctSmc, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmcWithHtfBias } from './ictSmcEnhancements.js';
 import type { EntryModelCandidate } from './entryModelScanner.js';
 
 export interface HistoricalBacktestOptions {
@@ -164,4 +165,140 @@ export function runHistoricalBacktest(
   warnings.push('Fees, spread, slippage, funding and partial fills are not included in this first-pass harness.');
   warnings.push('Signals are deduplicated by model, direction, entry, stop and target; this may merge repeated identical setups.');
   return { symbol, timeframe, candlesTested: candles.length - warmup, stats, warnings };
+}
+
+
+export interface PrimaryIctBacktestStats {
+  model: 'primary_ict';
+  trades: number;
+  wins: number;
+  losses: number;
+  unfilled: number;
+  expired: number;
+  winRate: number | null;
+  averageR: number | null;
+  netR: number;
+  maxDrawdownR: number;
+}
+
+export interface PrimaryIctBacktestResult {
+  symbol: string;
+  timeframe: string;
+  candlesTested: number;
+  stats: PrimaryIctBacktestStats;
+  signalsRecorded: number;
+  warnings: string[];
+}
+
+/**
+ * Walk-forward evaluation of the primary trade-card setup (analysis.setups).
+ * Unlike runHistoricalBacktest, this does not score the secondary
+ * entryModelCandidates. Optional HTF candles are passed to the production
+ * HTF wrapper, which excludes any HTF candle not closed by the LTF signal.
+ */
+export function runPrimaryIctBacktest(
+  symbol: string,
+  timeframe: string,
+  input: EngineCandle[],
+  htfInput: EngineCandle[] = [],
+  options: HistoricalBacktestOptions = {},
+): PrimaryIctBacktestResult {
+  const candles = [...input]
+    .filter((c) =>
+      Number.isFinite(c.ts.getTime()) &&
+      Number.isFinite(c.open) && Number.isFinite(c.high) &&
+      Number.isFinite(c.low) && Number.isFinite(c.close) &&
+      c.high >= Math.max(c.open, c.close, c.low) &&
+      c.low <= Math.min(c.open, c.close, c.high))
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  const htfCandles = [...htfInput]
+    .filter((c) => Number.isFinite(c.ts.getTime()) &&
+      Number.isFinite(c.open) && Number.isFinite(c.high) &&
+      Number.isFinite(c.low) && Number.isFinite(c.close))
+    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  const warmup = Math.max(50, options.warmupCandles ?? 150);
+  const maxHoldingBars = Math.max(1, options.maxHoldingBars ?? 48);
+  const maxSignals = Math.max(1, options.maxSignals ?? 5000);
+  const warnings: string[] = [];
+  if (candles.length <= warmup + 1) {
+    return {
+      symbol, timeframe, candlesTested: 0, signalsRecorded: 0,
+      stats: { model: 'primary_ict', trades: 0, wins: 0, losses: 0,
+        unfilled: 0, expired: 0, winRate: null, averageR: null,
+        netR: 0, maxDrawdownR: 0 },
+      warnings: ['Not enough valid OHLC candles for the requested warm-up period.'],
+    };
+  }
+
+  const signals: RecordedSignal[] = [];
+  const seen = new Map<string, number>();
+  for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
+    const prefix = candles.slice(0, i + 1);
+    const analysis = analyzeIctSmcWithHtfBias(
+      symbol, timeframe, prefix, htfCandles, 3, [], candles[i].ts, false,
+    );
+    for (const setup of analysis.setups ?? []) {
+      const entry = round(setup.entry);
+      const stop = round(setup.stop);
+      const target = round(setup.targets[0] ?? NaN);
+      if (!Number.isFinite(target)) continue;
+      const risk = setup.direction === 'long' ? entry - stop : stop - entry;
+      const reward = setup.direction === 'long' ? target - entry : entry - target;
+      if (!(risk > 0) || !(reward > 0) || reward / risk < 2) continue;
+      const key = [setup.direction, entry, stop, target].join(':');
+      const previousSignalIndex = seen.get(key);
+      if (previousSignalIndex !== undefined && i - previousSignalIndex < maxHoldingBars) continue;
+      seen.set(key, i);
+      signals.push({
+        model: 'sweep_mss_fvg',
+        direction: setup.direction,
+        signalIndex: i,
+        entry, stop, target, key,
+      });
+    }
+  }
+
+  const outcomes = signals.map((signal) => ({
+    signal, outcome: evaluateSignal(candles, signal, maxHoldingBars),
+  }));
+  const wins = outcomes.filter((item) => item.outcome === 'win').length;
+  const losses = outcomes.filter((item) => item.outcome === 'loss').length;
+  const unfilled = outcomes.filter((item) => item.outcome === 'unfilled').length;
+  const expired = outcomes.filter((item) => item.outcome === 'expired').length;
+  const rValues = outcomes.flatMap((item) => {
+    if (item.outcome !== 'win' && item.outcome !== 'loss') return [];
+    const risk = item.signal.direction === 'long'
+      ? item.signal.entry - item.signal.stop
+      : item.signal.stop - item.signal.entry;
+    const reward = item.signal.direction === 'long'
+      ? item.signal.target - item.signal.entry
+      : item.signal.entry - item.signal.target;
+    return [item.outcome === 'win' ? reward / risk : -1];
+  });
+  let equity = 0;
+  let peak = 0;
+  let maxDrawdownR = 0;
+  for (const value of rValues) {
+    equity += value;
+    peak = Math.max(peak, equity);
+    maxDrawdownR = Math.max(maxDrawdownR, peak - equity);
+  }
+
+  warnings.push('This result scores analysis.setups (the primary trade card), not secondary entry-model candidates.');
+  warnings.push('Signals use only candles available at their close; future bars are used only for fill/outcome scoring.');
+  warnings.push('Same-bar stop/target ambiguity is resolved as a loss; spread, fees and slippage are excluded.');
+  if (timeframe === '15m' && htfCandles.length === 0)
+    warnings.push('No 1h candles supplied: 15m target selection was evaluated without external 1h liquidity.');
+  return {
+    symbol, timeframe, candlesTested: candles.length - warmup,
+    signalsRecorded: signals.length,
+    stats: {
+      model: 'primary_ict', trades: wins + losses, wins, losses, unfilled, expired,
+      winRate: wins + losses ? round(wins / (wins + losses) * 100, 2) : null,
+      averageR: rValues.length ? round(rValues.reduce((sum, value) => sum + value, 0) / rValues.length, 3) : null,
+      netR: round(rValues.reduce((sum, value) => sum + value, 0), 3),
+      maxDrawdownR: round(maxDrawdownR, 3),
+    },
+    warnings,
+  };
 }
