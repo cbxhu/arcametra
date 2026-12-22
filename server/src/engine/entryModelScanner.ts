@@ -389,19 +389,37 @@ export function scanEntryModels(
     ? Math.max(baseMinimumTarget, atr > 0 ? atr * atrMultiple : 0)
     : 0;
   const guarded = ranked.map((candidate) => {
-    if (candidate.target === null || minimumTargetDistance <= 0) return candidate;
-    const entry = candidate.entryZone
-      ? (candidate.entryZone.top + candidate.entryZone.bottom) / 2
-      : Number.NaN;
-    const reward = Math.abs(candidate.target - entry);
-    const risk = candidate.invalidation === null ? 0 : Math.abs(entry - candidate.invalidation);
-    if (reward >= minimumTargetDistance && (risk <= 0 || reward / risk >= 2)) return candidate;
+    if (!candidate.entryZone || candidate.invalidation === null || minimumTargetDistance < 0) return candidate;
+    const entry = (candidate.entryZone.top + candidate.entryZone.bottom) / 2;
+    const risk = candidate.direction === 'long'
+      ? entry - candidate.invalidation
+      : candidate.invalidation - entry;
+    const pools = (output.targetLiquidity ?? output.liquidity)
+      .filter((pool) => !pool.swept && Number.isFinite(pool.price) &&
+        (candidate.direction === 'long' ? pool.price > entry : pool.price < entry))
+      .sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry));
+    // Do not let the nearest pool suppress a farther genuine pool that meets
+    // the timeframe distance floor and structural 2R requirement.
+    const selected = pools.find((pool) => {
+      const reward = Math.abs(pool.price - entry);
+      return reward >= minimumTargetDistance && (risk <= 0 || reward / risk >= 2);
+    });
+    if (selected) return {
+      ...candidate,
+      target: selected.price,
+      targetSource: {
+        timeframe: selected.timeframe ?? output.timeframe,
+        classification: selected.classification ?? 'internal',
+        ...(selected.source ? { source: selected.source } : {}),
+      },
+    };
     return {
       ...candidate,
       target: null,
+      targetSource: undefined,
       reasons: [
         ...candidate.reasons,
-        `No valid opposing-liquidity target meets the ${minimumTargetDistance.toFixed(2)} XAUUSD ${output.timeframe} minimum-distance and 2R requirements; this candidate is not an executable trade plan.`,
+        `No genuine opposing-liquidity pool meets the ${minimumTargetDistance.toFixed(2)} ${normalizedSymbol} ${output.timeframe} minimum-distance and 2R requirements; this candidate is not an executable trade plan.`,
       ],
     };
   });
