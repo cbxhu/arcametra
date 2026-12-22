@@ -307,10 +307,11 @@ export function runPrimaryIctBacktest(
   // Bound repeated engine work. Full-history replay is quadratic because the
   // production analyzer rebuilds all structures from its input on every bar.
   // The window is deliberately configurable; 0 retains legacy full-history behavior.
-  const defaultWindow = timeframe === '1m' ? 1500 : timeframe === '15m' ? 500 : 1500;
-  const analysisWindow = options.analysisWindowCandles === 0
+  // Default to exact full-history replay. A positive value explicitly opts into
+  // bounded approximate history; zero and undefined both mean full history.
+  const analysisWindow = options.analysisWindowCandles === undefined || options.analysisWindowCandles === 0
     ? 0
-    : Math.max(warmup + 1, options.analysisWindowCandles ?? defaultWindow);
+    : Math.max(warmup + 1, options.analysisWindowCandles);
   const warnings: string[] = [];
   if (candles.length <= warmup + 1) {
     return {
@@ -333,7 +334,7 @@ export function runPrimaryIctBacktest(
   }
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const windowStart = analysisWindow > 0 ? Math.max(0, i + 1 - analysisWindow) : 0;
-    const prefix = candles.slice(windowStart, i + 1);
+    const prefix = incrementalLtfState ? candles : candles.slice(windowStart, i + 1);
     const incrementalContext = incrementalLtfState
       ? incrementalLtfState.update(candles[i])
       : undefined;
@@ -347,15 +348,13 @@ export function runPrimaryIctBacktest(
       timeframe === '15m' ? 900_000 : timeframe === '1h' ? 3_600_000 :
       timeframe === '4h' ? 14_400_000 : 86_400_000
     );
-    const htfEnd = analysisWindow > 0
-      ? upperBoundTimestamp(htfCandles, ltfCloseTime)
-      : htfCandles.length;
+    const htfEnd = upperBoundTimestamp(htfCandles, ltfCloseTime);
     const htfWindow = analysisWindow > 0
       ? htfCandles.slice(htfWindowStart, htfEnd)
       : htfCandles;
     const analysis = analyzeIctSmcWithHtfBias(
       symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
-      htfAnalysisCache, incrementalContext,
+      htfAnalysisCache, incrementalContext, htfEnd,
     );
     for (const setup of analysis.setups ?? []) {
       const entry = round(setup.entry);
