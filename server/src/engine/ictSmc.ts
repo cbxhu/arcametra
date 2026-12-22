@@ -883,7 +883,7 @@ function findLiquidity(
     for (const level of visibleCandidates) {
       const key = `${level.source}:${level.side}:${level.price}`;
       const previous = incremental.sweepState.get(key);
-      if (previous?.swept) {
+      if (previous?.swept && previous.sweptIndex !== null && previous.sweptIndex > level.formedIndex) {
         level.swept = true;
         level.sweptIndex = previous.sweptIndex;
       }
