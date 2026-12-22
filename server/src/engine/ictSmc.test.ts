@@ -526,7 +526,7 @@ test('incremental swing and structure state matches full-history analysis at eve
   const candles: EngineCandle[] = Array.from({ length: 240 }, (_, index) => {
     const close = 1900 + Math.sin(index / 4) * 8 + Math.sin(index / 17) * 13 + index * 0.025;
     return {
-      ts: new Date(Date.UTC(2026, 1, 1) + index * 60_000),
+      ts: new Date(Date.UTC(2026, 0, 30) + index * 30 * 60_000),
       open: close - Math.sin(index) * 1.4,
       high: close + 1 + Math.abs(Math.sin(index / 2)) * 2,
       low: close - 1 - Math.abs(Math.cos(index / 3)) * 2,
@@ -544,5 +544,10 @@ test('incremental swing and structure state matches full-history analysis at eve
     assert.equal(actual.trend, expected.trend, `trend mismatch at candle ${index}`);
     assert.deepEqual(actual.zones, expected.zones, `zones mismatch at candle ${index}`);
     assert.deepEqual(actual.liquidity, expected.liquidity, `liquidity mismatch at candle ${index}`);
+    assert.deepEqual(
+      actual.levels.filter((level) => level.type === 'equilibrium'),
+      expected.levels.filter((level) => level.type === 'equilibrium'),
+      `dealing-range mismatch at candle ${index}`,
+    );
   }
 });
