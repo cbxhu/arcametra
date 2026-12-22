@@ -1257,8 +1257,8 @@ export function analyzeIctSmc(
     : findStructure(candles, points);
   const { events: internalStructure, trend } = structureResult;
   const internalZones = incrementalContext?.zones ?? findZones(candles, internalStructure);
-  const internalLiquidity = findLiquidity(candles, points, tolerance);
-  const dealingRange = computeDealingRange(candles, points);
+  const internalLiquidity = incrementalContext?.liquidity ?? findLiquidity(candles, points, tolerance);
+  const dealingRange = incrementalContext ? incrementalContext.dealingRange : computeDealingRange(candles, points);
 
   const levels: EngineLevel[] = [];
 
