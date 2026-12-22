@@ -6,6 +6,8 @@ export interface HistoricalBacktestOptions {
   warmupCandles?: number;
   maxHoldingBars?: number;
   maxSignals?: number;
+  /** Maximum recent candles passed to each analysis call. Set to 0 for full history. */
+  analysisWindowCandles?: number;
 }
 
 export interface ModelBacktestStats {
@@ -227,6 +229,13 @@ export function runPrimaryIctBacktest(
   const warmup = Math.max(50, options.warmupCandles ?? 150);
   const maxHoldingBars = Math.max(1, options.maxHoldingBars ?? 48);
   const maxSignals = Math.max(1, options.maxSignals ?? 5000);
+  // Bound repeated engine work. Full-history replay is quadratic because the
+  // production analyzer rebuilds all structures from its input on every bar.
+  // The window is deliberately configurable; 0 retains legacy full-history behavior.
+  const defaultWindow = timeframe === '1m' ? 1500 : timeframe === '15m' ? 500 : 1500;
+  const analysisWindow = options.analysisWindowCandles === 0
+    ? 0
+    : Math.max(warmup + 1, options.analysisWindowCandles ?? defaultWindow);
   const warnings: string[] = [];
   if (candles.length <= warmup + 1) {
     return {
@@ -241,9 +250,13 @@ export function runPrimaryIctBacktest(
   const signals: EvaluatableSignal[] = [];
   const seen = new Map<string, number>();
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
-    const prefix = candles.slice(0, i + 1);
+    const windowStart = analysisWindow > 0 ? Math.max(0, i + 1 - analysisWindow) : 0;
+    const prefix = candles.slice(windowStart, i + 1);
+    const htfWindow = analysisWindow > 0
+      ? htfCandles.filter((c) => c.ts.getTime() >= candles[windowStart].ts.getTime() - 7 * 24 * 60 * 60 * 1000)
+      : htfCandles;
     const analysis = analyzeIctSmcWithHtfBias(
-      symbol, timeframe, prefix, htfCandles, 3, [], candles[i].ts, false,
+      symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
     );
     for (const setup of analysis.setups ?? []) {
       const entry = round(setup.entry);
@@ -292,6 +305,7 @@ export function runPrimaryIctBacktest(
   }
 
   warnings.push('This result scores analysis.setups (the primary trade card), not secondary entry-model candidates.');
+  if (analysisWindow > 0) warnings.push(`Approximate bounded-history replay: each signal uses the latest ${analysisWindow} LTF candles and recent HTF context; older swing/liquidity context may be omitted. Set analysisWindowCandles: 0 for legacy full-history behavior.`);
   warnings.push('Signals use only candles available at their close; future bars are used only for fill/outcome scoring.');
   warnings.push('Same-bar stop/target ambiguity is resolved as a loss; spread, fees and slippage are excluded.');
   if (timeframe === '15m' && htfCandles.length === 0)
