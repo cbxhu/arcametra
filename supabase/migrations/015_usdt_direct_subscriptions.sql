@@ -18,9 +18,8 @@ create table if not exists public.crypto_payment_invoices (
   created_at timestamptz not null default now()
 );
 
-create unique index if not exists crypto_payment_invoices_pending_amount_idx
-  on public.crypto_payment_invoices (network, amount_usdt)
-  where status = 'pending';
+create unique index if not exists crypto_payment_invoices_amount_idx
+  on public.crypto_payment_invoices (network, amount_usdt);
 create index if not exists crypto_payment_invoices_user_created_idx
   on public.crypto_payment_invoices (user_id, created_at desc);
 
