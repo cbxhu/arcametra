@@ -305,7 +305,7 @@ export function runPrimaryIctBacktest(
   }
 
   warnings.push('This result scores analysis.setups (the primary trade card), not secondary entry-model candidates.');
-  if (analysisWindow > 0) warnings.push(`Approximate bounded-history replay: each signal uses the latest ${analysisWindow} LTF candles and recent HTF context; older swing/liquidity context may be omitted. Set analysisWindowCandles: 0 for legacy full-history behavior.`);
+  if (analysisWindow > 0 && candles.length > analysisWindow) warnings.push(`Approximate bounded-history replay: each signal uses the latest ${analysisWindow} LTF candles and recent HTF context; older swing/liquidity context may be omitted. Set analysisWindowCandles: 0 for legacy full-history behavior.`);
   warnings.push('Signals use only candles available at their close; future bars are used only for fill/outcome scoring.');
   warnings.push('Same-bar stop/target ambiguity is resolved as a loss; spread, fees and slippage are excluded.');
   if (timeframe === '15m' && htfCandles.length === 0)
