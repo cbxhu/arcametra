@@ -45,17 +45,6 @@ function round(value: number, places = 6): number {
   return Number(value.toFixed(places));
 }
 
-function lowerBoundTimestamp(candles: EngineCandle[], timestamp: number): number {
-  let low = 0;
-  let high = candles.length;
-  while (low < high) {
-    const middle = low + Math.floor((high - low) / 2);
-    if (candles[middle].ts.getTime() < timestamp) low = middle + 1;
-    else high = middle;
-  }
-  return low;
-}
-
 function upperBoundTimestamp(candles: EngineCandle[], timestamp: number): number {
   let low = 0;
   let high = candles.length;
