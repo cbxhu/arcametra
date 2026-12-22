@@ -605,7 +605,9 @@ export function getMinimumTargetDistance(symbol: string, timeframe: string): num
   const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
   const isCryptoPair = /^(BTC|ETH|BNB|XRP|SOL|DOGE|ADA|TRX|AVAX|LINK|TON|SHIB|DOT|LTC|BCH|NEAR|UNI|ATOM|APT|ARB)(USD|USDT|USDC|BUSD)$/.test(normalized);
   if (normalized !== 'XAUUSD' && !isCryptoPair) return null;
-  if (timeframe === '1m') return 4.5;
+  // Gold's 1m engine needs room for a meaningful intraday expansion;
+  // keep crypto's existing floor unchanged until its own replay is calibrated.
+  if (timeframe === '1m') return normalized === 'XAUUSD' ? 6.5 : 4.5;
   if (timeframe === '15m') return 9.5;
   return null;
 }
@@ -696,36 +698,43 @@ function buildSetup(
       price: roundPrice(level.price), swept: level.swept, side: opposingSide,
       formedIndex: -1, sweptIndex: null, source: level.source ?? 'swing',
     }));
-  const allOpposing = [...localOpposing, ...higherTimeframeOpposing]
-    .filter((level) => !level.swept);
-  const poolOpposing = allOpposing.filter((level) => level.source !== 'swing');
-  const opposingCandidates = poolOpposing.length > 0 ? poolOpposing : allOpposing;
+  const localCandidates = localOpposing.filter((level) => !level.swept);
+  const htfCandidates = higherTimeframeOpposing.filter((level) => !level.swept);
 
-  // Require a volatility-aware minimum excursion. The historical fixed floor
-  // remains the baseline; ATR can raise it in active regimes, capped at 2x so
-  // volatility spikes do not silently make every setup impossible.
+  // Require a volatility-aware minimum excursion. Gold 1m now has a higher
+  // baseline; ATR can raise either timeframe's floor in active regimes.
   const atr = averageTrueRange(candles, 14);
   const baseMinimum = getMinimumTargetDistance(symbol, timeframe) ?? 0;
   const minimumTargetDistance = baseMinimum > 0 && atr > 0
     ? Math.max(baseMinimum, Math.min(baseMinimum * 2, atr * 6))
     : baseMinimum;
-  const validTargets = opposingCandidates.filter((level) => {
+  const isValidTarget = (level: InternalLiquidity) => {
     const distance = Math.abs(level.price - entry);
     return distance >= minimumTargetDistance && distance / risk >= 2;
-  });
-  if (validTargets.length === 0) return [];
+  };
+  const validLocal = localCandidates.filter(isValidTarget);
+  const validHtf = htfCandidates.filter(isValidTarget);
 
-  // Start with the nearest valid pool, then prefer a more significant
-  // external objective (PWH/PWL > PDH/PDL > equal highs/lows > swing) when
-  // it lies within 1.75x that distance. This avoids both tiny targets and
-  // unjustified jumps through large areas of unmarked price.
+  // Keep target selection native to the requested chart timeframe:
+  // 1m prioritizes its own intraday pools and uses 15m context only as fallback.
+  // 15m prioritizes confirmed 1h pools and uses local 15m pools only as fallback.
+  // This prevents both charts from blindly inheriting the same HTF objective.
+  const timeframeCandidates = timeframe === '1m'
+    ? (validLocal.length > 0 ? validLocal : validHtf)
+    : timeframe === '15m'
+      ? (validHtf.length > 0 ? validHtf : validLocal)
+      : [...validLocal, ...validHtf];
+  if (timeframeCandidates.length === 0) return [];
+
   const distance = (level: InternalLiquidity) => Math.abs(level.price - entry);
-  const nearest = [...validTargets].sort((a, b) => distance(a) - distance(b))[0];
   const priority = (source: InternalLiquidity['source']) =>
     source === 'pwh' || source === 'pwl' ? 4 :
     source === 'pdh' || source === 'pdl' ? 3 :
     source === 'equal' ? 2 : 1;
-  const preferredTargets = validTargets.filter((level) => distance(level) <= distance(nearest) * 1.75);
+  const nearest = [...timeframeCandidates].sort((a, b) => distance(a) - distance(b))[0];
+  const preferredTargets = timeframeCandidates.filter((level) =>
+    distance(level) <= distance(nearest) * 1.75,
+  );
   const nextTarget = preferredTargets.sort((a, b) =>
     priority(b.source) - priority(a.source) || distance(a) - distance(b),
   )[0];
