@@ -320,6 +320,107 @@ function findStructure(
 }
 
 /**
+ * Stateful, causal swing/structure tracker for walk-forward replay.
+ * Each candle confirms at most one pivot per side and advances structure once;
+ * it never rescans the full prefix for swing detection.
+ */
+export interface IncrementalIctReplayContext {
+  swings: Swing[];
+  structure: InternalStructure[];
+  trend: EngineOutput['trend'];
+}
+
+export class IncrementalIctReplayState {
+  private readonly candles: EngineCandle[] = [];
+  private readonly swings: Swing[] = [];
+  private readonly events: InternalStructure[] = [];
+  private lastHigh: Swing | undefined;
+  private lastLow: Swing | undefined;
+  private recentHigh: Swing | undefined;
+  private recentLow: Swing | undefined;
+  private trend: EngineOutput['trend'] = 'range';
+
+  constructor(private readonly swingSize = 3) {
+    if (!Number.isInteger(swingSize) || swingSize < 1) {
+      throw new Error('swingSize must be a positive integer');
+    }
+  }
+
+  update(candle: EngineCandle): IncrementalIctReplayContext {
+    const i = this.candles.length;
+    this.candles.push(candle);
+    const confirmed: Swing[] = [];
+    const pivotIndex = i - this.swingSize;
+    if (pivotIndex >= this.swingSize) {
+      const pivot = this.candles[pivotIndex];
+      const left = this.candles.slice(pivotIndex - this.swingSize, pivotIndex);
+      const right = this.candles.slice(pivotIndex + 1, i + 1);
+      if (left.every((item) => pivot.high > item.high) &&
+          right.every((item) => pivot.high >= item.high)) {
+        confirmed.push({ index: pivotIndex, confirmedIndex: i, price: pivot.high, kind: 'high' });
+      }
+      if (left.every((item) => pivot.low < item.low) &&
+          right.every((item) => pivot.low <= item.low)) {
+        confirmed.push({ index: pivotIndex, confirmedIndex: i, price: pivot.low, kind: 'low' });
+      }
+    }
+    this.swings.push(...confirmed);
+
+    // Match findStructure's ordering: newly confirmed origin swings are
+    // visible to the break on this candle; break levels update afterwards.
+    for (const point of confirmed) {
+      if (point.kind === 'high') this.recentHigh = point;
+      else this.recentLow = point;
+    }
+
+    const highBroken = this.lastHigh &&
+      candle.close > this.lastHigh.price && i > this.lastHigh.index;
+    const lowBroken = this.lastLow &&
+      candle.close < this.lastLow.price && i > this.lastLow.index;
+    if (highBroken && this.lastHigh) {
+      const originLow = this.recentLow?.price ??
+        Math.min(...this.candles.slice(this.lastHigh.index, i + 1).map((item) => item.low));
+      this.events.push({
+        type: this.trend === 'bearish' ? 'CHoCH' : 'BOS',
+        price: roundPrice(this.lastHigh.price),
+        ts: candle.ts.toISOString(),
+        eventIndex: i,
+        direction: 'long',
+        originSwingPrice: originLow,
+      });
+      this.trend = 'bullish';
+      this.lastHigh = undefined;
+    } else if (lowBroken && this.lastLow) {
+      const originHigh = this.recentHigh?.price ??
+        Math.max(...this.candles.slice(this.lastLow.index, i + 1).map((item) => item.high));
+      this.events.push({
+        type: this.trend === 'bullish' ? 'CHoCH' : 'BOS',
+        price: roundPrice(this.lastLow.price),
+        ts: candle.ts.toISOString(),
+        eventIndex: i,
+        direction: 'short',
+        originSwingPrice: originHigh,
+      });
+      this.trend = 'bearish';
+      this.lastLow = undefined;
+    }
+    for (const point of confirmed) {
+      if (point.kind === 'high') this.lastHigh = point;
+      else this.lastLow = point;
+    }
+    return this.snapshot();
+  }
+
+  snapshot(): IncrementalIctReplayContext {
+    return { swings: this.swings, structure: this.events, trend: this.trend };
+  }
+
+  get candleCount(): number {
+    return this.candles.length;
+  }
+}
+
+/**
  * Finds Fair Value Gaps (3-candle imbalances) and Order Blocks before BOS/CHoCH.
  */
 function findZones(candles: EngineCandle[], structure: InternalStructure[]): InternalZone[] {
@@ -932,6 +1033,7 @@ export function analyzeIctSmc(
   newsEvents?: NewsEventLike[],
   now?: Date | string,
   externalLiquidity: EngineLiquidity[] = [],
+  incrementalContext?: IncrementalIctReplayContext,
 ): EngineOutput {
   // Replay inputs are normally chronological. Preserve the production
   // normalization for malformed/out-of-order callers, but avoid sorting an
@@ -959,8 +1061,11 @@ export function analyzeIctSmc(
   const nowTime = nowRaw instanceof Date ? nowRaw : new Date(nowRaw);
 
   const tolerance = getTolerance(candles);
-  const points = detectSwings(candles, swingSize);
-  const { events: internalStructure, trend } = findStructure(candles, points);
+  const points = incrementalContext?.swings ?? detectSwings(candles, swingSize);
+  const structureResult = incrementalContext
+    ? { events: incrementalContext.structure, trend: incrementalContext.trend }
+    : findStructure(candles, points);
+  const { events: internalStructure, trend } = structureResult;
   const internalZones = findZones(candles, internalStructure);
   const internalLiquidity = findLiquidity(candles, points, tolerance);
   const dealingRange = computeDealingRange(candles, points);
