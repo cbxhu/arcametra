@@ -553,34 +553,19 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  // Suffix extrema let us determine whether any later candle traded through
-  // each historical pool in O(1), avoiding a candidate-by-candle nested scan.
-  const suffixHigh = new Array<number>(candles.length + 1).fill(Number.NEGATIVE_INFINITY);
-  const suffixLow = new Array<number>(candles.length + 1).fill(Number.POSITIVE_INFINITY);
-  for (let i = candles.length - 1; i >= 0; i -= 1) {
-    suffixHigh[i] = Math.max(candles[i].high, suffixHigh[i + 1]);
-    suffixLow[i] = Math.min(candles[i].low, suffixLow[i + 1]);
-  }
-
+  // A liquidity sweep requires price to trade beyond the level and close
+  // back across it. Check the full post-formation history, not just recent bars.
+  // Keep the scan simple and preserve the engine's established sweep semantics.
   const recentStart = Math.max(0, candles.length - 12);
   for (const level of candidates) {
-    const afterFormation = Math.min(candles.length, Math.max(0, level.formedIndex + 1));
-    level.swept = level.side === 'high'
-      ? suffixHigh[afterFormation] > level.price
-      : suffixLow[afterFormation] < level.price;
-
-    // Setup activation only needs the latest sweep to be within the 12-bar
-    // MSS sequence. Record its exact index when it occurred recently.
-    if (level.swept) {
-      for (let i = candles.length - 1; i >= Math.max(afterFormation, recentStart); i -= 1) {
-        const candle = candles[i];
-        const crossed = level.side === 'high'
-          ? candle.high > level.price
-          : candle.low < level.price;
-        if (crossed) {
-          level.sweptIndex = i;
-          break;
-        }
+    for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
+      const candle = candles[i];
+      const isSweep = level.side === 'high'
+        ? candle.high > level.price && candle.close < level.price
+        : candle.low < level.price && candle.close > level.price;
+      if (isSweep) {
+        level.swept = true;
+        if (i >= recentStart) level.sweptIndex = i;
       }
     }
   }
