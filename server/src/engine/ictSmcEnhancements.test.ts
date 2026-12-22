@@ -306,9 +306,16 @@ test('M1 ranks internal and external liquidity from both 15m and 1h contexts', (
 
 
 test('strict fractal alignment blocks a countertrend M15 setup and its candidate card', () => {
-  const bullishHtfContext = Array.from({ length: 60 }, (_, index) =>
-    candle(index, 100 + index, 102 + index, 99 + index, 101 + index),
-  );
+  const bullishHtfContext: EngineCandle[] = [];
+  for (let rep = 0; rep < 10; rep += 1) {
+    const offset = rep * 2;
+    bullishHtfContext.push(candle(rep * 6 + 0, 100 + offset, 101 + offset, 99 + offset, 100 + offset));
+    bullishHtfContext.push(candle(rep * 6 + 1, 100 + offset, 105 + offset, 99 + offset, 104 + offset));
+    bullishHtfContext.push(candle(rep * 6 + 2, 104 + offset, 104 + offset, 101 + offset, 102 + offset));
+    bullishHtfContext.push(candle(rep * 6 + 3, 102 + offset, 103 + offset, 98 + offset, 99 + offset));
+    bullishHtfContext.push(candle(rep * 6 + 4, 99 + offset, 107 + offset, 98 + offset, 106 + offset));
+    bullishHtfContext.push(candle(rep * 6 + 5, 106 + offset, 107 + offset, 103 + offset, 104 + offset));
+  }
   const output = analyzeIctSmcWithHtfBias(
     'BTCUSDT',
     '15m',
