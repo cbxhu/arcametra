@@ -202,12 +202,22 @@ export interface PrimaryIctBacktestStats {
   maxDrawdownR: number;
 }
 
+export interface PrimaryIctBacktestSignal {
+  timestamp: string;
+  direction: 'long' | 'short';
+  entry: number;
+  stop: number;
+  target: number;
+}
+
 export interface PrimaryIctBacktestResult {
   symbol: string;
   timeframe: string;
   candlesTested: number;
   stats: PrimaryIctBacktestStats;
   signalsRecorded: number;
+  /** Signal-level trace for rolling-vs-full-history parity comparisons. */
+  signals: PrimaryIctBacktestSignal[];
   warnings: string[];
 }
 
@@ -250,7 +260,7 @@ export function runPrimaryIctBacktest(
   const warnings: string[] = [];
   if (candles.length <= warmup + 1) {
     return {
-      symbol, timeframe, candlesTested: 0, signalsRecorded: 0,
+      symbol, timeframe, candlesTested: 0, signalsRecorded: 0, signals: [],
       stats: { model: 'primary_ict', trades: 0, wins: 0, losses: 0,
         unfilled: 0, expired: 0, winRate: null, averageR: null,
         netR: 0, maxDrawdownR: 0 },
@@ -325,6 +335,13 @@ export function runPrimaryIctBacktest(
   return {
     symbol, timeframe, candlesTested: candles.length - warmup,
     signalsRecorded: signals.length,
+    signals: signals.map((signal) => ({
+      timestamp: candles[signal.signalIndex].ts.toISOString(),
+      direction: signal.direction,
+      entry: signal.entry,
+      stop: signal.stop,
+      target: signal.target,
+    })),
     stats: {
       model: 'primary_ict', trades: wins + losses, wins, losses, unfilled, expired,
       winRate: wins + losses ? round(wins / (wins + losses) * 100, 2) : null,
