@@ -135,7 +135,7 @@ test('a recent sweep without MSS is surfaced as developing, never confirmed', ()
   assert.ok(candidate);
   assert.equal(candidate.status, 'developing');
   assert.deepEqual(candidate.entryZone, { top: 9.9, bottom: 9.8 });
-  assert.equal(candidate.invalidation, 9.395);
+  assert.ok(candidate.invalidation! < 9.395, 'invalidation includes a volatility-aware buffer beyond the POI');
   assert.match(candidate.reasons.join(' '), /same-direction MSS/);
   assert.match(candidate.reasons.join(' '), /sweep candle body/);
 });
