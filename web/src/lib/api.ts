@@ -111,6 +111,9 @@ export interface EngineLiquidity {
   price: number;
   swept: boolean;
   side?: 'high' | 'low';
+  timeframe?: string;
+  source?: 'equal' | 'pdh' | 'pdl' | 'pwh' | 'pwl' | 'swing';
+  classification?: 'internal' | 'external';
 }
 
 export interface EngineStructure {
@@ -128,6 +131,7 @@ export interface EngineSetup {
   stop: number;
   targets: number[];
   rr: number;
+  targetSource?: { timeframe: string; classification: 'internal' | 'external'; source?: string };
   confidence?: number;
   postNews?: boolean;
 }
@@ -154,6 +158,7 @@ export interface EntryModelCandidate {
   entryZone: { top: number; bottom: number } | null;
   invalidation: number | null;
   target: number | null;
+  targetSource?: { timeframe: string; classification: 'internal' | 'external'; source?: string };
   reasons: string[];
 }
 
