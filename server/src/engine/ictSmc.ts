@@ -170,7 +170,7 @@ export function analyzeVolume(candles: EngineCandle[]): EngineVolumeAnalysis {
   const candleDirection = !latest || latest.close === latest.open
     ? 'neutral'
     : latest.close > latest.open ? 'bullish' : 'bearish';
-  const atr = averageTrueRange(candles, 14);
+  const atr = averageTrueRangeAt(candles, currentIndex, 14);
   const range = latest ? latest.high - latest.low : 0;
   const body = latest ? Math.abs(latest.close - latest.open) : 0;
   const confirmsDisplacement = relativeVolume !== null &&
@@ -209,6 +209,21 @@ function isDisplacementCandle(candles: EngineCandle[], index: number, direction:
   return direction === 'long'
     ? candle.close > candle.open && closeLocation >= 0.7
     : candle.close < candle.open && closeLocation <= 0.3;
+}
+
+function averageTrueRangeAt(candles: EngineCandle[], endIndex: number, period = 14): number {
+  if (endIndex < 1 || period <= 0) return 0;
+  const firstIndex = Math.max(1, endIndex - Math.floor(period) + 1);
+  let total = 0;
+  let count = 0;
+  for (let i = firstIndex; i <= endIndex; i += 1) {
+    const candle = candles[i];
+    const previousClose = candles[i - 1].close;
+    total += Math.max(candle.high - candle.low,
+      Math.abs(candle.high - previousClose), Math.abs(candle.low - previousClose));
+    count += 1;
+  }
+  return count ? total / count : 0;
 }
 
 export function averageTrueRange(candles: EngineCandle[], period = 14): number {
@@ -345,6 +360,8 @@ export interface IncrementalIctReplayContext {
   dealingRange: { high: number; low: number; equilibrium: number } | null;
   trustedChronologicalInput?: boolean;
   skipAuxiliary?: boolean;
+  currentIndex: number;
+  tolerance: number;
   trend: EngineOutput['trend'];
 }
 
@@ -558,7 +575,10 @@ export class IncrementalIctReplayState {
   ): IncrementalIctReplayContext {
     return {
       swings: this.swings, structure: this.events, zones: this.zones,
-      liquidity, dealingRange, trustedChronologicalInput: true, skipAuxiliary: true, trend: this.trend,
+      liquidity, dealingRange, trustedChronologicalInput: true, skipAuxiliary: true,
+      currentIndex: this.candles.length - 1,
+      tolerance: Math.max(averageTrueRange(this.candles, 14) * 0.25, Math.abs(this.candles.at(-1)?.close ?? 1) * 0.0005),
+      trend: this.trend,
     };
   }
 
@@ -994,15 +1014,16 @@ function buildSetup(
   structure: InternalStructure[],
   equilibrium: number | null,
   externalLiquidity: EngineLiquidity[] = [],
+  currentIndex = candles.length - 1,
 ): EngineSetup[] {
-  const last = candles.at(-1);
+  const last = candles[currentIndex];
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
 
   const direction: Direction = trend === 'bullish' ? 'long' : 'short';
   const choch = [...structure]
     .reverse()
     .find((event) => event.type === 'CHoCH' && event.direction === direction);
-  if (!choch || candles.length - 1 - choch.eventIndex > 12) return [];
+  if (!choch || currentIndex - choch.eventIndex > 12) return [];
   // MSS must be a genuine impulse, not a marginal close through a swing.
   if (!isDisplacementCandle(candles, choch.eventIndex, direction)) return [];
 
@@ -1123,8 +1144,8 @@ function buildSetup(
       targetMetrics: {
         absolute: roundPrice(reward),
         percent: roundPrice((reward / Math.abs(entry)) * 100),
-        atrMultiple: averageTrueRange(candles) > 0
-          ? roundPrice(reward / averageTrueRange(candles))
+        atrMultiple: averageTrueRangeAt(candles, currentIndex) > 0
+          ? roundPrice(reward / averageTrueRangeAt(candles, currentIndex))
           : null,
       },
       rr,
@@ -1250,11 +1271,12 @@ export function analyzeIctSmc(
     if (!isChronological) candles.sort((a, b) => a.ts.getTime() - b.ts.getTime());
   }
 
-  const lastCandle = candles.at(-1);
+  const currentIndex = incrementalContext?.currentIndex ?? candles.length - 1;
+  const lastCandle = candles[currentIndex];
   const nowRaw = now ?? lastCandle?.ts ?? new Date();
   const nowTime = nowRaw instanceof Date ? nowRaw : new Date(nowRaw);
 
-  const tolerance = getTolerance(candles);
+  const tolerance = incrementalContext?.tolerance ?? getTolerance(candles);
   const points = incrementalContext?.swings ?? detectSwings(candles, swingSize);
   const structureResult = incrementalContext
     ? { events: incrementalContext.structure, trend: incrementalContext.trend }
@@ -1303,6 +1325,7 @@ export function analyzeIctSmc(
     internalStructure,
     dealingRange?.equilibrium ?? null,
     externalLiquidity,
+    currentIndex,
   );
 
   // ---- News layer ----
@@ -1346,7 +1369,7 @@ export function analyzeIctSmc(
     liquidity: incrementalContext?.skipAuxiliary ? [] : internalLiquidity.map(({ price, swept, side, source }) => ({ price, swept, side, source, timeframe })),
     structure: incrementalContext?.skipAuxiliary ? [] : internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
-    volumeAnalysis: analyzeVolume(candles),
+    volumeAnalysis: incrementalContext?.skipAuxiliary ? undefined : analyzeVolume(candles),
     news: newsOutput,
   };
   if (!incrementalContext?.skipAuxiliary) {
