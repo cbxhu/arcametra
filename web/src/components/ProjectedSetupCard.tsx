@@ -37,6 +37,11 @@ function ScenarioLevels({ candidate }: { candidate: EntryModelCandidate }) {
       <div className="rounded-xl border border-dark-secondary/30 bg-dark-secondary/5 p-3 min-w-0">
         <p className="text-[10px] uppercase tracking-wider text-dark-on-surface-variant">Liquidity target</p>
         <p className="mt-1 text-sm font-semibold tabular-nums text-dark-secondary">{candidate.target === null ? 'Not set' : price(candidate.target)}</p>
+        {candidate.targetSource && (
+          <p className="mt-1 text-[10px] uppercase tracking-wide text-dark-on-surface-variant">
+            {candidate.targetSource.timeframe} · {candidate.targetSource.classification} liquidity
+          </p>
+        )}
       </div>
     </div>
   );
