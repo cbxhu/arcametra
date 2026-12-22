@@ -56,6 +56,17 @@ function lowerBoundTimestamp(candles: EngineCandle[], timestamp: number): number
   return low;
 }
 
+function upperBoundTimestamp(candles: EngineCandle[], timestamp: number): number {
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (candles[middle].ts.getTime() <= timestamp) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 interface EvaluatableSignal {
   direction: EntryModelCandidate['direction'];
   signalIndex: number;
@@ -221,6 +232,60 @@ export interface PrimaryIctBacktestResult {
   warnings: string[];
 }
 
+export interface PrimaryIctParityResult {
+  fullHistorySignals: number;
+  boundedHistorySignals: number;
+  matchedSignals: number;
+  missingFromBounded: number;
+  extraInBounded: number;
+  matchRatePercent: number | null;
+  priceTolerance: number;
+}
+
+/** Compare signals by candle/direction and price levels, without relying on replay order. */
+export function comparePrimaryIctBacktestSignals(
+  fullHistory: PrimaryIctBacktestResult,
+  boundedHistory: PrimaryIctBacktestResult,
+  priceTolerance = 0.01,
+): PrimaryIctParityResult {
+  const tolerance = Math.max(0, Number.isFinite(priceTolerance) ? priceTolerance : 0.01);
+  const remaining = new Map<string, PrimaryIctBacktestSignal[]>();
+  for (const signal of boundedHistory.signals) {
+    const key = `${signal.timestamp}:${signal.direction}`;
+    const bucket = remaining.get(key) ?? [];
+    bucket.push(signal);
+    remaining.set(key, bucket);
+  }
+  let matchedSignals = 0;
+  for (const signal of fullHistory.signals) {
+    const key = `${signal.timestamp}:${signal.direction}`;
+    const bucket = remaining.get(key);
+    if (!bucket?.length) continue;
+    const matchIndex = bucket.findIndex((candidate) =>
+      Math.abs(candidate.entry - signal.entry) <= tolerance &&
+      Math.abs(candidate.stop - signal.stop) <= tolerance &&
+      Math.abs(candidate.target - signal.target) <= tolerance,
+    );
+    if (matchIndex >= 0) {
+      bucket.splice(matchIndex, 1);
+      matchedSignals += 1;
+    }
+  }
+  const extraInBounded = [...remaining.values()].reduce((sum, bucket) => sum + bucket.length, 0);
+  const missingFromBounded = fullHistory.signals.length - matchedSignals;
+  return {
+    fullHistorySignals: fullHistory.signals.length,
+    boundedHistorySignals: boundedHistory.signals.length,
+    matchedSignals,
+    missingFromBounded,
+    extraInBounded,
+    matchRatePercent: fullHistory.signals.length
+      ? round(matchedSignals / fullHistory.signals.length * 100, 2)
+      : null,
+    priceTolerance: tolerance,
+  };
+}
+
 /**
  * Walk-forward evaluation of the primary trade-card setup (analysis.setups).
  * Unlike runHistoricalBacktest, this does not score the secondary
@@ -276,7 +341,19 @@ export function runPrimaryIctBacktest(
     const htfWindowStart = analysisWindow > 0
       ? lowerBoundTimestamp(htfCandles, candles[windowStart].ts.getTime() - 7 * 24 * 60 * 60 * 1000)
       : 0;
-    const htfWindow = analysisWindow > 0 ? htfCandles.slice(htfWindowStart) : htfCandles;
+    // Do not pass future HTF candles to the analyzer. Besides avoiding needless
+    // filtering on every replay step, this makes the replay input strictly causal.
+    const ltfCloseTime = candles[i].ts.getTime() + (
+      timeframe === '1m' ? 60_000 : timeframe === '5m' ? 300_000 :
+      timeframe === '15m' ? 900_000 : timeframe === '1h' ? 3_600_000 :
+      timeframe === '4h' ? 14_400_000 : 86_400_000
+    );
+    const htfEnd = analysisWindow > 0
+      ? upperBoundTimestamp(htfCandles, ltfCloseTime)
+      : htfCandles.length;
+    const htfWindow = analysisWindow > 0
+      ? htfCandles.slice(htfWindowStart, htfEnd)
+      : htfCandles;
     const analysis = analyzeIctSmcWithHtfBias(
       symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
     );
