@@ -17,6 +17,7 @@ import { DeepAnalysisPage } from './pages/DeepAnalysisPage';
 import { NewsPage } from './pages/NewsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { PlansBillingPage } from './pages/PlansBillingPage';
+import { CheckoutPage } from './pages/CheckoutPage';
 import { AboutPage } from './pages/AboutPage';
 import { ContactPage } from './pages/ContactPage';
 import { AdminPage } from './pages/AdminPage';
@@ -256,6 +257,7 @@ function AppRoutes() {
       <Route path="/news" element={<PrivateRoute><NewsPage /></PrivateRoute>} />
       <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
       <Route path="/plans" element={<PrivateRoute><PlansBillingPage /></PrivateRoute>} />
+      <Route path="/checkout" element={<PrivateRoute><CheckoutPage /></PrivateRoute>} />
       <Route path="/admin" element={<PrivateRoute requireAdmin><AdminPage /></PrivateRoute>} />
 
       {/* 404 Not Found */}
