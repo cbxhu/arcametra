@@ -44,3 +44,25 @@ export class ClientTtlCache<V> {
 export function clientCacheKey(...parts: (string | number | boolean | null | undefined)[]): string {
   return parts.map((p) => (p === null || p === undefined ? 'null' : String(p))).join(':');
 }
+
+
+/**
+ * Shares an identical in-flight request between concurrent callers.
+ * The promise is removed on either success or failure; this never caches
+ * account, quota, or other response data beyond the lifetime of the request.
+ */
+const inFlightRequests = new Map<string, Promise<unknown>>();
+
+export function dedupeRequest<T>(key: string, request: () => Promise<T>): Promise<T> {
+  const existing = inFlightRequests.get(key);
+  if (existing) return existing as Promise<T>;
+
+  const pending = request();
+  inFlightRequests.set(key, pending);
+  void pending.finally(() => {
+    if (inFlightRequests.get(key) === pending) inFlightRequests.delete(key);
+  }).catch(() => {
+    // The original promise carries the error to every caller.
+  });
+  return pending;
+}
