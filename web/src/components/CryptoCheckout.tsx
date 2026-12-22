@@ -60,6 +60,7 @@ export function CryptoCheckout() {
           headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ paymentId: payment.id }),
         })));
+        await refreshAccount();
         const refreshed = await fetch(`${webEnv.apiUrl}/api/payments/history`, { headers });
         if (refreshed.ok) {
           const latest = await refreshed.json() as { payments: PaymentHistoryItem[] };
