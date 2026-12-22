@@ -151,9 +151,15 @@ function roundPrice(value: number): number {
  * Uses only completed candles supplied to the engine; no future data.
  */
 export function analyzeVolume(candles: EngineCandle[]): EngineVolumeAnalysis {
-  const valid = candles.filter((c) => Number.isFinite(c.volume) && c.volume >= 0);
-  const latest = valid.at(-1);
-  const previous = valid.slice(-21, -1);
+  // Only the latest valid volume and its 20 predecessors are used.
+  // Scan backwards rather than filtering the entire replay history per bar.
+  const recentValid: EngineCandle[] = [];
+  for (let i = candles.length - 1; i >= 0 && recentValid.length < 21; i -= 1) {
+    const item = candles[i];
+    if (Number.isFinite(item.volume) && item.volume >= 0) recentValid.push(item);
+  }
+  const latest = recentValid[0];
+  const previous = recentValid.slice(1);
   const averageVolume = previous.length
     ? previous.reduce((sum, c) => sum + c.volume, 0) / previous.length
     : 0;
