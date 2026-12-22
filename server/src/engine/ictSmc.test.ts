@@ -528,3 +528,25 @@ test('qualified setup invalidation stays beyond structure with a volatility-awar
   assert.ok(setup.stop < setup.entryZone!.bottom);
   assert.ok(risk >= Math.max(atr * 0.35, Math.abs(setup.entry) * 0.00005));
 });
+
+
+test('keeps an old unswept swing high as a liquidity pool beyond 1,000 candles', () => {
+  const base = Date.UTC(2026, 1, 1, 0, 0);
+  const candles: EngineCandle[] = Array.from({ length: 1_300 }, (_, i) => ({
+    ts: new Date(base + i * 60_000),
+    open: 4_150,
+    high: 4_160,
+    low: 4_140,
+    close: 4_150,
+    volume: 10,
+  }));
+  // A major swing high formed more than 1,000 bars ago and remains untouched.
+  candles[50] = { ...candles[50], open: 4_150, high: 4_200, low: 4_145, close: 4_180 };
+  const result = analyzeIctSmc('XAUUSD', '1m', candles, 1);
+  const historicalPool = result.liquidity.find((level) =>
+    level.side === 'high' && level.price === 4_200,
+  );
+  assert.ok(historicalPool, 'historical 4,200 swing high must remain detectable');
+  assert.equal(historicalPool.swept, false);
+  assert.equal(historicalPool.source, 'swing');
+});
