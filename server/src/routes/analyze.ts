@@ -759,6 +759,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         rr: Math.abs(promotable.target! - (promotable.entryZone!.top + promotable.entryZone!.bottom) / 2) /
           Math.abs((promotable.entryZone!.top + promotable.entryZone!.bottom) / 2 - promotable.invalidation!),
         confidence: promotable.score,
+        postNews: false,
       } : undefined;
 
       const currentSetup = currentOutput.setups?.[0];
