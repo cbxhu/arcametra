@@ -473,6 +473,23 @@ test('higher-timeframe target selection ignores swept pools', () => {
   assert.deepEqual(result.setups[0].targets, [125]);
 });
 
+test('1m and 15m select timeframe-native targets when both local and HTF pools qualify', () => {
+  const external = [{ price: 135, swept: false, side: 'high' as const, source: 'pwh' as const, timeframe: '1h' }];
+  const oneMinute = analyzeIctSmc('XAUUSD', '1m', setupSequence(), 1, undefined, undefined, external);
+  const fifteenMinute = analyzeIctSmc('XAUUSD', '15m', setupSequence(), 1, undefined, undefined, external);
+
+  assert.equal(oneMinute.setups.length, 1);
+  assert.equal(fifteenMinute.setups.length, 1);
+  assert.deepEqual(oneMinute.setups[0].targets, [125]);
+  assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
+});
+
+test('XAUUSD 1m target floor is increased without changing the 15m or crypto floors', () => {
+  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 6.5);
+  assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
+  assert.equal(getMinimumTargetDistance('BTCUSD', '1m'), 4.5);
+});
+
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
   assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
   assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
