@@ -238,7 +238,7 @@ export function runPrimaryIctBacktest(
     };
   }
 
-  const signals: RecordedSignal[] = [];
+  const signals: EvaluatableSignal[] = [];
   const seen = new Map<string, number>();
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const prefix = candles.slice(0, i + 1);
@@ -260,7 +260,7 @@ export function runPrimaryIctBacktest(
       signals.push({
         direction: setup.direction,
         signalIndex: i,
-        entry, stop, target, key,
+        entry, stop, target,
       });
     }
   }
