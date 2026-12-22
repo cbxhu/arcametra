@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuthContext } from '../App';
 import { webEnv } from '../config/env';
 
@@ -19,9 +20,10 @@ const networkNames: Record<Network, string> = {
 
 export function CryptoCheckout() {
   const { session, refreshAccount } = useAuthContext();
+  const [searchParams] = useSearchParams();
   const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [history, setHistory] = useState<PaymentHistoryItem[]>([]);
-  const [tier, setTier] = useState<Tier>('pro');
+  const [tier, setTier] = useState<Tier>(searchParams.get('upgrade') === 'max' ? 'max' : 'pro');
   const [network, setNetwork] = useState<Network>('trc20');
   const [txHash, setTxHash] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,11 @@ export function CryptoCheckout() {
   useEffect(() => {
     void loadData().catch(() => setError('Unable to load payment options. Please refresh and try again.'));
   }, [session?.access_token]);
+
+  useEffect(() => {
+    const requestedTier = searchParams.get('upgrade');
+    if (requestedTier === 'pro' || requestedTier === 'max') setTier(requestedTier);
+  }, [searchParams]);
 
   const selectedNetwork = config?.networks.find((item) => item.id === network);
   const price = config?.prices[tier] ?? (tier === 'pro' ? 10 : 50);
