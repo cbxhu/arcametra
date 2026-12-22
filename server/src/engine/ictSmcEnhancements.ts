@@ -108,10 +108,27 @@ export function analyzeIctSmcWithHtfBias(
   now?: Date | string,
   filterByHtfTrend = false,
 ): EngineOutput {
-  const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize, newsEvents, now);
+  const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
+  const intervalMs: Record<string, number> = {
+    '1m': 60_000, '5m': 5 * 60_000, '15m': 15 * 60_000,
+    '1h': 60 * 60_000, '4h': 4 * 60 * 60_000, '1d': 24 * 60 * 60_000,
+  };
+  const lastLtf = candles.at(-1);
+  const latestLtfClose = lastLtf ? lastLtf.ts.getTime() + (intervalMs[timeframe] ?? 0) : 0;
+  // Candle timestamps are bucket starts. Exclude a still-forming HTF candle
+  // so its later high/low cannot leak into an earlier LTF target decision.
+  const closedHtfCandles = (htfCandles ?? []).filter((c) =>
+    c.ts.getTime() + (intervalMs[htfTimeframe] ?? 0) <= latestLtfClose,
+  );
+  const htfOutput = closedHtfCandles.length > 0
+    ? analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize)
+    : null;
+  const ltfOutput = analyzeIctSmc(
+    symbol, timeframe, candles, swingSize, newsEvents, now, htfOutput?.liquidity ?? [],
+  );
 
-  // No HTF candles → no bias filter, but still attach confidence scores
-  if (!htfCandles || htfCandles.length < 50) {
+  // No sufficient HTF history → no bias filter, but any confirmed pools can still inform targets.
+  if (!htfCandles || closedHtfCandles.length < 50) {
     let setupsWithConfidence = ltfOutput.setups.map((setup) => ({
       ...setup,
       confidence: computeSetupConfidence(setup, candles, ltfOutput),
@@ -120,9 +137,7 @@ export function analyzeIctSmcWithHtfBias(
     return { ...ltfOutput, setups: setupsWithConfidence, htfTrend: 'range' };
   }
 
-  const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
-  const htfOutput = analyzeIctSmc(symbol, htfTimeframe, htfCandles, swingSize);
-  const htfTrend = htfOutput.trend;
+  const htfTrend = htfOutput?.trend ?? 'range';
 
   let filteredSetups = ltfOutput.setups;
   if (filterByHtfTrend && htfTrend === 'bullish') {
