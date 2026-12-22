@@ -341,7 +341,38 @@ export interface IncrementalIctReplayContext {
   swings: Swing[];
   structure: InternalStructure[];
   zones: InternalZone[];
+  liquidity: InternalLiquidity[];
+  dealingRange: { high: number; low: number; equilibrium: number } | null;
   trend: EngineOutput['trend'];
+}
+
+interface IncrementalPeriodState {
+  key: string;
+  startIndex: number;
+  high: number;
+  low: number;
+  previous: { high: number; low: number; startIndex: number } | null;
+}
+
+function advancePeriodState(
+  state: IncrementalPeriodState | null,
+  candle: EngineCandle,
+  index: number,
+  keyFor: (ts: Date) => string,
+): IncrementalPeriodState {
+  const key = keyFor(candle.ts);
+  if (!state) {
+    return { key, startIndex: index, high: candle.high, low: candle.low, previous: null };
+  }
+  if (state.key !== key) {
+    return {
+      key, startIndex: index, high: candle.high, low: candle.low,
+      previous: { high: state.high, low: state.low, startIndex: state.startIndex },
+    };
+  }
+  state.high = Math.max(state.high, candle.high);
+  state.low = Math.min(state.low, candle.low);
+  return state;
 }
 
 export class IncrementalIctReplayState {
@@ -350,6 +381,13 @@ export class IncrementalIctReplayState {
   private readonly events: InternalStructure[] = [];
   private readonly zones: InternalZone[] = [];
   private readonly seenObKeys = new Set<string>();
+  private readonly sweepState = new Map<string, InternalLiquidity>();
+  private dayState: IncrementalPeriodState | null = null;
+  private weekState: IncrementalPeriodState | null = null;
+  private globalHigh = Number.NEGATIVE_INFINITY;
+  private globalLow = Number.POSITIVE_INFINITY;
+  private highSinceRecentHigh = Number.NEGATIVE_INFINITY;
+  private lowSinceRecentLow = Number.POSITIVE_INFINITY;
   private lastHigh: Swing | undefined;
   private lastLow: Swing | undefined;
   private recentHigh: Swing | undefined;
@@ -365,6 +403,12 @@ export class IncrementalIctReplayState {
   update(candle: EngineCandle): IncrementalIctReplayContext {
     const i = this.candles.length;
     this.candles.push(candle);
+    this.globalHigh = Math.max(this.globalHigh, candle.high);
+    this.globalLow = Math.min(this.globalLow, candle.low);
+    if (this.recentHigh) this.highSinceRecentHigh = Math.max(this.highSinceRecentHigh, candle.high);
+    if (this.recentLow) this.lowSinceRecentLow = Math.min(this.lowSinceRecentLow, candle.low);
+    this.dayState = advancePeriodState(this.dayState, candle, i, (ts) => ts.toISOString().slice(0, 10));
+    this.weekState = advancePeriodState(this.weekState, candle, i, getIsoWeekKey);
     const confirmed: Swing[] = [];
     const pivotIndex = i - this.swingSize;
     if (pivotIndex >= this.swingSize) {
@@ -385,8 +429,13 @@ export class IncrementalIctReplayState {
     // Match findStructure's ordering: newly confirmed origin swings are
     // visible to the break on this candle; break levels update afterwards.
     for (const point of confirmed) {
-      if (point.kind === 'high') this.recentHigh = point;
-      else this.recentLow = point;
+      if (point.kind === 'high') {
+        this.recentHigh = point;
+        this.highSinceRecentHigh = Math.max(...this.candles.slice(point.index, i + 1).map((item) => item.high));
+      } else {
+        this.recentLow = point;
+        this.lowSinceRecentLow = Math.min(...this.candles.slice(point.index, i + 1).map((item) => item.low));
+      }
     }
 
     const highBroken = this.lastHigh &&
@@ -478,11 +527,37 @@ export class IncrementalIctReplayState {
     }
     this.zones.sort((a, b) => a.formedIndex - b.formedIndex);
     if (this.zones.length > 24) this.zones.splice(0, this.zones.length - 24);
-    return this.snapshot();
+    const atr = averageTrueRange(this.candles, 14);
+    const tolerance = Math.max(atr * 0.25, Math.abs(candle.close || 1) * 0.0005);
+    const previousDay = this.dayState?.previous
+      ? { prevHigh: roundPrice(this.dayState.previous.high), prevLow: roundPrice(this.dayState.previous.low), currentStartIndex: this.dayState.startIndex }
+      : null;
+    const previousWeek = this.weekState?.previous
+      ? { prevHigh: roundPrice(this.weekState.previous.high), prevLow: roundPrice(this.weekState.previous.low), currentStartIndex: this.weekState.startIndex }
+      : null;
+    const liquidity = findLiquidity(this.candles, this.swings, tolerance, {
+      previousDay, previousWeek, sweepState: this.sweepState, currentIndex: i, currentCandle: candle,
+    });
+    const high = this.recentHigh
+      ? Math.max(this.recentHigh.price, this.highSinceRecentHigh)
+      : this.globalHigh;
+    const low = this.recentLow
+      ? Math.min(this.recentLow.price, this.lowSinceRecentLow)
+      : this.globalLow;
+    const dealingRange = high > low
+      ? { high: roundPrice(high), low: roundPrice(low), equilibrium: roundPrice((high + low) / 2) }
+      : { high: roundPrice(this.globalHigh), low: roundPrice(this.globalLow), equilibrium: roundPrice((this.globalHigh + this.globalLow) / 2) };
+    return this.snapshot(liquidity, dealingRange);
   }
 
-  snapshot(): IncrementalIctReplayContext {
-    return { swings: this.swings, structure: this.events, zones: this.zones, trend: this.trend };
+  snapshot(
+    liquidity: InternalLiquidity[] = [],
+    dealingRange: { high: number; low: number; equilibrium: number } | null = null,
+  ): IncrementalIctReplayContext {
+    return {
+      swings: this.swings, structure: this.events, zones: this.zones,
+      liquidity, dealingRange, trend: this.trend,
+    };
   }
 
   get candleCount(): number {
