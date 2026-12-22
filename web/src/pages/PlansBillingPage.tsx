@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
 import { Button, Card, Badge } from '../components/ui';
+import { CryptoCheckout } from '../components/CryptoCheckout';
 
 export function PlansBillingPage() {
   const { me, handleSignOut } = useAuthContext();
@@ -185,11 +186,11 @@ export function PlansBillingPage() {
           </div>
         </section>
 
-        {/* Razorpay Notice & Sign Out */}
+        {/* Direct USDT checkout */}
+        <CryptoCheckout />
+
+        {/* Sign Out */}
         <div className="flex flex-col items-center gap-gutter-md pt-gutter-md">
-          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
-            Payment integration (Razorpay) in progress. Disclaimer: Not financial advice.
-          </p>
           <Button variant="secondary" fullWidth size="lg" onClick={() => void handleSignOut()}>
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
             Sign out
