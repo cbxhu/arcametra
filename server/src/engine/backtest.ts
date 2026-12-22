@@ -1,4 +1,4 @@
-import { analyzeIctSmc, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, type EngineCandle, type EngineOutput } from './ictSmc.js';
 import { analyzeIctSmcWithHtfBias } from './ictSmcEnhancements.js';
 import type { EntryModelCandidate } from './entryModelScanner.js';
 
@@ -335,12 +335,14 @@ export function runPrimaryIctBacktest(
 
   const signals: EvaluatableSignal[] = [];
   const seen = new Map<string, number>();
+  // HTF analysis is identical across LTF bars until the next HTF candle closes.
+  const htfAnalysisCache = new Map<string, EngineOutput>();
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const windowStart = analysisWindow > 0 ? Math.max(0, i + 1 - analysisWindow) : 0;
     const prefix = candles.slice(windowStart, i + 1);
-    const htfWindowStart = analysisWindow > 0
-      ? lowerBoundTimestamp(htfCandles, candles[windowStart].ts.getTime() - 7 * 24 * 60 * 60 * 1000)
-      : 0;
+    // Keep the complete causal HTF prefix. Truncating this window on every
+    // LTF bar defeated cache reuse and could discard older liquidity context.
+    const htfWindowStart = 0;
     // Do not pass future HTF candles to the analyzer. Besides avoiding needless
     // filtering on every replay step, this makes the replay input strictly causal.
     const ltfCloseTime = candles[i].ts.getTime() + (
@@ -356,6 +358,7 @@ export function runPrimaryIctBacktest(
       : htfCandles;
     const analysis = analyzeIctSmcWithHtfBias(
       symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
+      htfAnalysisCache,
     );
     for (const setup of analysis.setups ?? []) {
       const entry = round(setup.entry);
