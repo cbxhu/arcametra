@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runHistoricalBacktest, runPrimaryIctBacktest } from './backtest.js';
+import { comparePrimaryIctBacktestSignals, runHistoricalBacktest, runPrimaryIctBacktest, type PrimaryIctBacktestResult } from './backtest.js';
 import type { EngineCandle } from './ictSmc.js';
 
 test('walk-forward backtest reports insufficient history without fabricating trades', () => {
@@ -76,4 +76,31 @@ test('primary ICT replay bounds analysis history and reports the approximation',
     assert.ok(Number.isFinite(Date.parse(signal.timestamp)));
     assert.ok(signal.entry > 0 && signal.stop > 0 && signal.target > 0);
   }
+});
+
+
+test('primary ICT parity comparator matches same-candle signals within price tolerance', () => {
+  const base = {
+    symbol: 'XAUUSD', timeframe: '1m', candlesTested: 100,
+    stats: { model: 'primary_ict' as const, trades: 0, wins: 0, losses: 0,
+      unfilled: 0, expired: 0, winRate: null, averageR: null, netR: 0, maxDrawdownR: 0 },
+    warnings: [],
+  };
+  const full: PrimaryIctBacktestResult = {
+    ...base, signalsRecorded: 2, signals: [
+      { timestamp: '2026-01-01T00:01:00.000Z', direction: 'long', entry: 100, stop: 98, target: 106 },
+      { timestamp: '2026-01-01T00:02:00.000Z', direction: 'short', entry: 105, stop: 107, target: 99 },
+    ],
+  };
+  const bounded: PrimaryIctBacktestResult = {
+    ...base, signalsRecorded: 2, signals: [
+      { timestamp: '2026-01-01T00:01:00.000Z', direction: 'long', entry: 100.005, stop: 98, target: 106 },
+      { timestamp: '2026-01-01T00:03:00.000Z', direction: 'short', entry: 104, stop: 106, target: 100 },
+    ],
+  };
+  const result = comparePrimaryIctBacktestSignals(full, bounded, 0.01);
+  assert.equal(result.matchedSignals, 1);
+  assert.equal(result.missingFromBounded, 1);
+  assert.equal(result.extraInBounded, 1);
+  assert.equal(result.matchRatePercent, 50);
 });
