@@ -110,29 +110,34 @@ export function analyzeIctSmcWithHtfBias(
   filterByHtfTrend = false,
   htfAnalysisCache?: Map<string, EngineOutput>,
   ltfReplayContext?: IncrementalIctReplayContext,
+  closedHtfCount?: number,
 ): EngineOutput {
   const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
   const intervalMs: Record<string, number> = {
     '1m': 60_000, '5m': 5 * 60_000, '15m': 15 * 60_000,
     '1h': 60 * 60_000, '4h': 4 * 60 * 60_000, '1d': 24 * 60 * 60_000,
   };
-  const lastLtf = candles.at(-1);
+  const lastLtf = ltfReplayContext
+    ? candles[ltfReplayContext.currentIndex]
+    : candles.at(-1);
   const latestLtfClose = lastLtf ? lastLtf.ts.getTime() + (intervalMs[timeframe] ?? 0) : 0;
-  // Candle timestamps are bucket starts. Exclude a still-forming HTF candle
-  // so its later high/low cannot leak into an earlier LTF target decision.
-  const closedHtfCandles = (htfCandles ?? []).filter((c) =>
+  // The replay supplies a causal closed-prefix count. This avoids filtering
+  // the complete HTF history on every LTF candle; only cache misses slice it.
+  const closedCount = closedHtfCount ?? (htfCandles ?? []).filter((c) =>
     c.ts.getTime() + (intervalMs[htfTimeframe] ?? 0) <= latestLtfClose,
-  );
-  // Reuse analysis while the closed HTF prefix is unchanged across LTF bars.
-  // The caller owns this cache, preventing state leakage across datasets.
-  const lastClosedHtf = closedHtfCandles.at(-1);
-  const htfCacheKey = lastClosedHtf
-    ? [symbol, htfTimeframe, swingSize, closedHtfCandles.length,
-      closedHtfCandles[0].ts.getTime(), lastClosedHtf.ts.getTime(),
+  ).length;
+  const lastClosedHtf = closedCount > 0 ? htfCandles?.[closedCount - 1] : undefined;
+  const firstClosedHtf = closedCount > 0 ? htfCandles?.[0] : undefined;
+  const htfCacheKey = lastClosedHtf && firstClosedHtf
+    ? [symbol, htfTimeframe, swingSize, closedCount,
+      firstClosedHtf.ts.getTime(), lastClosedHtf.ts.getTime(),
       lastClosedHtf.open, lastClosedHtf.high, lastClosedHtf.low, lastClosedHtf.close].join(':')
     : '';
   let htfOutput = htfCacheKey ? htfAnalysisCache?.get(htfCacheKey) ?? null : null;
-  if (!htfOutput && closedHtfCandles.length > 0) {
+  if (!htfOutput && closedCount > 0 && htfCandles) {
+    const closedHtfCandles = closedHtfCount === undefined
+      ? htfCandles.filter((c) => c.ts.getTime() + (intervalMs[htfTimeframe] ?? 0) <= latestLtfClose)
+      : htfCandles.slice(0, closedCount);
     htfOutput = analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize);
     if (htfCacheKey && htfAnalysisCache) {
       htfAnalysisCache.set(htfCacheKey, htfOutput);
