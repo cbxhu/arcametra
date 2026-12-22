@@ -107,6 +107,7 @@ export function analyzeIctSmcWithHtfBias(
   newsEvents?: NewsEventLike[],
   now?: Date | string,
   filterByHtfTrend = false,
+  additionalHtfContexts: Array<{ timeframe: string; candles: EngineCandle[] }> = [],
 ): EngineOutput {
   const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
   const intervalMs: Record<string, number> = {
@@ -124,11 +125,26 @@ export function analyzeIctSmcWithHtfBias(
     ? analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize)
     : null;
 
-  // Pass only completed higher-timeframe liquidity into the selected-timeframe
-  // engine. This changes target objectives, not the LTF entry/stop model.
+  // Add the next external liquidity layer without allowing unfinished HTF
+  // candles into the selected-timeframe decision. M1 receives 15m + 1h;
+  // M15 receives 1h + 4h. HTF data changes objectives only, never LTF triggers.
+  const additionalLiquidity = additionalHtfContexts.flatMap((context) => {
+    const interval = intervalMs[context.timeframe] ?? 0;
+    const completed = context.candles.filter((candle) =>
+      interval > 0 && candle.ts.getTime() + interval <= ltfCloseTime,
+    );
+    return completed.length >= 50
+      ? analyzeIctSmc(symbol, context.timeframe, completed, swingSize).liquidity
+      : [];
+  });
+  const targetLiquidity = [...(htfOutput?.liquidity ?? []), ...additionalLiquidity]
+    .filter((level, index, all) => all.findIndex((candidate) =>
+      candidate.side === level.side && Math.abs(candidate.price - level.price) <= 1e-8,
+    ) === index);
+
   const ltfOutput = analyzeIctSmc(
     symbol, timeframe, candles, swingSize, newsEvents, now,
-    htfOutput?.liquidity ?? [],
+    targetLiquidity,
   );
 
   if (!htfOutput) {
