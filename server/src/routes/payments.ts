@@ -9,7 +9,7 @@ import type { AuthenticatedRequest } from '../middleware/auth.js';
 export type UsdtNetwork = 'bep20' | 'erc20' | 'trc20';
 export type PaidTier = 'pro' | 'max';
 
-function toMicroUsdt(value: string): bigint | null {
+export function toMicroUsdt(value: string): bigint | null {
   if (!/^\d+(?:\.\d+)?$/.test(value)) return null;
   const [whole, fraction = ''] = value.split('.');
   if (fraction.length > 6 && /[1-9]/.test(fraction.slice(6))) return null;
