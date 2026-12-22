@@ -185,7 +185,7 @@ function walletFor(network: UsdtNetwork): string {
   return env.usdtTrc20Wallet;
 }
 
-async function activateCryptoPayment(
+export async function activateCryptoPayment(
   supabase: SupabaseClient,
   paymentId: string,
 ): Promise<{ status: 'activated'; expires_at: string }> {
