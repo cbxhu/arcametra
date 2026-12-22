@@ -310,6 +310,7 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
     }
     if (payment.status === 'activated') {
       const { data: profile } = await supabase.from('profiles').select('plan_expires_at').eq('id', req.user.id).maybeSingle<{ plan_expires_at: string | null }>();
+      clearProfileCache(req.user.id);
       res.json({ ok: true, tier: payment.tier, expiresAt: profile?.plan_expires_at ?? null, alreadyActive: true });
       return;
     }
