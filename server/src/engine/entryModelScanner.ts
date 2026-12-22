@@ -393,14 +393,13 @@ export function scanEntryModels(
   const guarded = ranked.map((candidate) => {
     if (!candidate.entryZone || candidate.invalidation === null || minimumTargetDistance < 0) return candidate;
     const entry = (candidate.entryZone.top + candidate.entryZone.bottom) / 2;
-    const recentStructuralBars = bars.slice(-13);
-    const structuralLow = Math.min(...recentStructuralBars.map((bar) => bar.low));
-    const structuralHigh = Math.max(...recentStructuralBars.map((bar) => bar.high));
-    const minimumRisk = Math.max(atr * 0.35, Math.abs(entry) * 0.00005);
-    const stopBuffer = Math.max(atr * 0.1, Math.abs(entry) * 1e-7);
+    const minimumRisk = Math.max(atr * 0.15, Math.abs(entry) * 0.00005);
+    const stopBuffer = Math.max(atr * 0.03, Math.abs(entry) * 1e-7);
+    // Preserve the model's own structural invalidation anchor; only extend it
+    // when it is too close to entry, rather than using unrelated older bars.
     const invalidation = candidate.direction === 'long'
-      ? Math.min(candidate.invalidation, candidate.entryZone.bottom, structuralLow, entry - minimumRisk) - stopBuffer
-      : Math.max(candidate.invalidation, candidate.entryZone.top, structuralHigh, entry + minimumRisk) + stopBuffer;
+      ? Math.min(candidate.invalidation, candidate.entryZone.bottom, entry - minimumRisk) - stopBuffer
+      : Math.max(candidate.invalidation, candidate.entryZone.top, entry + minimumRisk) + stopBuffer;
     const risk = candidate.direction === 'long'
       ? entry - invalidation
       : invalidation - entry;
