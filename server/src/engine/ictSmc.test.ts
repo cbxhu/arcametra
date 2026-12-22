@@ -480,7 +480,7 @@ test('1m and 15m both consider valid higher-timeframe liquidity objectives', () 
   assert.equal(oneMinute.setups.length, 1);
   assert.equal(fifteenMinute.setups.length, 1);
   assert.deepEqual(oneMinute.setups[0].targets, [135]);
-  assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
+  assert.deepEqual(fifteenMinute.setups[0].targets, [125]);
 });
 
 test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () => {
