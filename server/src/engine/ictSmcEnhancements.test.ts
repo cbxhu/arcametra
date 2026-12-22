@@ -264,3 +264,30 @@ test('M15 ranks a nearer 4h liquidity pool against selected-timeframe liquidity'
   assert.equal(output.setups.length, 1);
   assert.equal(output.setups[0].targets[0], 120);
 });
+
+test('M1 ranks internal and external liquidity from both 15m and 1h contexts', () => {
+  const day2 = Date.UTC(2024, 0, 9, 0, 0);
+  const fifteenMinuteBase = day2 - 60 * 15 * 60_000;
+  const oneHourBase = day2 - 60 * 60 * 60_000;
+  const fifteenMinutePools: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 116, index === 50 ? 125 : 118, 110, 116, fifteenMinuteBase, 15),
+  );
+  const oneHourPools: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 112, index === 50 ? 120 : 115, 108, 112, oneHourBase, 60),
+  );
+
+  const output = analyzeIctSmcWithHtfBias(
+    'BTCUSDT',
+    '1m',
+    longSetupSequence,
+    fifteenMinutePools,
+    1,
+    undefined,
+    undefined,
+    false,
+    [{ timeframe: '1h', candles: oneHourPools }],
+  );
+
+  assert.equal(output.setups.length, 1);
+  assert.equal(output.setups[0].targets[0], 120);
+});
