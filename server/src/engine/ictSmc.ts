@@ -28,6 +28,8 @@ export interface EngineLiquidity {
   price: number;
   swept: boolean;
   side?: 'high' | 'low';
+  /** Time this liquidity pool became knowable on its source timeframe. */
+  formedAt?: string;
 }
 
 export interface EngineStructure {
@@ -709,11 +711,15 @@ function buildSetup(
     !level.swept &&
     isBeyondEntry(level.price),
   );
+  const chochTime = new Date(choch.ts).getTime();
   const htfCandidates = externalLiquidity.filter((level) =>
     level.side === opposingSide &&
     !level.swept &&
     Number.isFinite(level.price) &&
-    isBeyondEntry(level.price),
+    isBeyondEntry(level.price) &&
+    // A higher-timeframe pool formed after this CHoCH was not available
+    // when the setup formed, so it cannot be used as its target.
+    (!level.formedAt || new Date(level.formedAt).getTime() <= chochTime),
   );
 
   const atr = averageTrueRange(candles, 14);
@@ -954,7 +960,9 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept, side }) => ({ price, swept, side })),
+    liquidity: internalLiquidity.map(({ price, swept, side, formedIndex }) => ({
+      price, swept, side, formedAt: candles[formedIndex]?.ts.toISOString(),
+    })),
     structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),
