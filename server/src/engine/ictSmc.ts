@@ -379,15 +379,24 @@ function findZones(candles: EngineCandle[], structure: InternalStructure[]): Int
     }
   }
 
+  // Build suffix extrema once. Zone mitigation asks whether ANY later candle
+  // crossed the far boundary, so suffix min-low/max-high answers each query
+  // in O(1) instead of rescanning the remaining candle history per zone.
+  const suffixMinLow = new Array<number>(candles.length + 1).fill(Number.POSITIVE_INFINITY);
+  const suffixMaxHigh = new Array<number>(candles.length + 1).fill(Number.NEGATIVE_INFINITY);
+  for (let i = candles.length - 1; i >= 0; i -= 1) {
+    suffixMinLow[i] = Math.min(candles[i].low, suffixMinLow[i + 1]);
+    suffixMaxHigh[i] = Math.max(candles[i].high, suffixMaxHigh[i + 1]);
+  }
+
   return zones
     .sort((a, b) => a.formedIndex - b.formedIndex)
     .slice(-24)
     .map((zone) => {
-      const later = candles.slice(zone.formedIndex + 1);
-      const mitigated =
-        zone.direction === 'long'
-          ? later.some((c) => c.low <= zone.bottom)
-          : later.some((c) => c.high >= zone.top);
+      const firstLaterIndex = zone.formedIndex + 1;
+      const mitigated = zone.direction === 'long'
+        ? suffixMinLow[firstLaterIndex] <= zone.bottom
+        : suffixMaxHigh[firstLaterIndex] >= zone.top;
       return { ...zone, mitigated };
     });
 }
@@ -879,15 +888,26 @@ export function analyzeIctSmc(
   now?: Date | string,
   externalLiquidity: EngineLiquidity[] = [],
 ): EngineOutput {
-  const candles = [...input]
-    .filter(
-      (c) =>
-        Number.isFinite(c.open) &&
-        Number.isFinite(c.high) &&
-        Number.isFinite(c.low) &&
-        Number.isFinite(c.close),
-    )
-    .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  // Replay inputs are normally chronological. Preserve the production
+  // normalization for malformed/out-of-order callers, but avoid sorting an
+  // already ordered history on every walk-forward step.
+  const candles = input.filter(
+    (c) =>
+      Number.isFinite(c.open) &&
+      Number.isFinite(c.high) &&
+      Number.isFinite(c.low) &&
+      Number.isFinite(c.close),
+  );
+  let isChronological = true;
+  for (let i = 1; i < candles.length; i += 1) {
+    if (candles[i].ts.getTime() < candles[i - 1].ts.getTime()) {
+      isChronological = false;
+      break;
+    }
+  }
+  if (!isChronological) {
+    candles.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  }
 
   const lastCandle = candles.at(-1);
   const nowRaw = now ?? lastCandle?.ts ?? new Date();
