@@ -246,8 +246,10 @@ test('M15 ranks a nearer 4h liquidity pool against selected-timeframe liquidity'
   const day2 = Date.UTC(2024, 0, 9, 0, 0);
   const fourHourBase = day2 - 60 * 4 * 60 * 60_000;
   const fourHourLiquidity: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
-    candle(index, 112, index === 50 ? 120 : 115, 110, 113, fourHourBase, 240),
+    candle(index, 112, [20, 24, 28].includes(index) ? 120 : 115, 110, 113, fourHourBase, 240),
   );
+  const detectedFourHourLiquidity = analyzeIctSmc('BTCUSDT', '4h', fourHourLiquidity, 1).liquidity;
+  assert.ok(detectedFourHourLiquidity.some((level) => level.price === 120 && level.side === 'high' && !level.swept));
 
   const output = analyzeIctSmcWithHtfBias(
     'BTCUSDT',
