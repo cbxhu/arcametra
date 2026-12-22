@@ -710,10 +710,18 @@ function buildSetup(
   const sweepLow = Math.min(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.low));
   const sweepHigh = Math.max(...candles.slice(sweep.sweptIndex, choch.eventIndex + 1).map((c) => c.high));
 
-  const stop =
+  const structuralStop =
     direction === 'long'
       ? Math.min(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepLow, zone.bottom)
       : Math.max(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepHigh, zone.top);
+  const atr = averageTrueRange(candles, 14);
+  // Keep invalidation beyond the actual structural extreme and prevent
+  // microscopic stops when the selected POI/swing is unusually tight.
+  const minimumRisk = Math.max(atr * 0.15, Math.abs(entry) * 0.00005);
+  const stopBuffer = Math.max(atr * 0.03, Math.abs(entry) * 1e-7);
+  const stop = direction === 'long'
+    ? Math.min(structuralStop, entry - minimumRisk) - stopBuffer
+    : Math.max(structuralStop, entry + minimumRisk) + stopBuffer;
 
   const risk = direction === 'long' ? entry - stop : stop - entry;
   if (!Number.isFinite(risk) || risk <= 0) return [];
@@ -747,7 +755,6 @@ function buildSetup(
     (!level.formedAt || new Date(level.formedAt).getTime() <= chochTime),
   );
 
-  const atr = averageTrueRange(candles, 14);
   const minimumTargetDistance =
     getVolatilityAdjustedMinimumTargetDistance(symbol, timeframe, atr) ?? 0;
   const qualifies = (level: { price: number }) => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -238,7 +238,7 @@ test('generates qualified long setup (sweep -> CHoCH -> discount FVG -> TP at op
   const setup = res.setups[0];
   assert.equal(setup.direction, 'long');
   assert.equal(setup.entry, 102.5);
-  assert.equal(setup.stop, 94);
+  assert.ok(setup.stop < 94, 'long invalidation must sit beyond the structural sweep extreme');
   assert.deepEqual(setup.targets, [125]);
   assert.ok(setup.rr >= 2);
 });
@@ -270,7 +270,7 @@ test('generates qualified short setup and rejects setups with RR < 2', () => {
   assert.equal(shortRes.trend, 'bearish');
   assert.equal(shortRes.setups.length, 1);
   assert.equal(shortRes.setups[0].direction, 'short');
-  assert.equal(shortRes.setups[0].stop, 104);
+  assert.ok(shortRes.setups[0].stop > 104, 'short invalidation must sit beyond the structural sweep extreme');
   assert.deepEqual(shortRes.setups[0].targets, [70]);
   assert.ok(shortRes.setups[0].rr >= 2);
 
@@ -507,4 +507,16 @@ test('15m ignores swept higher-timeframe liquidity and falls back to its own val
   );
   assert.equal(result.setups.length, 1);
   assert.deepEqual(result.setups[0].targets, [125]);
+});
+
+
+test('qualified setup invalidation stays beyond structure with a volatility-aware minimum risk distance', () => {
+  const candles = setupSequence();
+  const output = analyzeIctSmc('XAUUSD', '15m', candles, 1);
+  assert.equal(output.setups.length, 1);
+  const setup = output.setups[0];
+  const atr = averageTrueRange(candles, 14);
+  const risk = setup.entry - setup.stop;
+  assert.ok(setup.stop < setup.entryZone!.bottom);
+  assert.ok(risk >= Math.max(atr * 0.35, Math.abs(setup.entry) * 0.00005));
 });
