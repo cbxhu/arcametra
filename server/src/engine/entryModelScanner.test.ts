@@ -156,3 +156,22 @@ test('an FVG retest without a recent sweep and same-direction MSS stays developi
   assert.equal(candidate.status, 'developing');
   assert.match(candidate.reasons.join(' '), /no recent same-direction liquidity sweep/);
 });
+
+test('XAUUSD M1 entry-model candidates cannot advertise sub-floor profit targets', () => {
+  const candles = [
+    candle(0, 10.0, 10.3, 9.8, 10.1),
+    candle(1, 10.1, 10.2, 9.7, 9.9),
+    candle(2, 9.9, 10.0, 9.4, 9.8),
+  ];
+  const output: EngineOutput = {
+    ...emptyOutput,
+    symbol: 'XAUUSD',
+    timeframe: '1m',
+    liquidity: [{ price: 9.5, swept: true }],
+    levels: [{ type: 'swing_high', price: 10.6 }],
+  };
+  const candidate = scanEntryModels(candles, output).find((item) => item.model === 'sweep_mss_fvg');
+  assert.ok(candidate);
+  assert.equal(candidate.target, null);
+  assert.match(candidate.reasons.join(' '), /minimum-distance and 2R requirements/);
+});
