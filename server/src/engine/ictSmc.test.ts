@@ -444,6 +444,35 @@ test('qualified setups expose absolute, percentage, and ATR-normalized target di
   assert.equal(metrics.absolute, Number(Math.abs(result.setups[0].targets[0] - result.setups[0].entry).toFixed(8)));
 });
 
+test('higher-timeframe external liquidity can upgrade a nearby local target', () => {
+  const result = analyzeIctSmc(
+    'XAUUSD',
+    '15m',
+    setupSequence(),
+    1,
+    undefined,
+    undefined,
+    [{ price: 135, swept: false, side: 'high', source: 'pwh', timeframe: '1w' }],
+  );
+  assert.equal(result.setups.length, 1);
+  assert.deepEqual(result.setups[0].targets, [135]);
+  assert.ok(result.setups[0].targetMetrics!.absolute > 30);
+});
+
+test('higher-timeframe target selection ignores swept pools', () => {
+  const result = analyzeIctSmc(
+    'XAUUSD',
+    '15m',
+    setupSequence(),
+    1,
+    undefined,
+    undefined,
+    [{ price: 135, swept: true, side: 'high', source: 'pwh', timeframe: '1w' }],
+  );
+  assert.equal(result.setups.length, 1);
+  assert.deepEqual(result.setups[0].targets, [125]);
+});
+
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
   assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
   assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
