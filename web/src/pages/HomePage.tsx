@@ -182,7 +182,12 @@ export function HomePage() {
                     </div>
                   </div>
                   <div className="px-5 pb-5">
-                    <Button variant="secondary" fullWidth size="sm">
+                    <Button
+                      variant="secondary"
+                      fullWidth
+                      size="sm"
+                      onClick={() => void navigate(`/analysis?market=${market.symbol}`)}
+                    >
                       <span className="material-symbols-outlined text-title-md" aria-hidden="true">analytics</span>
                       Analyse {market.symbol}
                     </Button>
