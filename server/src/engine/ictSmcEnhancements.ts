@@ -166,7 +166,10 @@ export function analyzeIctSmcWithHtfBias(
       ...ltfOutput,
       setups: setupsWithConfidence,
       htfTrend: 'range',
-      targetLiquidity: annotateLiquidity(ltfOutput.liquidity, timeframe),
+      targetLiquidity: [
+        ...annotateLiquidity(ltfOutput.liquidity, timeframe),
+        ...targetLiquidity,
+      ],
     };
     enrichedOutput.entryModelCandidates = scanEntryModels(candles, enrichedOutput);
     return enrichedOutput;
