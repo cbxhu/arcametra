@@ -732,14 +732,14 @@ function buildSetup(
   const validLocal = localCandidates.filter(qualifies);
   const validHtf = htfCandidates.filter(qualifies);
 
-  // The selected timeframe owns structure, entry and invalidation. For
-  // short-term execution, use the mapped higher-timeframe liquidity pools as
-  // the primary draw (M1: 15m/1h; M15: 1h/4h), falling back to selected-TF
-  // liquidity only when no genuine HTF objective passes distance and 2R.
-  const preferredCandidates = timeframe === '1m' || timeframe === '15m'
-    ? (validHtf.length ? validHtf : validLocal)
-    : [...validLocal, ...validHtf];
-  const nextTarget = preferredCandidates
+  // Treat every valid pool as a candidate: selected-TF internal liquidity
+  // plus internal and external liquidity from every supplied HTF. A timeframe
+  // is never a mandatory target source. Select the nearest genuine opposing
+  // pool only after minimum-distance and structural-RR checks pass.
+  const nextTarget = [...validLocal, ...validHtf]
+    .filter((level, index, all) => all.findIndex((candidate) =>
+      candidate.side === level.side && Math.abs(candidate.price - level.price) <= 1e-8,
+    ) === index)
     .sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry))[0];
   if (!nextTarget) return [];
 
