@@ -193,10 +193,11 @@ test('model targets use the nearest unswept annotated HTF liquidity pool and exp
   const candidate = scanEntryModels(candles, output)
     .find((item) => item.model === 'turtle_soup' && item.direction === 'short');
   assert.ok(candidate);
-  assert.equal(candidate.target, 9.8);
+  // The nearest 1h pool is less than 2R; the farther 4h pool is selected.
+  assert.equal(candidate.target, 9.2);
   assert.deepEqual(candidate.targetSource, {
-    timeframe: '1h',
-    classification: 'internal',
-    source: 'swing',
+    timeframe: '4h',
+    classification: 'external',
+    source: 'pdl',
   });
 });
