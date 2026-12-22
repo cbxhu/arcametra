@@ -343,6 +343,8 @@ export interface IncrementalIctReplayContext {
   zones: InternalZone[];
   liquidity: InternalLiquidity[];
   dealingRange: { high: number; low: number; equilibrium: number } | null;
+  trustedChronologicalInput?: boolean;
+  skipAuxiliary?: boolean;
   trend: EngineOutput['trend'];
 }
 
@@ -556,7 +558,7 @@ export class IncrementalIctReplayState {
   ): IncrementalIctReplayContext {
     return {
       swings: this.swings, structure: this.events, zones: this.zones,
-      liquidity, dealingRange, trend: this.trend,
+      liquidity, dealingRange, trustedChronologicalInput: true, skipAuxiliary: true, trend: this.trend,
     };
   }
 
@@ -1228,22 +1230,24 @@ export function analyzeIctSmc(
   // Replay inputs are normally chronological. Preserve the production
   // normalization for malformed/out-of-order callers, but avoid sorting an
   // already ordered history on every walk-forward step.
-  const candles = input.filter(
-    (c) =>
-      Number.isFinite(c.open) &&
-      Number.isFinite(c.high) &&
-      Number.isFinite(c.low) &&
-      Number.isFinite(c.close),
-  );
-  let isChronological = true;
-  for (let i = 1; i < candles.length; i += 1) {
-    if (candles[i].ts.getTime() < candles[i - 1].ts.getTime()) {
-      isChronological = false;
-      break;
+  const candles = incrementalContext?.trustedChronologicalInput
+    ? input
+    : input.filter(
+      (c) =>
+        Number.isFinite(c.open) &&
+        Number.isFinite(c.high) &&
+        Number.isFinite(c.low) &&
+        Number.isFinite(c.close),
+    );
+  if (!incrementalContext?.trustedChronologicalInput) {
+    let isChronological = true;
+    for (let i = 1; i < candles.length; i += 1) {
+      if (candles[i].ts.getTime() < candles[i - 1].ts.getTime()) {
+        isChronological = false;
+        break;
+      }
     }
-  }
-  if (!isChronological) {
-    candles.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    if (!isChronological) candles.sort((a, b) => a.ts.getTime() - b.ts.getTime());
   }
 
   const lastCandle = candles.at(-1);
@@ -1262,7 +1266,7 @@ export function analyzeIctSmc(
 
   const levels: EngineLevel[] = [];
 
-  for (const cluster of clusterSwings(points, tolerance)) {
+  for (const cluster of (incrementalContext?.skipAuxiliary ? [] : clusterSwings(points, tolerance))) {
     if (cluster.count >= 2) {
       levels.push({
         type: cluster.kind === 'high' ? 'resistance' : 'support',
@@ -1338,15 +1342,17 @@ export function analyzeIctSmc(
     timeframe,
     trend,
     levels,
-    zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept, side, source }) => ({ price, swept, side, source, timeframe })),
-    structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
+    zones: incrementalContext?.skipAuxiliary ? [] : internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
+    liquidity: incrementalContext?.skipAuxiliary ? [] : internalLiquidity.map(({ price, swept, side, source }) => ({ price, swept, side, source, timeframe })),
+    structure: incrementalContext?.skipAuxiliary ? [] : internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),
     news: newsOutput,
   };
-  result.chartPatterns = detectChartPatterns(candles);
-  result.confluence = detectIctConfluence(candles, result, result.chartPatterns);
-  result.entryModelCandidates = scanEntryModels(candles, result);
+  if (!incrementalContext?.skipAuxiliary) {
+    result.chartPatterns = detectChartPatterns(candles);
+    result.confluence = detectIctConfluence(candles, result, result.chartPatterns);
+    result.entryModelCandidates = scanEntryModels(candles, result);
+  }
   return result;
 }
