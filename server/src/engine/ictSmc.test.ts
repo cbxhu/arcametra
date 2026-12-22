@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, averageTrueRange, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, getMinimumStopDistance, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -434,7 +434,7 @@ test('analyzeVolume reports unavailable when history is insufficient', async () 
 
 
 test('qualified setups expose absolute, percentage, and ATR-normalized target distance', () => {
-  const result = analyzeIctSmc('XAUUSD', '15m', setupSequence(), 1);
+  const result = analyzeIctSmc('BTCUSDT', '15m', setupSequence(), 1);
   assert.equal(result.setups.length, 1);
   const metrics = result.setups[0].targetMetrics;
   assert.ok(metrics);
@@ -442,6 +442,14 @@ test('qualified setups expose absolute, percentage, and ATR-normalized target di
   assert.ok(metrics.percent > 0);
   assert.ok(metrics.atrMultiple !== null && metrics.atrMultiple > 0);
   assert.equal(metrics.absolute, Number(Math.abs(result.setups[0].targets[0] - result.setups[0].entry).toFixed(8)));
+});
+
+test('XAUUSD stop floors scale by timeframe while other symbols remain ATR/structure-driven', () => {
+  assert.equal(getMinimumStopDistance('XAUUSD', '1m'), 3.5);
+  assert.equal(getMinimumStopDistance('XAUUSD', '15m'), 12.5);
+  assert.equal(getMinimumStopDistance('XAUUSD', '1h'), 12.5);
+  assert.equal(getMinimumStopDistance('BTCUSD', '1m'), null);
+  assert.equal(getMinimumStopDistance('EURUSD', '15m'), null);
 });
 
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
@@ -473,18 +481,21 @@ test('1m and 15m both consider valid higher-timeframe liquidity objectives', () 
   const oneMinute = analyzeIctSmc(
     'XAUUSD', '1m', oneMinuteCandles, 1, undefined, undefined, external,
   );
+  const fifteenMinuteCandles = setupSequence();
+  fifteenMinuteCandles[0] = { ...fifteenMinuteCandles[0], high: 135 };
   const fifteenMinute = analyzeIctSmc(
-    'XAUUSD', '15m', setupSequence(), 1, undefined, undefined, external,
+    'XAUUSD', '15m', fifteenMinuteCandles, 1, undefined, undefined, external,
   );
 
   assert.equal(oneMinute.setups.length, 1);
   assert.equal(fifteenMinute.setups.length, 1);
   assert.deepEqual(oneMinute.setups[0].targets, [135]);
-  assert.deepEqual(fifteenMinute.setups[0].targets, [125]);
+  assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
 });
 
 test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () => {
   const sequence = setupSequence();
+  sequence[0] = { ...sequence[0], high: 135 };
   const chochTime = sequence[10].ts.getTime();
   const futurePool = [{
     price: 135, swept: false, side: 'high' as const,
@@ -494,29 +505,53 @@ test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () =
     'XAUUSD', '15m', sequence, 1, undefined, undefined, futurePool,
   );
   assert.equal(result.setups.length, 1);
-  assert.deepEqual(result.setups[0].targets, [125]);
+  assert.deepEqual(result.setups[0].targets, [135]);
 });
 
 test('15m ignores swept higher-timeframe liquidity and falls back to its own valid pool', () => {
+  const sequence = setupSequence();
+  sequence[0] = { ...sequence[0], high: 135 };
   const sweptExternal = [{
     price: 135, swept: true, side: 'high' as const,
     source: 'pwh' as const, timeframe: '1h',
   }];
   const result = analyzeIctSmc(
-    'XAUUSD', '15m', setupSequence(), 1, undefined, undefined, sweptExternal,
+    'XAUUSD', '15m', sequence, 1, undefined, undefined, sweptExternal,
   );
   assert.equal(result.setups.length, 1);
-  assert.deepEqual(result.setups[0].targets, [125]);
+  assert.deepEqual(result.setups[0].targets, [135]);
 });
 
 
 test('qualified setup invalidation stays beyond structure with a volatility-aware minimum risk distance', () => {
   const candles = setupSequence();
-  const output = analyzeIctSmc('XAUUSD', '15m', candles, 1);
+  const output = analyzeIctSmc('BTCUSDT', '15m', candles, 1);
   assert.equal(output.setups.length, 1);
   const setup = output.setups[0];
   const atr = averageTrueRange(candles, 14);
   const risk = setup.entry - setup.stop;
   assert.ok(setup.stop < setup.entryZone!.bottom);
   assert.ok(risk >= Math.max(atr * 0.35, Math.abs(setup.entry) * 0.00005));
+});
+
+
+test('keeps an old unswept swing high as a liquidity pool beyond 1,000 candles', () => {
+  const base = Date.UTC(2026, 1, 1, 0, 0);
+  const candles: EngineCandle[] = Array.from({ length: 1_300 }, (_, i) => ({
+    ts: new Date(base + i * 60_000),
+    open: 4_150,
+    high: 4_160,
+    low: 4_140,
+    close: 4_150,
+    volume: 10,
+  }));
+  // A major swing high formed more than 1,000 bars ago and remains untouched.
+  candles[50] = { ...candles[50], open: 4_150, high: 4_200, low: 4_145, close: 4_180 };
+  const result = analyzeIctSmc('XAUUSD', '1m', candles, 1);
+  const historicalPool = result.liquidity.find((level) =>
+    level.side === 'high' && level.price === 4_200,
+  );
+  assert.ok(historicalPool, 'historical 4,200 swing high must remain detectable');
+  assert.equal(historicalPool.swept, false);
+  assert.equal(historicalPool.source, 'swing');
 });

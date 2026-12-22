@@ -469,6 +469,12 @@ function computePeriodHighLow(
 /**
  * Detects equal highs/lows, previous day/week high & low, and liquidity sweeps.
  */
+/**
+ * Detects liquidity across the full supplied candle history.
+ *
+ * Historical swing highs/lows remain valid external liquidity references until
+ * price sweeps them. Recent-candle limits must not erase older, unmitigated pools.
+ */
 function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: number): InternalLiquidity[] {
   const candidates: InternalLiquidity[] = [];
 
@@ -530,7 +536,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     );
   }
 
-  // Include distinct swing highs/lows so short series or single swings remain represented
+  // Preserve distinct historical swing pools, not just recent/equal swings.
   for (const point of points) {
     const exists = candidates.some(
       (level) => level.side === point.kind && Math.abs(level.price - point.price) <= tolerance,
@@ -547,32 +553,26 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
+  // A liquidity sweep requires price to trade beyond the level and close
+  // back across it. Check the full post-formation history, not just recent bars.
+  // Keep the scan simple and preserve the engine's established sweep semantics.
+  const recentStart = Math.max(0, candles.length - 12);
   for (const level of candidates) {
     for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
-      const c = candles[i];
-      const isSweep =
-        level.side === 'high'
-          ? c.high > level.price && c.close < level.price
-          : c.low < level.price && c.close > level.price;
+      const candle = candles[i];
+      const isSweep = level.side === 'high'
+        ? candle.high > level.price && candle.close < level.price
+        : candle.low < level.price && candle.close > level.price;
       if (isSweep) {
         level.swept = true;
-        level.sweptIndex = i;
+        if (i >= recentStart) level.sweptIndex = i;
       }
     }
   }
 
-  // Keep the key external reference pools even when the lookback contains
-  // many internal swing points. Otherwise the old tail-only cap could silently
-  // discard PDH/PDL/PWH/PWL and leave the target scan with internal pools only.
-  const externalReferences = candidates.filter((level) =>
-    level.source === 'pdh' || level.source === 'pdl' ||
-    level.source === 'pwh' || level.source === 'pwl',
-  );
-  const internalPools = candidates.filter((level) =>
-    level.source === 'equal' || level.source === 'swing',
-  );
-  const internalCapacity = Math.max(0, 20 - externalReferences.length);
-  return [...externalReferences, ...internalPools.slice(-internalCapacity)];
+  // Keep every unswept historical pool, plus only recent swept pools needed
+  // to activate a current setup. Old consumed levels add payload without value.
+  return candidates.filter((level) => !level.swept || level.sweptIndex !== null);
 }
 
 function computeDealingRange(
@@ -616,6 +616,15 @@ function computeDealingRange(
  * 4) Stop beyond the swing that started the move
  * 5) Take profit at the next opposing liquidity; reject if RR < 2
  */
+/** Minimum structural stop distance for XAUUSD, in quote dollars. */
+export function getMinimumStopDistance(symbol: string, timeframe: string): number | null {
+  const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  if (normalized !== 'XAUUSD') return null;
+  if (timeframe === '1m') return 3.5;
+  if (timeframe === '15m' || timeframe === '1h') return 12.5;
+  return null;
+}
+
 /** Minimum opposing-liquidity distance for short-term Gold and crypto setups. */
 export function getMinimumTargetDistance(symbol: string, timeframe: string): number | null {
   const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
@@ -715,9 +724,13 @@ function buildSetup(
       ? Math.min(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepLow, zone.bottom)
       : Math.max(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepHigh, zone.top);
   const atr = averageTrueRange(candles, 14);
-  // Keep invalidation beyond the actual structural extreme and prevent
-  // microscopic stops when the selected POI/swing is unusually tight.
-  const minimumRisk = Math.max(atr * 0.15, Math.abs(entry) * 0.00005);
+  // Gold stop floors are timeframe-specific: M1 gets $3.50; M15/H1 get $12.50.
+  // ATR may widen these floors further, but never shrink them.
+  const minimumRisk = Math.max(
+    atr * 0.15,
+    getMinimumStopDistance(symbol, timeframe) ?? 0,
+    Math.abs(entry) * 0.00005,
+  );
   const stopBuffer = Math.max(atr * 0.03, Math.abs(entry) * 1e-7);
   const stop = direction === 'long'
     ? Math.min(structuralStop, entry - minimumRisk) - stopBuffer
