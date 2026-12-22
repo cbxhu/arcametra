@@ -901,32 +901,47 @@ function findLiquidity(
   // existing "last sweep wins" semantics for every retained candidate.
   const visibleCandidates = candidates.slice(-20);
   if (incremental) {
+    const visibleKeys = new Set<string>();
     for (const level of visibleCandidates) {
       const key = `${level.source}:${level.side}:${level.price}`;
+      visibleKeys.add(key);
       const previous = incremental.sweepState.get(key);
-      if (previous?.swept && previous.sweptIndex !== null && previous.sweptIndex > level.formedIndex) {
-        level.swept = true;
-        level.sweptIndex = previous.sweptIndex;
-      }
-      if (incremental.currentIndex > level.formedIndex) {
-        const c = incremental.currentCandle;
-        const isSweep = level.side === 'high'
-          ? c.high > level.price && c.close < level.price
-          : c.low < level.price && c.close > level.price;
-        if (isSweep) {
+      const needsHistoricalRebuild = !previous || previous.formedIndex !== level.formedIndex;
+      if (needsHistoricalRebuild) {
+        level.swept = false;
+        level.sweptIndex = null;
+        for (let i = Math.max(0, level.formedIndex + 1); i <= incremental.currentIndex; i += 1) {
+          const c = candles[i];
+          const isSweep = level.side === 'high'
+            ? c.high > level.price && c.close < level.price
+            : c.low < level.price && c.close > level.price;
+          if (isSweep) {
+            level.swept = true;
+            level.sweptIndex = i;
+          }
+        }
+      } else {
+        if (previous.swept && previous.sweptIndex !== null) {
           level.swept = true;
-          level.sweptIndex = incremental.currentIndex;
+          level.sweptIndex = previous.sweptIndex;
+        }
+        if (incremental.currentIndex > level.formedIndex) {
+          const c = incremental.currentCandle;
+          const isSweep = level.side === 'high'
+            ? c.high > level.price && c.close < level.price
+            : c.low < level.price && c.close > level.price;
+          if (isSweep) {
+            level.swept = true;
+            level.sweptIndex = incremental.currentIndex;
+          }
         }
       }
       incremental.sweepState.set(key, { ...level });
     }
-    // Keep the caller-owned state bounded to avoid retaining every historical
-    // candidate after it has fallen outside the returned liquidity window.
-    if (incremental.sweepState.size > 256) {
-      const keep = new Set(visibleCandidates.map((level) => `${level.source}:${level.side}:${level.price}`));
-      for (const key of incremental.sweepState.keys()) {
-        if (!keep.has(key)) incremental.sweepState.delete(key);
-      }
+    // Candidates that leave the returned 20-level window are dropped. If one
+    // re-enters later, its sweep history is rebuilt from its formation index.
+    for (const key of incremental.sweepState.keys()) {
+      if (!visibleKeys.has(key)) incremental.sweepState.delete(key);
     }
   } else {
     for (const level of visibleCandidates) {
