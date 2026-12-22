@@ -184,10 +184,10 @@ export function runMultiTfAnalysis(
   const recent1m = options?.sourceCandles1m?.slice(-cappedLookback) ?? [];
   const recent5m = aggregateCandles1mTo5m(recent1m).slice(-cappedLookback);
   if (recent5m.length > 0) {
-    outputs.set('5m', analyzeIctSmcWithHtfBias(symbol, '5m', recent5m, recent15m, swingSize, newsEvents, nowTime, false, [{ timeframe: '1h', candles: candles1h }]));
+    outputs.set('5m', analyzeIctSmcWithHtfBias(symbol, '5m', recent5m, recent15m, swingSize, newsEvents, nowTime, true, [{ timeframe: '1h', candles: candles1h }]));
   }
   if (recent1m.length > 0) {
-    outputs.set('1m', analyzeIctSmcWithHtfBias(symbol, '1m', recent1m, recent15m, swingSize, newsEvents, nowTime, false, [{ timeframe: '1h', candles: candles1h }]));
+    outputs.set('1m', analyzeIctSmcWithHtfBias(symbol, '1m', recent1m, recent15m, swingSize, newsEvents, nowTime, true, [{ timeframe: '1h', candles: candles1h }]));
   }
 
   // 1d - highest, no HTF bias
@@ -195,16 +195,16 @@ export function runMultiTfAnalysis(
   outputs.set('1d', out1d);
 
   // 4h - HTF is 1d
-  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime, false);
+  const out4h = analyzeIctSmcWithHtfBias(symbol, '4h', candles4h, candles1d, swingSize, newsEvents, nowTime, true);
   outputs.set('4h', out4h);
 
   // 1h - HTF is 4h
-  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime, false);
+  const out1h = analyzeIctSmcWithHtfBias(symbol, '1h', candles1h, candles4h, swingSize, newsEvents, nowTime, true);
   outputs.set('1h', out1h);
 
   // 15m - HTF is 1h
   if (recent15m.length > 0) {
-    const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime, false, [{ timeframe: '4h', candles: candles4h }]);
+    const out15m = analyzeIctSmcWithHtfBias(symbol, '15m', recent15m, candles1h, swingSize, newsEvents, nowTime, true, [{ timeframe: '4h', candles: candles4h }]);
     outputs.set('15m', out15m);
   }
 
