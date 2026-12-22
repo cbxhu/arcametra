@@ -17,6 +17,7 @@
 import type { EngineCandle } from '../engine/ictSmc.js';
 import type { NewsEventLike } from '../engine/news.js';
 import { analyzeIctSmc } from '../engine/ictSmc.js';
+import { analyzeIctSmcWithHtfBias } from '../engine/ictSmcEnhancements.js';
 
 export interface BacktestTrade {
   entryIndex: number;
@@ -32,6 +33,65 @@ export interface BacktestTrade {
   exitPrice?: number;
   rMultiple?: number; // profit/loss in R units (positive = win, negative = loss)
   barsHeld?: number;
+}
+
+const TIMEFRAME_MINUTES: Record<string, number> = {
+  '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440,
+};
+
+function aggregateBacktestCandles(
+  candles: EngineCandle[],
+  sourceTimeframe: string,
+  targetTimeframe: string,
+): EngineCandle[] {
+  const sourceMinutes = TIMEFRAME_MINUTES[sourceTimeframe];
+  const targetMinutes = TIMEFRAME_MINUTES[targetTimeframe];
+  if (!sourceMinutes || !targetMinutes || targetMinutes <= sourceMinutes || targetMinutes % sourceMinutes !== 0) return [];
+  const sourceMs = sourceMinutes * 60_000;
+  const targetMs = targetMinutes * 60_000;
+  const expected = targetMinutes / sourceMinutes;
+  const buckets = new Map<number, EngineCandle[]>();
+  for (const candle of candles) {
+    const key = Math.floor(candle.ts.getTime() / targetMs) * targetMs;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(candle);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.entries()].flatMap(([key, bucket]) => {
+    bucket.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    if (bucket.length !== expected || bucket.some((item, index) =>
+      index > 0 && item.ts.getTime() - bucket[index - 1].ts.getTime() !== sourceMs)) return [];
+    return [{
+      ts: new Date(key),
+      open: bucket[0].open,
+      high: Math.max(...bucket.map((item) => item.high)),
+      low: Math.min(...bucket.map((item) => item.low)),
+      close: bucket[bucket.length - 1].close,
+      volume: bucket.reduce((sum, item) => sum + item.volume, 0),
+    }];
+  }).sort((a, b) => a.ts.getTime() - b.ts.getTime());
+}
+
+function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
+  parentTimeframe?: string;
+  parentCandles: EngineCandle[];
+  additional: Array<{ timeframe: string; candles: EngineCandle[] }>;
+} {
+  const plans: Record<string, { parent?: string; additional?: string }> = {
+    '1m': { parent: '15m', additional: '1h' },
+    '5m': { parent: '15m', additional: '1h' },
+    '15m': { parent: '1h', additional: '4h' },
+    '1h': { parent: '4h' },
+    '4h': { parent: '1d' },
+  };
+  const plan = plans[timeframe] ?? {};
+  const parentCandles = plan.parent
+    ? aggregateBacktestCandles(candles, timeframe, plan.parent)
+    : [];
+  const additional = plan.additional
+    ? [{ timeframe: plan.additional, candles: aggregateBacktestCandles(candles, timeframe, plan.additional) }]
+    : [];
+  return { parentTimeframe: plan.parent, parentCandles, additional };
 }
 
 export interface BacktestMetrics {
@@ -161,6 +221,7 @@ export function runBacktest(
   const calendarEvents = options?.calendarEvents ?? [];
 
   const trades: BacktestTrade[] = [];
+  const htfContext = buildBacktestHtfContext(candles, timeframe);
   let inTrade = false;
   let currentTrade: BacktestTrade | null = null;
 
@@ -220,11 +281,18 @@ export function runBacktest(
     }
 
     // No open trade: run engine on candles[0..i] to check for a setup.
-    const window = candles.slice(0, i + 1);
+    // Keep a bounded rolling window: it preserves the engine's structural
+    // lookback while avoiding quadratic replay cost on multi-year datasets.
+    const window = candles.slice(Math.max(0, i - 499), i + 1);
     const now = candles[i].ts;
-    const output = useNewsLayer && calendarEvents.length > 0
-      ? analyzeIctSmc(symbol, timeframe, window, 3, calendarEvents, now)
-      : analyzeIctSmc(symbol, timeframe, window);
+    const output = htfContext.parentTimeframe
+      ? analyzeIctSmcWithHtfBias(
+          symbol, timeframe, window, htfContext.parentCandles, 3,
+          useNewsLayer ? calendarEvents : [], now, false, htfContext.additional,
+        )
+      : useNewsLayer && calendarEvents.length > 0
+        ? analyzeIctSmc(symbol, timeframe, window, 3, calendarEvents, now)
+        : analyzeIctSmc(symbol, timeframe, window);
     const setup = output.setups[0];
     if (!setup) continue;
 
