@@ -509,15 +509,17 @@ test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () =
 });
 
 test('15m ignores swept higher-timeframe liquidity and falls back to its own valid pool', () => {
+  const sequence = setupSequence();
+  sequence[0] = { ...sequence[0], high: 135 };
   const sweptExternal = [{
     price: 135, swept: true, side: 'high' as const,
     source: 'pwh' as const, timeframe: '1h',
   }];
   const result = analyzeIctSmc(
-    'XAUUSD', '15m', setupSequence(), 1, undefined, undefined, sweptExternal,
+    'XAUUSD', '15m', sequence, 1, undefined, undefined, sweptExternal,
   );
   assert.equal(result.setups.length, 1);
-  assert.deepEqual(result.setups[0].targets, [125]);
+  assert.deepEqual(result.setups[0].targets, [135]);
 });
 
 
