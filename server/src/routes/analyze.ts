@@ -38,7 +38,7 @@ import {
   type ProfileRow,
 } from '../services/plans.js';
 import { deterministicExplanation, generateDeepLlmExplanation, generateLlmExplanation } from '../services/explanations.js';
-import { fetchBiquoteOhlc } from '../services/marketData.js';
+import { fetchBiquoteOhlc, saveSignalsFromEngine } from '../services/marketData.js';
 import { fetchBiquoteLatest } from '../services/biquote.js';
 import { assessMarketQuote, type MarketQuoteInput } from '../services/quoteValidation.js';
 import { llmFriendlyError } from '../lib/llm.js';
@@ -756,7 +756,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       } : undefined;
 
       const currentSetup = currentOutput.setups?.[0];
-      const activeSetup = savedSetup ?? currentSetup ?? promotedSetup;
+      const activeSetup = currentSetup ?? savedSetup ?? promotedSetup;
       const setupList = activeSetup ? [activeSetup] : [];
       const scan = quote
         ? filterLiveSetups(setupList, candidates, quote, timeframe, candles)
@@ -769,13 +769,21 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
           };
       // Keep the newly discovered setup on the saved analysis so subsequent
       // refreshes can track the same trade idea instead of losing it.
-      if (!savedSetup && activeSetup) {
+      if (activeSetup && (!savedSetup || activeSetup.formedAt !== savedSetup.formedAt)) {
         const nextResult = { ...saved.result_json, setups: [activeSetup], entryModelCandidates: candidates };
         const { error: updateError } = await supabase.from('analyses')
           .update({ result_json: nextResult }).eq('id', analysisId).eq('user_id', req.user.id);
         if (updateError) console.warn('[analyze/refresh] failed to persist promoted setup:', updateError.message);
       }
       const displaySetups = scan.lifecycle[0]?.status === 'unavailable' ? setupList : scan.setups;
+      let signalCreated = 0;
+      // Signal logging is tied to an actual POI touch, not merely a projected
+      // zone or a pending setup. The existing signal-outcome service then
+      // tracks TP/SL from stored market candles.
+      if (quote && scan.setups.length === 1 && scan.lifecycle[0]?.status === 'poi_touched' &&
+          isActionableTradeIdea(scan.setups, quote)) {
+        signalCreated = await saveSignalsFromEngine(supabase, { ...currentOutput, setups: scan.setups });
+      }
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
         symbol, timeframe, scannedAt: new Date().toISOString(),
@@ -783,6 +791,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ...(quote ? { marketQuote: quote } : {}),
         setups: displaySetups,
         entryModelCandidates: scan.candidates,
+        signalCreated,
         confluence: currentOutput.confluence ?? saved.result_json.confluence,
         chartPatterns: currentOutput.chartPatterns ?? saved.result_json.chartPatterns,
         rejectedSetups: scan.rejectedSetups,
