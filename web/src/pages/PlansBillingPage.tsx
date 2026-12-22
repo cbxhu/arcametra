@@ -148,7 +148,7 @@ export function PlansBillingPage() {
                     </li>
                   ))}
                 </ul>
-                <Button fullWidth size="sm" onClick={() => void navigate('/plans?upgrade=pro')}>
+                <Button fullWidth size="sm" onClick={() => void navigate('/checkout?plan=pro')}>
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_upward</span>
                   Upgrade to Pro
                 </Button>
@@ -176,7 +176,7 @@ export function PlansBillingPage() {
                     </li>
                   ))}
                 </ul>
-                <Button variant="secondary-accent" fullWidth size="sm" onClick={() => void navigate('/plans?upgrade=max')}>
+                <Button variant="secondary-accent" fullWidth size="sm" onClick={() => void navigate('/checkout?plan=max')}>
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">diamond</span>
                   Upgrade to Max
                 </Button>
@@ -185,11 +185,8 @@ export function PlansBillingPage() {
           </div>
         </section>
 
-        {/* Razorpay Notice & Sign Out */}
+        {/* Sign Out */}
         <div className="flex flex-col items-center gap-gutter-md pt-gutter-md">
-          <p className="font-body text-body-sm text-dark-on-surface-variant text-center">
-            Payment integration (Razorpay) in progress. Disclaimer: Not financial advice.
-          </p>
           <Button variant="secondary" fullWidth size="lg" onClick={() => void handleSignOut()}>
             <span className="material-symbols-outlined text-title-md" aria-hidden="true">logout</span>
             Sign out

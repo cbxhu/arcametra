@@ -65,6 +65,15 @@ export const env = {
   priceProUsd: parsePositiveNumber(process.env.PRICE_PRO_USD, 10),
   priceMaxUsd: parsePositiveNumber(process.env.PRICE_MAX_USD, 50),
 
+  // Direct USDT subscriptions. Wallets are public receiving addresses; RPC/API
+  // credentials remain server-side and must never use a VITE_ prefix.
+  usdtBep20Wallet: process.env.USDT_BEP20_WALLET?.trim() ?? '',
+  usdtErc20Wallet: process.env.USDT_ERC20_WALLET?.trim() ?? '',
+  usdtTrc20Wallet: process.env.USDT_TRC20_WALLET?.trim() ?? '',
+  bscRpcUrl: process.env.BSC_RPC_URL?.trim() || 'https://bsc-dataseed.binance.org',
+  ethereumRpcUrl: process.env.ETHEREUM_RPC_URL?.trim() || 'https://cloudflare-eth.com',
+  tronGridApiKey: normalizeSecret(process.env.TRONGRID_API_KEY, 'TRONGRID_API_KEY'),
+
   telegramBotToken: process.env.TELEGRAM_BOT_TOKEN?.trim() ?? '',
   telegramContactChatId: process.env.TELEGRAM_CONTACT_CHAT_ID?.trim() ?? '',
   telegramBotSecret: normalizeSecret(process.env.TELEGRAM_BOT_SECRET, 'TELEGRAM_BOT_SECRET'),
