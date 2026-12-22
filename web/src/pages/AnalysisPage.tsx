@@ -153,7 +153,14 @@ export function AnalysisPage() {
       }
     };
     void pollLifecycle();
-    const interval = window.setInterval(() => { void pollLifecycle(); }, 30000);
+    const pollIntervalMs: Record<string, number> = {
+      '1m': 30000, '5m': 60000, '15m': 120000,
+      '1h': 300000, '4h': 600000, '1d': 1800000,
+    };
+    const interval = window.setInterval(
+      () => { void pollLifecycle(); },
+      pollIntervalMs[selectedTimeframe] ?? 60000,
+    );
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') void pollLifecycle(); };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
