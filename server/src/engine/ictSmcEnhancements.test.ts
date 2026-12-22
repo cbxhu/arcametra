@@ -122,6 +122,9 @@ test('analyzeIctSmcWithHtfBias with no HTF candles returns htfTrend=range and al
   );
   assert.equal(output.htfTrend, 'range');
   assert.equal(output.setups.length, 1);
+  assert.ok(Array.isArray(output.targetLiquidity));
+  assert.ok(output.targetLiquidity!.every((pool) => pool.timeframe === '15m'));
+  assert.equal(output.setups[0].targetSource?.timeframe, '15m');
 });
 
 test('analyzeIctSmcWithHtfBias with insufficient HTF candles returns htfTrend=range', () => {

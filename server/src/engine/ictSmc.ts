@@ -30,6 +30,9 @@ export interface EngineLiquidity {
   side?: 'high' | 'low';
   /** Time this liquidity pool became knowable on its source timeframe. */
   formedAt?: string;
+  timeframe?: string;
+  source?: 'equal' | 'pdh' | 'pdl' | 'pwh' | 'pwl' | 'swing';
+  classification?: 'internal' | 'external';
 }
 
 export interface EngineStructure {
@@ -55,6 +58,7 @@ export interface EngineSetup {
     percent: number;
     atrMultiple: number | null;
   };
+  targetSource?: { timeframe: string; classification: 'internal' | 'external'; source?: string };
   rr: number;
   /** Confidence score 0-100. Reduced for setups near high-impact news. */
   confidence: number;
@@ -101,6 +105,8 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  /** Liquidity targets from the selected and higher timeframes, with provenance. */
+  targetLiquidity?: EngineLiquidity[];
   /** Independent ICT/SMC model candidates for the selected timeframe. */
   entryModelCandidates?: EntryModelCandidate[];
   /** Fibonacci, candlestick, liquidity, structure and FVG confluence evidence. */
@@ -721,7 +727,12 @@ function buildSetup(
     level.formedIndex <= choch.eventIndex &&
     !level.swept &&
     isBeyondEntry(level.price),
-  );
+  ).map((level) => ({
+    ...level,
+    timeframe,
+    classification: level.source === 'pdh' || level.source === 'pdl' || level.source === 'pwh' || level.source === 'pwl'
+      ? 'external' as const : 'internal' as const,
+  }));
   const chochTime = new Date(choch.ts).getTime();
   // The higher-timeframe input contains every detected pool on that
   // timeframe: internal-range swings/equal highs-lows and external-range
@@ -773,6 +784,11 @@ function buildSetup(
         absolute: roundPrice(reward),
         percent: roundPrice((reward / Math.abs(entry)) * 100),
         atrMultiple: atr > 0 ? roundPrice(reward / atr) : null,
+      },
+      targetSource: {
+        timeframe: nextTarget.timeframe ?? timeframe,
+        classification: nextTarget.classification ?? 'internal',
+        ...(nextTarget.source ? { source: nextTarget.source } : {}),
       },
       rr,
       confidence: 80,
@@ -973,8 +989,10 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept, side, formedIndex }) => ({
-      price, swept, side, formedAt: candles[formedIndex]?.ts.toISOString(),
+    liquidity: internalLiquidity.map(({ price, swept, side, formedIndex, source }) => ({
+      price, swept, side, source, timeframe,
+      classification: source === 'pdh' || source === 'pdl' || source === 'pwh' || source === 'pwl' ? 'external' : 'internal',
+      formedAt: candles[formedIndex]?.ts.toISOString(),
     })),
     structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,

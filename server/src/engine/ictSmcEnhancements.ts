@@ -3,10 +3,12 @@ import type {
   EngineLevel,
   EngineOutput,
   EngineSetup,
+  EngineLiquidity,
   EngineZone,
 } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 import { analyzeIctSmc, averageTrueRange } from './ictSmc.js';
+import { scanEntryModels } from './entryModelScanner.js';
 
 /**
  * Timeframe hierarchy for multi-timeframe bias.
@@ -131,19 +133,23 @@ export function analyzeIctSmcWithHtfBias(
   // liquidity (prior day/week references). Ignore unfinished HTF candles.
   // M1 receives 15m + 1h; M15 receives 1h + 4h. HTF data changes objectives
   // only, never selected-timeframe structure, entry or invalidation.
+  const annotateLiquidity = (levels: EngineLiquidity[], sourceTimeframe: string): EngineLiquidity[] =>
+    levels.map((level) => ({ ...level, timeframe: sourceTimeframe }));
   const additionalLiquidity = additionalHtfContexts.flatMap((context) => {
     const interval = intervalMs[context.timeframe] ?? 0;
     const completed = context.candles.filter((candle) =>
       interval > 0 && candle.ts.getTime() + interval <= ltfCloseTime,
     );
     return completed.length >= 50
-      ? analyzeIctSmc(symbol, context.timeframe, completed, swingSize).liquidity
+      ? annotateLiquidity(analyzeIctSmc(symbol, context.timeframe, completed, swingSize).liquidity, context.timeframe)
       : [];
   });
-  const targetLiquidity = [...(htfOutput?.liquidity ?? []), ...additionalLiquidity]
-    .filter((level, index, all) => all.findIndex((candidate) =>
-      candidate.side === level.side && Math.abs(candidate.price - level.price) <= 1e-8,
-    ) === index);
+  const targetLiquidity = [
+    ...annotateLiquidity(htfOutput?.liquidity ?? [], htfTimeframe),
+    ...additionalLiquidity,
+  ].filter((level, index, all) => all.findIndex((candidate) =>
+    candidate.side === level.side && Math.abs(candidate.price - level.price) <= 1e-8,
+  ) === index);
 
   const ltfOutput = analyzeIctSmc(
     symbol, timeframe, candles, swingSize, newsEvents, now,
@@ -156,7 +162,17 @@ export function analyzeIctSmcWithHtfBias(
       confidence: computeSetupConfidence(setup, candles, ltfOutput),
     }));
     setupsWithConfidence = applyNewsConfidence(setupsWithConfidence, newsEvents, now);
-    return { ...ltfOutput, setups: setupsWithConfidence, htfTrend: 'range' };
+    const enrichedOutput: EngineOutput = {
+      ...ltfOutput,
+      setups: setupsWithConfidence,
+      htfTrend: 'range',
+      targetLiquidity: [
+        ...annotateLiquidity(ltfOutput.liquidity, timeframe),
+        ...targetLiquidity,
+      ],
+    };
+    enrichedOutput.entryModelCandidates = scanEntryModels(candles, enrichedOutput);
+    return enrichedOutput;
   }
 
   const htfTrend = htfOutput.trend;
@@ -173,7 +189,19 @@ export function analyzeIctSmcWithHtfBias(
   }));
   setupsWithConfidence = applyNewsConfidence(setupsWithConfidence, newsEvents, now);
 
-  return { ...ltfOutput, setups: setupsWithConfidence, htfTrend };
+  const enrichedOutput: EngineOutput = {
+    ...ltfOutput,
+    setups: setupsWithConfidence,
+    htfTrend,
+    targetLiquidity: [
+      ...annotateLiquidity(ltfOutput.liquidity, timeframe),
+      ...targetLiquidity,
+    ],
+  };
+  // Re-run the deterministic model scan with the complete selected + HTF
+  // liquidity map so projected targets use the same real pools as setup logic.
+  enrichedOutput.entryModelCandidates = scanEntryModels(candles, enrichedOutput);
+  return enrichedOutput;
 }
 
 /**

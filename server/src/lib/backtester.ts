@@ -17,6 +17,7 @@
 import type { EngineCandle } from '../engine/ictSmc.js';
 import type { NewsEventLike } from '../engine/news.js';
 import { analyzeIctSmc } from '../engine/ictSmc.js';
+import { analyzeIctSmcWithHtfBias } from '../engine/ictSmcEnhancements.js';
 
 export interface BacktestTrade {
   entryIndex: number;
@@ -26,12 +27,94 @@ export interface BacktestTrade {
   takeProfit: number;
   direction: 'long' | 'short';
   rr: number;
+  targetSource?: { timeframe: string; classification: 'internal' | 'external'; source?: string };
   outcome: 'win' | 'loss' | 'open';
   exitIndex?: number;
   exitTime?: string;
   exitPrice?: number;
   rMultiple?: number; // profit/loss in R units (positive = win, negative = loss)
   barsHeld?: number;
+}
+
+const TIMEFRAME_MINUTES: Record<string, number> = {
+  '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440,
+};
+
+export function aggregateBacktestCandles(
+  candles: EngineCandle[],
+  sourceTimeframe: string,
+  targetTimeframe: string,
+): EngineCandle[] {
+  const sourceMinutes = TIMEFRAME_MINUTES[sourceTimeframe];
+  const targetMinutes = TIMEFRAME_MINUTES[targetTimeframe];
+  if (!sourceMinutes || !targetMinutes || targetMinutes <= sourceMinutes || targetMinutes % sourceMinutes !== 0) return [];
+  const sourceMs = sourceMinutes * 60_000;
+  const targetMs = targetMinutes * 60_000;
+  const expected = targetMinutes / sourceMinutes;
+  const buckets = new Map<number, EngineCandle[]>();
+  for (const candle of candles) {
+    const key = Math.floor(candle.ts.getTime() / targetMs) * targetMs;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(candle);
+    buckets.set(key, bucket);
+  }
+  return [...buckets.entries()].flatMap(([key, bucket]) => {
+    bucket.sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    const dailySessionBucket = targetTimeframe === '1d';
+    const complete = dailySessionBucket
+      ? bucket.length >= 4 && bucket.every((item, index) =>
+          index === 0 || item.ts.getTime() - bucket[index - 1].ts.getTime() <= sourceMs * 2)
+      : bucket.length === expected && bucket.every((item, index) =>
+          index === 0 || item.ts.getTime() - bucket[index - 1].ts.getTime() === sourceMs);
+    if (!complete) return [];
+    return [{
+      ts: new Date(key),
+      open: bucket[0].open,
+      high: Math.max(...bucket.map((item) => item.high)),
+      low: Math.min(...bucket.map((item) => item.low)),
+      close: bucket[bucket.length - 1].close,
+      volume: bucket.reduce((sum, item) => sum + item.volume, 0),
+    }];
+  }).sort((a, b) => a.ts.getTime() - b.ts.getTime());
+}
+
+export function latestClosedWindow(
+  candles: EngineCandle[],
+  timeframe: string,
+  ltfCloseTime: number,
+  limit = 500,
+): EngineCandle[] {
+  const intervalMs = (TIMEFRAME_MINUTES[timeframe] ?? 0) * 60_000;
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (candles[middle].ts.getTime() + intervalMs <= ltfCloseTime) low = middle + 1;
+    else high = middle;
+  }
+  return candles.slice(Math.max(0, low - limit), low);
+}
+
+export function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
+  parentTimeframe?: string;
+  parentCandles: EngineCandle[];
+  additional: Array<{ timeframe: string; candles: EngineCandle[] }>;
+} {
+  const plans: Record<string, { parent?: string; additional?: string }> = {
+    '1m': { parent: '15m', additional: '1h' },
+    '5m': { parent: '15m', additional: '1h' },
+    '15m': { parent: '1h', additional: '4h' },
+    '1h': { parent: '4h' },
+    '4h': { parent: '1d' },
+  };
+  const plan = plans[timeframe] ?? {};
+  const parentCandles = plan.parent
+    ? aggregateBacktestCandles(candles, timeframe, plan.parent)
+    : [];
+  const additional = plan.additional
+    ? [{ timeframe: plan.additional, candles: aggregateBacktestCandles(candles, timeframe, plan.additional) }]
+    : [];
+  return { parentTimeframe: plan.parent, parentCandles, additional };
 }
 
 export interface BacktestMetrics {
@@ -63,7 +146,13 @@ export interface BacktestMetrics {
 function simulateTrade(
   candles: EngineCandle[],
   entryIndex: number,
-  setup: { entry: number; stop: number; takeProfit: number; direction: 'long' | 'short' },
+  setup: {
+    entry: number;
+    stop: number;
+    takeProfit: number;
+    direction: 'long' | 'short';
+    targetSource?: BacktestTrade['targetSource'];
+  },
 ): BacktestTrade {
   const entryCandle = candles[entryIndex];
   const entryPrice = setup.entry;
@@ -78,6 +167,7 @@ function simulateTrade(
     stopPrice,
     takeProfit,
     direction,
+    targetSource: setup.targetSource,
     rr: Math.abs((takeProfit - entryPrice) / (entryPrice - stopPrice)),
     outcome: 'open',
   };
@@ -160,7 +250,20 @@ export function runBacktest(
   const useNewsLayer = options?.useNewsLayer ?? false;
   const calendarEvents = options?.calendarEvents ?? [];
 
+  // Normalize archive input before deriving HTF bars; duplicate timestamps
+  // must not inflate OHLC aggregation or create duplicate replay signals.
+  const sortedCandles = [...candles].sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  candles = sortedCandles.filter((candle, index) =>
+    Number.isFinite(candle.ts.getTime()) &&
+    Number.isFinite(candle.open) && Number.isFinite(candle.high) &&
+    Number.isFinite(candle.low) && Number.isFinite(candle.close) &&
+    candle.high >= Math.max(candle.open, candle.close, candle.low) &&
+    candle.low <= Math.min(candle.open, candle.close, candle.high) &&
+    (index === 0 || candle.ts.getTime() !== sortedCandles[index - 1].ts.getTime()),
+  );
+
   const trades: BacktestTrade[] = [];
+  const htfContext = buildBacktestHtfContext(candles, timeframe);
   let inTrade = false;
   let currentTrade: BacktestTrade | null = null;
 
@@ -220,11 +323,26 @@ export function runBacktest(
     }
 
     // No open trade: run engine on candles[0..i] to check for a setup.
-    const window = candles.slice(0, i + 1);
+    // Keep a bounded rolling window: it preserves the engine's structural
+    // lookback while avoiding quadratic replay cost on multi-year datasets.
+    const window = candles.slice(Math.max(0, i - 499), i + 1);
     const now = candles[i].ts;
-    const output = useNewsLayer && calendarEvents.length > 0
-      ? analyzeIctSmc(symbol, timeframe, window, 3, calendarEvents, now)
-      : analyzeIctSmc(symbol, timeframe, window);
+    const ltfCloseTime = now.getTime() + (TIMEFRAME_MINUTES[timeframe] ?? 1) * 60_000;
+    const parentWindow = htfContext.parentTimeframe
+      ? latestClosedWindow(htfContext.parentCandles, htfContext.parentTimeframe, ltfCloseTime)
+      : [];
+    const additionalWindows = htfContext.additional.map((context) => ({
+      timeframe: context.timeframe,
+      candles: latestClosedWindow(context.candles, context.timeframe, ltfCloseTime),
+    }));
+    const output = htfContext.parentTimeframe
+      ? analyzeIctSmcWithHtfBias(
+          symbol, timeframe, window, parentWindow, 3,
+          useNewsLayer ? calendarEvents : [], now, false, additionalWindows,
+        )
+      : useNewsLayer && calendarEvents.length > 0
+        ? analyzeIctSmc(symbol, timeframe, window, 3, calendarEvents, now)
+        : analyzeIctSmc(symbol, timeframe, window);
     const setup = output.setups[0];
     if (!setup) continue;
 
@@ -236,6 +354,7 @@ export function runBacktest(
       stop: setup.stop,
       takeProfit: setup.targets[0],
       direction: setup.direction,
+      targetSource: setup.targetSource,
     });
     inTrade = true;
 

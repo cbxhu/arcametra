@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { runBacktest } from './backtester.js';
+import { aggregateBacktestCandles, buildBacktestHtfContext, runBacktest } from './backtester.js';
 
 /**
  * Build synthetic trending candles: steady upward drift with some noise.
@@ -256,4 +256,61 @@ test('runBacktest: news layer reduces trades when events coincide with setup win
 
   // With news active at the event time, some setups may be blocked
   assert.ok(withNews.totalTrades <= withoutNews.totalTrades);
+});
+
+
+test('M1 replay builds complete 15m and 1h context without partial HTF candles', () => {
+  const candles = Array.from({ length: 241 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1, 0, index)),
+    open: 100 + index * 0.01,
+    high: 101 + index * 0.01,
+    low: 99 + index * 0.01,
+    close: 100.5 + index * 0.01,
+    volume: 1,
+  }));
+  const context = buildBacktestHtfContext(candles, '1m');
+  assert.equal(context.parentTimeframe, '15m');
+  assert.equal(context.parentCandles.length, 16);
+  assert.equal(context.additional[0].timeframe, '1h');
+  assert.equal(context.additional[0].candles.length, 4);
+});
+
+test('M15 replay derives 1h and 4h target context from completed source candles', () => {
+  const candles = Array.from({ length: 68 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1, 0, index * 15)),
+    open: 100,
+    high: 101 + (index % 4),
+    low: 99 - (index % 3),
+    close: 100.5,
+    volume: 1,
+  }));
+  const context = buildBacktestHtfContext(candles, '15m');
+  assert.equal(context.parentTimeframe, '1h');
+  assert.equal(context.parentCandles.length, 17);
+  assert.equal(context.additional[0].timeframe, '4h');
+  assert.equal(context.additional[0].candles.length, 4);
+});
+
+test('HTF aggregation discards incomplete buckets instead of fabricating completed candles', () => {
+  const candles = Array.from({ length: 61 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1, 0, index)),
+    open: 100, high: 101, low: 99, close: 100, volume: 1,
+  }));
+  assert.equal(aggregateBacktestCandles(candles, '1m', '1h').length, 1);
+});
+
+
+test('4h-to-1d aggregation accepts complete market-session coverage without requiring 24 trading hours', () => {
+  const candles = Array.from({ length: 5 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1, index * 4)),
+    open: 100, high: 102, low: 98, close: 101, volume: 1,
+  }));
+  assert.equal(aggregateBacktestCandles(candles, '4h', '1d').length, 1);
+});
+
+test('runBacktest removes duplicate candle timestamps before counting and replaying', () => {
+  const candles = makeTrendingCandles(120, 100, 0);
+  const duplicated = [...candles, { ...candles[119] }];
+  const metrics = runBacktest(duplicated, 'BTCUSDT', '15m', { minLookback: 100 });
+  assert.equal(metrics.totalCandles, 120);
 });

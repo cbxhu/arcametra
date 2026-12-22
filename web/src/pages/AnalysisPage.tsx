@@ -123,13 +123,12 @@ export function AnalysisPage() {
     }
   }, [accessToken]);
 
-  // Monitor only the single setup returned by the manual analysis. The server
-  // reloads that saved setup by ID and updates lifecycle state; it cannot discover
-  // or substitute another candidate in the background.
+  // Keep scanning the saved analysis even when the initial result contains
+  // only a developing candidate. The server can promote it after a later
+  // selected-timeframe candle confirms the POI and complete risk plan.
   useEffect(() => {
     const analysisId = analysisResponse?.analysis.id;
-    const hasSavedSetup = (analysisResponse?.multiTf?.timeframes?.[selectedTimeframe]?.setups?.length ?? 0) === 1;
-    if (!analysisId || !hasSavedSetup || loading) return;
+    if (!analysisId || loading) return;
     let active = true;
     let inFlight = false;
     const pollLifecycle = async () => {
@@ -139,6 +138,9 @@ export function AnalysisPage() {
         const fresh = await refreshLiveSetups(accessToken, analysisId, selectedMarketKey, selectedTimeframe);
         if (!active) return;
         setLiveSetups(fresh.setups);
+        setLiveCandidates(fresh.entryModelCandidates);
+        setLiveConfluence(fresh.confluence ?? null);
+        setLiveChartPatterns(fresh.chartPatterns ?? null);
         setLiveLifecycle(fresh.setupLifecycle);
         setLiveScannedAt(fresh.scannedAt);
         setLiveScanStatus(fresh.marketQuote?.status === 'closed' ? 'closed' :
@@ -151,7 +153,14 @@ export function AnalysisPage() {
       }
     };
     void pollLifecycle();
-    const interval = window.setInterval(() => { void pollLifecycle(); }, 12000);
+    const pollIntervalMs: Record<string, number> = {
+      '1m': 30000, '5m': 60000, '15m': 120000,
+      '1h': 300000, '4h': 600000, '1d': 1800000,
+    };
+    const interval = window.setInterval(
+      () => { void pollLifecycle(); },
+      pollIntervalMs[selectedTimeframe] ?? 60000,
+    );
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') void pollLifecycle(); };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
