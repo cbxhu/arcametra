@@ -554,11 +554,30 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     );
   }
 
-  // Include distinct swing highs/lows so short series or single swings remain represented
+  // Index existing candidate prices so checking whether a swing is already
+  // represented does not rescan the growing candidate list for every point.
+  const candidateBuckets = new Map<string, number[]>();
+  const candidateBucketKey = (side: 'high' | 'low', price: number) =>
+    `${side}:${Math.floor(price / tolerance)}`;
+  const indexCandidate = (index: number) => {
+    const level = candidates[index];
+    const key = candidateBucketKey(level.side, level.price);
+    const bucket = candidateBuckets.get(key) ?? [];
+    bucket.push(index);
+    candidateBuckets.set(key, bucket);
+  };
+  for (let i = 0; i < candidates.length; i += 1) indexCandidate(i);
+
+  // Include distinct swing highs/lows so short series or single swings remain represented.
   for (const point of points) {
-    const exists = candidates.some(
-      (level) => level.side === point.kind && Math.abs(level.price - point.price) <= tolerance,
-    );
+    const bucket = Math.floor(point.price / tolerance);
+    let exists = false;
+    for (let offset = -1; offset <= 1 && !exists; offset += 1) {
+      const indices = candidateBuckets.get(`${point.kind}:${bucket + offset}`) ?? [];
+      exists = indices.some((index) =>
+        Math.abs(candidates[index].price - point.price) <= tolerance,
+      );
+    }
     if (!exists) {
       candidates.push({
         price: roundPrice(point.price),
@@ -568,6 +587,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         sweptIndex: null,
         source: 'swing',
       });
+      indexCandidate(candidates.length - 1);
     }
   }
 
