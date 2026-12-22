@@ -637,7 +637,7 @@ function buildSetup(
   liquidity: InternalLiquidity[],
   structure: InternalStructure[],
   equilibrium: number | null,
-  externalLiquidity: EngineLiquidity[] = [],
+  higherTimeframeLiquidity: EngineLiquidity[] = [],
 ): EngineSetup[] {
   const last = candles.at(-1);
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
@@ -712,7 +712,10 @@ function buildSetup(
     isBeyondEntry(level.price),
   );
   const chochTime = new Date(choch.ts).getTime();
-  const htfCandidates = externalLiquidity.filter((level) =>
+  // The higher-timeframe input contains every detected pool on that
+  // timeframe: internal-range swings/equal highs-lows and external-range
+  // reference levels (for example prior day/week highs and lows).
+  const htfCandidates = higherTimeframeLiquidity.filter((level) =>
     level.side === opposingSide &&
     !level.swept &&
     Number.isFinite(level.price) &&
@@ -857,7 +860,7 @@ export function analyzeIctSmc(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
-  externalLiquidity: EngineLiquidity[] = [],
+  higherTimeframeLiquidity: EngineLiquidity[] = [],
 ): EngineOutput {
   const candles = [...input]
     .filter(
@@ -918,7 +921,7 @@ export function analyzeIctSmc(
     internalLiquidity,
     internalStructure,
     dealingRange?.equilibrium ?? null,
-    externalLiquidity,
+    higherTimeframeLiquidity,
   );
 
   // ---- News layer ----
