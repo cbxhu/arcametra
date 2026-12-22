@@ -279,9 +279,9 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
 
     const { data: profile, error: profileReadError } = await supabase
       .from('profiles')
-      .select('plan_expires_at')
+      .select('plan, plan_expires_at')
       .eq('id', req.user.id)
-      .maybeSingle<{ plan_expires_at: string | null }>();
+      .maybeSingle<{ plan: string; plan_expires_at: string | null }>();
     if (profileReadError) {
       await supabase.from('crypto_payments').update({ status: 'activation_pending' }).eq('id', payment.id);
       res.status(500).json({ error: 'activation_pending', message: 'Payment verified. Subscription activation needs support review.' });
@@ -289,7 +289,7 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
     }
 
     const currentExpiry = profile?.plan_expires_at ? Date.parse(profile.plan_expires_at) : NaN;
-    const startsAt = Number.isFinite(currentExpiry) && currentExpiry > now().getTime()
+    const startsAt = profile?.plan === tier && Number.isFinite(currentExpiry) && currentExpiry > now().getTime()
       ? new Date(currentExpiry)
       : now();
     const expiresAt = new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
