@@ -3,7 +3,6 @@ import { ArrowLeft } from 'lucide-react';
 import { useAuthContext } from '../App';
 import { Head } from '../components/Head';
 import { Button, Card, Badge } from '../components/ui';
-import { CryptoCheckout } from '../components/CryptoCheckout';
 
 export function PlansBillingPage() {
   const { me, handleSignOut } = useAuthContext();
@@ -149,7 +148,7 @@ export function PlansBillingPage() {
                     </li>
                   ))}
                 </ul>
-                <Button fullWidth size="sm" onClick={() => void navigate('/plans?upgrade=pro')}>
+                <Button fullWidth size="sm" onClick={() => void navigate('/checkout?plan=pro')}>
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">arrow_upward</span>
                   Upgrade to Pro
                 </Button>
@@ -177,7 +176,7 @@ export function PlansBillingPage() {
                     </li>
                   ))}
                 </ul>
-                <Button variant="secondary-accent" fullWidth size="sm" onClick={() => void navigate('/plans?upgrade=max')}>
+                <Button variant="secondary-accent" fullWidth size="sm" onClick={() => void navigate('/checkout?plan=max')}>
                   <span className="material-symbols-outlined text-title-md" aria-hidden="true">diamond</span>
                   Upgrade to Max
                 </Button>
@@ -185,9 +184,6 @@ export function PlansBillingPage() {
             </Card>
           </div>
         </section>
-
-        {/* Direct USDT checkout */}
-        <CryptoCheckout />
 
         {/* Sign Out */}
         <div className="flex flex-col items-center gap-gutter-md pt-gutter-md">
