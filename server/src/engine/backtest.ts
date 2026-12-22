@@ -45,6 +45,17 @@ function round(value: number, places = 6): number {
   return Number(value.toFixed(places));
 }
 
+function lowerBoundTimestamp(candles: EngineCandle[], timestamp: number): number {
+  let low = 0;
+  let high = candles.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (candles[middle].ts.getTime() < timestamp) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 interface EvaluatableSignal {
   direction: EntryModelCandidate['direction'];
   signalIndex: number;
@@ -252,9 +263,10 @@ export function runPrimaryIctBacktest(
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const windowStart = analysisWindow > 0 ? Math.max(0, i + 1 - analysisWindow) : 0;
     const prefix = candles.slice(windowStart, i + 1);
-    const htfWindow = analysisWindow > 0
-      ? htfCandles.filter((c) => c.ts.getTime() >= candles[windowStart].ts.getTime() - 7 * 24 * 60 * 60 * 1000)
-      : htfCandles;
+    const htfWindowStart = analysisWindow > 0
+      ? lowerBoundTimestamp(htfCandles, candles[windowStart].ts.getTime() - 7 * 24 * 60 * 60 * 1000)
+      : 0;
+    const htfWindow = analysisWindow > 0 ? htfCandles.slice(htfWindowStart) : htfCandles;
     const analysis = analyzeIctSmcWithHtfBias(
       symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
     );
