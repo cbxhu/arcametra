@@ -59,8 +59,13 @@ export function aggregateBacktestCandles(
   }
   return [...buckets.entries()].flatMap(([key, bucket]) => {
     bucket.sort((a, b) => a.ts.getTime() - b.ts.getTime());
-    if (bucket.length !== expected || bucket.some((item, index) =>
-      index > 0 && item.ts.getTime() - bucket[index - 1].ts.getTime() !== sourceMs)) return [];
+    const dailySessionBucket = targetTimeframe === '1d';
+    const complete = dailySessionBucket
+      ? bucket.length >= 4 && bucket.every((item, index) =>
+          index === 0 || item.ts.getTime() - bucket[index - 1].ts.getTime() <= sourceMs * 2)
+      : bucket.length === expected && bucket.every((item, index) =>
+          index === 0 || item.ts.getTime() - bucket[index - 1].ts.getTime() === sourceMs);
+    if (!complete) return [];
     return [{
       ts: new Date(key),
       open: bucket[0].open,
@@ -236,6 +241,18 @@ export function runBacktest(
   const riskPerTradePct = options?.riskPerTradePct ?? 0.01;
   const useNewsLayer = options?.useNewsLayer ?? false;
   const calendarEvents = options?.calendarEvents ?? [];
+
+  // Normalize archive input before deriving HTF bars; duplicate timestamps
+  // must not inflate OHLC aggregation or create duplicate replay signals.
+  const sortedCandles = [...candles].sort((a, b) => a.ts.getTime() - b.ts.getTime());
+  candles = sortedCandles.filter((candle, index) =>
+    Number.isFinite(candle.ts.getTime()) &&
+    Number.isFinite(candle.open) && Number.isFinite(candle.high) &&
+    Number.isFinite(candle.low) && Number.isFinite(candle.close) &&
+    candle.high >= Math.max(candle.open, candle.close, candle.low) &&
+    candle.low <= Math.min(candle.open, candle.close, candle.high) &&
+    (index === 0 || candle.ts.getTime() !== sortedCandles[index - 1].ts.getTime()),
+  );
 
   const trades: BacktestTrade[] = [];
   const htfContext = buildBacktestHtfContext(candles, timeframe);
