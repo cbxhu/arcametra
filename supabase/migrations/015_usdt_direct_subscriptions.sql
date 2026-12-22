@@ -1,10 +1,10 @@
 -- Direct USDT subscriptions: BEP20, ERC20 and TRC20.
 -- Replaces the abandoned Razorpay subscription schema from migration 011.
+-- Legacy public.invoices and public.payments are intentionally retained:
+-- invoices contains historical rows and the new checkout uses crypto_payment_*.
 
 drop table if exists public.razorpay_invoices cascade;
 drop table if exists public.subscriptions cascade;
-drop table if exists public.invoices cascade;
-drop table if exists public.payments cascade;
 
 create table if not exists public.crypto_payment_invoices (
   id uuid primary key default gen_random_uuid(),
