@@ -275,7 +275,7 @@ test('M1 ranks internal and external liquidity from both 15m and 1h contexts', (
     candle(index, 116, index === 50 ? 125 : 118, 110, 116, fifteenMinuteBase, 15),
   );
   const oneHourPools: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
-    candle(index, 112, index === 50 ? 123.5 : 115, 108, 112, oneHourBase, 60),
+    candle(index, 112, index === 50 ? 120 : 115, 108, 112, oneHourBase, 60),
   );
 
   const output = analyzeIctSmcWithHtfBias(
