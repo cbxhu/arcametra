@@ -298,3 +298,19 @@ test('HTF aggregation discards incomplete buckets instead of fabricating complet
   }));
   assert.equal(aggregateBacktestCandles(candles, '1m', '1h').length, 1);
 });
+
+
+test('4h-to-1d aggregation accepts complete market-session coverage without requiring 24 trading hours', () => {
+  const candles = Array.from({ length: 5 }, (_, index) => ({
+    ts: new Date(Date.UTC(2026, 0, 1, index * 4)),
+    open: 100, high: 102, low: 98, close: 101, volume: 1,
+  }));
+  assert.equal(aggregateBacktestCandles(candles, '4h', '1d').length, 1);
+});
+
+test('runBacktest removes duplicate candle timestamps before counting and replaying', () => {
+  const candles = makeTrendingCandles(120, 100, 0);
+  const duplicated = [...candles, { ...candles[119] }];
+  const metrics = runBacktest(duplicated, 'BTCUSDT', '15m', { minLookback: 100 });
+  assert.equal(metrics.totalCandles, 120);
+});
