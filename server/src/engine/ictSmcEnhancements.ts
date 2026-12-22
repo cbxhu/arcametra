@@ -111,6 +111,7 @@ export function analyzeIctSmcWithHtfBias(
   htfAnalysisCache?: Map<string, EngineOutput>,
   ltfReplayContext?: IncrementalIctReplayContext,
   closedHtfCount?: number,
+  htfReplayContext?: IncrementalIctReplayContext,
 ): EngineOutput {
   const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
   const intervalMs: Record<string, number> = {
@@ -133,8 +134,13 @@ export function analyzeIctSmcWithHtfBias(
       firstClosedHtf.ts.getTime(), lastClosedHtf.ts.getTime(),
       lastClosedHtf.open, lastClosedHtf.high, lastClosedHtf.low, lastClosedHtf.close].join(':')
     : '';
-  let htfOutput = htfCacheKey ? htfAnalysisCache?.get(htfCacheKey) ?? null : null;
-  if (!htfOutput && closedCount > 0 && htfCandles) {
+  let htfOutput = htfReplayContext
+    ? (closedCount > 0 && htfCandles
+      ? analyzeIctSmc(symbol, htfTimeframe, htfCandles, swingSize,
+        undefined, htfCandles[htfReplayContext.currentIndex]?.ts, [], htfReplayContext)
+      : null)
+    : (htfCacheKey ? htfAnalysisCache?.get(htfCacheKey) ?? null : null);
+  if (!htfReplayContext && !htfOutput && closedCount > 0 && htfCandles) {
     const closedHtfCandles = closedHtfCount === undefined
       ? htfCandles.filter((c) => c.ts.getTime() + (intervalMs[htfTimeframe] ?? 0) <= latestLtfClose)
       : htfCandles.slice(0, closedCount);
