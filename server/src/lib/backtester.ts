@@ -94,7 +94,7 @@ export function latestClosedWindow(
   return candles.slice(Math.max(0, low - limit), low);
 }
 
-function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
+export function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
   parentTimeframe?: string;
   parentCandles: EngineCandle[];
   additional: Array<{ timeframe: string; candles: EngineCandle[] }>;
