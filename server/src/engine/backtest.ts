@@ -43,9 +43,17 @@ function round(value: number, places = 6): number {
   return Number(value.toFixed(places));
 }
 
+interface EvaluatableSignal {
+  direction: EntryModelCandidate['direction'];
+  signalIndex: number;
+  entry: number;
+  stop: number;
+  target: number;
+}
+
 function evaluateSignal(
   candles: EngineCandle[],
-  signal: RecordedSignal,
+  signal: EvaluatableSignal,
   maxHoldingBars: number,
 ): 'win' | 'loss' | 'unfilled' | 'expired' {
   const end = Math.min(candles.length - 1, signal.signalIndex + maxHoldingBars);
@@ -250,7 +258,6 @@ export function runPrimaryIctBacktest(
       if (previousSignalIndex !== undefined && i - previousSignalIndex < maxHoldingBars) continue;
       seen.set(key, i);
       signals.push({
-        model: 'sweep_mss_fvg',
         direction: setup.direction,
         signalIndex: i,
         entry, stop, target, key,
