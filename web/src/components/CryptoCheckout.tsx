@@ -51,6 +51,22 @@ export function CryptoCheckout() {
     }
     if (historyResponse.ok) {
       const result = await historyResponse.json() as { payments: PaymentHistoryItem[] };
+      const pending = (result.payments ?? []).filter((payment) => payment.status === 'activation_pending');
+      // Automatically attempt recovery when a customer returns to checkout.
+      // The server-side activation RPC is idempotent, so repeated attempts are safe.
+      if (pending.length > 0) {
+        await Promise.allSettled(pending.map((payment) => fetch(`${webEnv.apiUrl}/api/payments/activation/retry`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ paymentId: payment.id }),
+        })));
+        const refreshed = await fetch(`${webEnv.apiUrl}/api/payments/history`, { headers });
+        if (refreshed.ok) {
+          const latest = await refreshed.json() as { payments: PaymentHistoryItem[] };
+          setHistory(latest.payments ?? []);
+          return;
+        }
+      }
       setHistory(result.payments ?? []);
     }
   }
@@ -89,6 +105,33 @@ export function CryptoCheckout() {
     }
   }
 
+  async function retryActivation(paymentId: string) {
+    if (!session?.access_token) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const response = await fetch(`${webEnv.apiUrl}/api/payments/activation/retry`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paymentId }),
+      });
+      const result = await response.json() as { ok?: boolean; error?: string; message?: string; expiresAt?: string };
+      if (response.status === 202 && result.error === 'activation_pending') {
+        setMessage(result.message ?? 'Payment remains verified. Activation is still pending; do not pay again.');
+        return;
+      }
+      if (!response.ok) throw new Error(result.message ?? result.error ?? 'Unable to retry activation.');
+      setMessage(`Subscription activated successfully until ${new Date(result.expiresAt ?? '').toLocaleDateString()}.`);
+      await refreshAccount();
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to retry activation.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submitTransaction(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session?.access_token || !invoice || !txHash.trim()) return;
@@ -104,7 +147,14 @@ export function CryptoCheckout() {
         },
         body: JSON.stringify({ invoiceId: invoice.id, txHash: txHash.trim() }),
       });
-      const result = await response.json() as { ok?: boolean; message?: string; error?: string; expiresAt?: string };
+      const result = await response.json() as { ok?: boolean; message?: string; error?: string; expiresAt?: string; paymentId?: string };
+      if (response.status === 202 && result.error === 'activation_pending') {
+        setMessage(result.message ?? 'Payment verified. Activation is pending; you do not need to pay again. Use Retry activation in Recent payments.');
+        setTxHash('');
+        setInvoice(null);
+        await loadData();
+        return;
+      }
       if (!response.ok) throw new Error(result.message ?? result.error ?? 'Payment verification failed.');
       setMessage(`Payment verified. Your ${tier.toUpperCase()} plan is active until ${new Date(result.expiresAt ?? '').toLocaleDateString()}.`);
       setTxHash('');
@@ -215,7 +265,14 @@ export function CryptoCheckout() {
                   <p className="font-medium text-white">{payment.tier.toUpperCase()} · {payment.amount_usdt} USDT · {payment.network.toUpperCase()}</p>
                   <p className="mt-1 text-slate-500">{new Date(payment.paid_at).toLocaleString()} · {payment.tx_hash.slice(0, 12)}…</p>
                 </div>
-                <span className={payment.status === 'confirmed' ? 'text-emerald-300' : 'text-amber-300'}>{payment.status.replace('_', ' ')}</span>
+                <div className="flex items-center gap-3">
+                  <span className={payment.status === 'activated' ? 'text-emerald-300' : 'text-amber-300'}>{payment.status.replace('_', ' ')}</span>
+                  {payment.status === 'activation_pending' && (
+                    <button type="button" onClick={() => void retryActivation(payment.id)} disabled={busy} className="rounded-lg border border-amber-300/30 px-2 py-1 text-amber-200 disabled:opacity-50">
+                      {busy ? 'Retrying…' : 'Retry activation'}
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
