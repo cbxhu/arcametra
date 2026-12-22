@@ -60,7 +60,7 @@ export function CryptoCheckout() {
   }, [session?.access_token]);
 
   useEffect(() => {
-    const requestedTier = searchParams.get('upgrade');
+    const requestedTier = searchParams.get('plan') ?? searchParams.get('upgrade');
     if (requestedTier === 'pro' || requestedTier === 'max') setTier(requestedTier);
   }, [searchParams]);
 
