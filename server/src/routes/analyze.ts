@@ -9,6 +9,7 @@ import {
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { getStoredCandles } from '../lib/storedCandleCache.js';
 import { analyzeIctSmc, averageTrueRange, type EngineCandle, type EngineOutput, type EngineSetup } from '../engine/ictSmc.js';
+import { analyzeIctSmcWithHtfBias } from '../engine/ictSmcEnhancements.js';
 import { scanProjectedEntries, type ProjectedEntryCandidate } from '../engine/projectedEntryScanner.js';
 import { filterLiveSetups, isActionableTradeIdea, selectPrimaryEntryModelCandidate } from '../engine/liveSetupDiscovery.js';
 import {
@@ -662,16 +663,11 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       }
 
       const rawSetups = Array.isArray(saved.result_json?.setups) ? saved.result_json.setups : [];
-      const setup = rawSetups[0] as EngineSetup | undefined;
-      if (rawSetups.length !== 1 || !setup) {
-        res.set('Cache-Control', 'no-store');
-        res.status(200).json({
-          symbol, timeframe, scannedAt: new Date().toISOString(), sourceCandleAt: null,
-          setups: [], entryModelCandidates: [], rejectedSetups: 0, rejectedCandidates: 0, setupLifecycle: [],
-        });
-        return;
-      }
+      const savedSetup = rawSetups[0] as EngineSetup | undefined;
 
+      // Refresh is an actual selected-timeframe scan, not merely a lifecycle
+      // check. This lets a developing candidate become a trade idea after later
+      // closed candles confirm its POI, while preserving the original setup.
       let candles: EngineCandle[] = [];
       try {
         candles = deps.getCandles
@@ -689,30 +685,108 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         .filter((candle) => Number.isFinite(candle.ts.getTime()))
         .sort((a, b) => a.ts.getTime() - b.ts.getTime());
 
+      const parentByTimeframe: Record<string, string | undefined> = {
+        '1m': '15m', '5m': '15m', '15m': '1h', '1h': '4h', '4h': '1d',
+      };
+      const extraByTimeframe: Record<string, string | undefined> = {
+        '1m': '1h', '5m': '1h', '15m': '4h',
+      };
+      const fetchContextCandles = async (tf: string): Promise<EngineCandle[]> => {
+        try {
+          const values = deps.getCandles
+            ? await deps.getCandles(symbol, tf, 500)
+            : (await fetchBiquoteOhlc(symbol, tf, 500)).candles;
+          return values.map((c) => ({ ...c, ts: c.ts instanceof Date ? c.ts : new Date(c.ts) }))
+            .filter((c) => Number.isFinite(c.ts.getTime()))
+            .sort((a, b) => a.ts.getTime() - b.ts.getTime());
+        } catch (error) {
+          console.warn(`[analyze/refresh] ${tf} context unavailable:`, error instanceof Error ? error.message : error);
+          return [];
+        }
+      };
+      const parentTf = parentByTimeframe[timeframe];
+      const extraTf = extraByTimeframe[timeframe];
+      const [parentCandles, extraCandles] = await Promise.all([
+        parentTf ? fetchContextCandles(parentTf) : Promise.resolve([]),
+        extraTf ? fetchContextCandles(extraTf) : Promise.resolve([]),
+      ]);
+      const currentOutput = deps.runEngine
+        ? deps.runEngine(symbol, timeframe, candles)
+        : parentTf
+          ? analyzeIctSmcWithHtfBias(
+              symbol, timeframe, candles, parentCandles, 3, undefined,
+              candles.at(-1)?.ts, false,
+              extraTf ? [{ timeframe: extraTf, candles: extraCandles }] : [],
+            )
+          : analyzeIctSmc(symbol, timeframe, candles);
+
       let quoteInput: MarketQuoteInput | undefined;
       try { quoteInput = (await (deps.getLatestQuote ?? fetchBiquoteLatest)([symbol]))[symbol]; }
       catch (quoteError) { console.warn('[analyze/refresh] lifecycle quote unavailable:', quoteError instanceof Error ? quoteError.message : quoteError); }
       const quote = quoteInput ? assessMarketQuote(quoteInput, timeframe, averageTrueRange(candles, 14)) : null;
+
+      // A confirmed model is promoted only when it has a complete risk plan,
+      // a genuine target from the engine, and price has actually revisited its
+      // selected-timeframe entry zone. A zone touch by itself is insufficient.
+      const candidates = currentOutput.entryModelCandidates ?? [];
+      const latest = candles.at(-1);
+      const promotable = candidates.find((candidate) => {
+        if (candidate.status !== 'confirmed' || !candidate.entryZone ||
+            candidate.invalidation === null || candidate.target === null || !latest) return false;
+        const { top, bottom } = candidate.entryZone;
+        if (![top, bottom, candidate.invalidation, candidate.target].every(Number.isFinite) || top <= bottom) return false;
+        const touched = latest.low <= top && latest.high >= bottom;
+        const entry = (top + bottom) / 2;
+        const risk = candidate.direction === 'long' ? entry - candidate.invalidation : candidate.invalidation - entry;
+        const reward = candidate.direction === 'long' ? candidate.target - entry : entry - candidate.target;
+        return touched && risk > 0 && reward > 0 && reward / risk >= 2 &&
+          (candidate.direction === 'long' ? candidate.invalidation < bottom && candidate.target > entry
+            : candidate.invalidation > top && candidate.target < entry);
+      });
+      const promotedSetup: EngineSetup | undefined = promotable && latest ? {
+        direction: promotable.direction,
+        entry: (promotable.entryZone!.top + promotable.entryZone!.bottom) / 2,
+        entryZone: promotable.entryZone!,
+        formedAt: latest.ts.toISOString(),
+        stop: promotable.invalidation!,
+        targets: [promotable.target!],
+        rr: Math.abs(promotable.target! - (promotable.entryZone!.top + promotable.entryZone!.bottom) / 2) /
+          Math.abs((promotable.entryZone!.top + promotable.entryZone!.bottom) / 2 - promotable.invalidation!),
+        confidence: promotable.score,
+      } : undefined;
+
+      const currentSetup = currentOutput.setups?.[0];
+      const activeSetup = savedSetup ?? currentSetup ?? promotedSetup;
+      const setupList = activeSetup ? [activeSetup] : [];
       const scan = quote
-        ? filterLiveSetups([setup], [], quote, timeframe, candles)
+        ? filterLiveSetups(setupList, candidates, quote, timeframe, candles)
         : {
-            setups: [], candidates: [], rejectedSetups: 1, rejectedCandidates: 0,
-            lifecycle: [{ setupIndex: 0, direction: setup.direction, status: 'unavailable' as const, terminal: false }],
+            setups: [], candidates: candidates.slice(0, 1), rejectedSetups: setupList.length,
+            rejectedCandidates: Math.max(0, candidates.length - 1),
+            lifecycle: setupList.map((item, setupIndex) => ({
+              setupIndex, direction: item.direction, status: 'unavailable' as const, terminal: false,
+            })),
           };
-      // A closed/stale quote means "not currently verifiable", not that the
-      // previously issued setup has vanished. Preserve its snapshot for display.
-      const displaySetups = scan.lifecycle[0]?.status === 'unavailable' ? [setup] : scan.setups;
+      // Keep the newly discovered setup on the saved analysis so subsequent
+      // refreshes can track the same trade idea instead of losing it.
+      if (!savedSetup && activeSetup) {
+        const nextResult = { ...saved.result_json, setups: [activeSetup], entryModelCandidates: candidates };
+        const { error: updateError } = await supabase.from('analyses')
+          .update({ result_json: nextResult }).eq('id', analysisId).eq('user_id', req.user.id);
+        if (updateError) console.warn('[analyze/refresh] failed to persist promoted setup:', updateError.message);
+      }
+      const displaySetups = scan.lifecycle[0]?.status === 'unavailable' ? setupList : scan.setups;
       res.set('Cache-Control', 'no-store');
       res.status(200).json({
         symbol, timeframe, scannedAt: new Date().toISOString(),
-        sourceCandleAt: candles.at(-1)?.ts.toISOString() ?? null,
+        sourceCandleAt: latest?.ts.toISOString() ?? null,
         ...(quote ? { marketQuote: quote } : {}),
         setups: displaySetups,
-        entryModelCandidates: [],
-        confluence: saved.result_json.confluence,
-        chartPatterns: saved.result_json.chartPatterns,
+        entryModelCandidates: scan.candidates,
+        confluence: currentOutput.confluence ?? saved.result_json.confluence,
+        chartPatterns: currentOutput.chartPatterns ?? saved.result_json.chartPatterns,
         rejectedSetups: scan.rejectedSetups,
-        rejectedCandidates: 0,
+        rejectedCandidates: scan.rejectedCandidates,
         setupLifecycle: scan.lifecycle,
       });
     } catch (err) {
