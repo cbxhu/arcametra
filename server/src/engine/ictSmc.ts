@@ -360,6 +360,8 @@ export interface IncrementalIctReplayContext {
   dealingRange: { high: number; low: number; equilibrium: number } | null;
   trustedChronologicalInput?: boolean;
   skipAuxiliary?: boolean;
+  skipSetups?: boolean;
+  includeLiquidityOutput?: boolean;
   currentIndex: number;
   tolerance: number;
   trend: EngineOutput['trend'];
@@ -576,6 +578,7 @@ export class IncrementalIctReplayState {
     return {
       swings: this.swings, structure: this.events, zones: this.zones,
       liquidity, dealingRange, trustedChronologicalInput: true, skipAuxiliary: true,
+      skipSetups: false,
       currentIndex: this.candles.length - 1,
       tolerance: Math.max(averageTrueRange(this.candles, 14) * 0.25, Math.abs(this.candles.at(-1)?.close ?? 1) * 0.0005),
       trend: this.trend,
@@ -1306,7 +1309,7 @@ export function analyzeIctSmc(
     }
   }
 
-  for (const item of internalLiquidity) {
+  for (const item of (incrementalContext?.skipAuxiliary ? [] : internalLiquidity)) {
     if (item.source === 'pdh' || item.source === 'pdl' || item.source === 'pwh' || item.source === 'pwl') {
       levels.push({ type: item.source, price: item.price });
     }
@@ -1323,7 +1326,7 @@ export function analyzeIctSmc(
     levels.push({ type: 'equilibrium', price: dealingRange.equilibrium });
   }
 
-  let setups = buildSetup(
+  let setups = incrementalContext?.skipSetups ? [] : buildSetup(
     symbol,
     timeframe,
     candles,
@@ -1375,7 +1378,7 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: incrementalContext?.skipAuxiliary ? [] : internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: incrementalContext?.skipAuxiliary ? [] : internalLiquidity.map(({ price, swept, side, source }) => ({ price, swept, side, source, timeframe })),
+    liquidity: incrementalContext?.skipAuxiliary && !incrementalContext.includeLiquidityOutput ? [] : internalLiquidity.map(({ price, swept, side, source }) => ({ price, swept, side, source, timeframe })),
     structure: incrementalContext?.skipAuxiliary ? [] : internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: incrementalContext?.skipAuxiliary ? undefined : analyzeVolume(candles),
