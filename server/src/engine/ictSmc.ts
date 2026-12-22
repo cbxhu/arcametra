@@ -408,22 +408,37 @@ function findZones(candles: EngineCandle[], structure: InternalStructure[]): Int
 
 function clusterSwings(swings: Swing[], tolerance: number): { price: number; count: number; lastIndex: number; kind: 'high' | 'low' }[] {
   const clusters: { prices: number[]; lastIndex: number; kind: 'high' | 'low' }[] = [];
+  // Index cluster anchors into price buckets. A match within tolerance can
+  // only live in this bucket or an adjacent one. Choose the lowest cluster
+  // index to preserve Array.find's original first-match semantics exactly.
+  const buckets = new Map<string, number[]>();
+  const bucketOf = (kind: Swing['kind'], price: number) =>
+    `${kind}:${Math.floor(price / tolerance)}`;
 
   for (const swing of swings) {
-    const match = clusters.find(
-      (cluster) =>
-        cluster.kind === swing.kind &&
-        Math.abs(cluster.prices[0] - swing.price) <= tolerance,
-    );
-    if (match) {
+    const bucket = Math.floor(swing.price / tolerance);
+    let matchIndex = Number.POSITIVE_INFINITY;
+    for (let offset = -1; offset <= 1; offset += 1) {
+      const indices = buckets.get(`${swing.kind}:${bucket + offset}`) ?? [];
+      for (const index of indices) {
+        const anchor = clusters[index].prices[0];
+        if (Math.abs(anchor - swing.price) <= tolerance && index < matchIndex) {
+          matchIndex = index;
+        }
+      }
+    }
+
+    if (Number.isFinite(matchIndex)) {
+      const match = clusters[matchIndex];
       match.prices.push(swing.price);
       match.lastIndex = Math.max(match.lastIndex, swing.confirmedIndex);
     } else {
-      clusters.push({
-        prices: [swing.price],
-        lastIndex: swing.confirmedIndex,
-        kind: swing.kind,
-      });
+      const index = clusters.length;
+      clusters.push({ prices: [swing.price], lastIndex: swing.confirmedIndex, kind: swing.kind });
+      const key = bucketOf(swing.kind, swing.price);
+      const indices = buckets.get(key) ?? [];
+      indices.push(index);
+      buckets.set(key, indices);
     }
   }
 
