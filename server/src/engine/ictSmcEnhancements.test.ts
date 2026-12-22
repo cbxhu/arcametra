@@ -246,10 +246,10 @@ test('M15 ranks a nearer 4h liquidity pool against selected-timeframe liquidity'
   const day2 = Date.UTC(2024, 0, 9, 0, 0);
   const fourHourBase = day2 - 60 * 4 * 60 * 60_000;
   const fourHourLiquidity: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
-    candle(index, 112, [20, 24, 28].includes(index) ? 120 : 115, 110, 113, fourHourBase, 240),
+    candle(index, 112, [20, 24, 28].includes(index) ? 123.5 : 115, 110, 113, fourHourBase, 240),
   );
   const detectedFourHourLiquidity = analyzeIctSmc('BTCUSDT', '4h', fourHourLiquidity, 1).liquidity;
-  assert.ok(detectedFourHourLiquidity.some((level) => level.price === 120 && level.side === 'high' && !level.swept));
+  assert.ok(detectedFourHourLiquidity.some((level) => level.price === 123.5 && level.side === 'high' && !level.swept));
 
   const output = analyzeIctSmcWithHtfBias(
     'BTCUSDT',
@@ -264,7 +264,7 @@ test('M15 ranks a nearer 4h liquidity pool against selected-timeframe liquidity'
   );
 
   assert.equal(output.setups.length, 1);
-  assert.equal(output.setups[0].targets[0], 120);
+  assert.equal(output.setups[0].targets[0], 123.5);
 });
 
 test('M1 ranks internal and external liquidity from both 15m and 1h contexts', () => {
@@ -275,7 +275,7 @@ test('M1 ranks internal and external liquidity from both 15m and 1h contexts', (
     candle(index, 116, index === 50 ? 125 : 118, 110, 116, fifteenMinuteBase, 15),
   );
   const oneHourPools: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
-    candle(index, 112, index === 50 ? 120 : 115, 108, 112, oneHourBase, 60),
+    candle(index, 112, index === 50 ? 123.5 : 115, 108, 112, oneHourBase, 60),
   );
 
   const output = analyzeIctSmcWithHtfBias(
