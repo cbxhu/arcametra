@@ -152,8 +152,14 @@ export function analyzeIctSmcWithHtfBias(
     ltfReplayContext,
   );
 
+  // Replay mode needs only the setup card; confidence enrichments are not used
+  // by the evaluator and would rescan candle history / expose future context.
+  if (ltfReplayContext?.skipAuxiliary) {
+    return { ...ltfOutput, htfTrend: !htfCandles || closedCount < 50 ? 'range' : (htfOutput?.trend ?? 'range') };
+  }
+
   // No sufficient HTF history → no bias filter, but any confirmed pools can still inform targets.
-  if (!htfCandles || closedHtfCandles.length < 50) {
+  if (!htfCandles || closedCount < 50) {
     let setupsWithConfidence = ltfOutput.setups.map((setup) => ({
       ...setup,
       confidence: computeSetupConfidence(setup, candles, ltfOutput),
