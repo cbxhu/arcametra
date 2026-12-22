@@ -263,13 +263,21 @@ function findStructure(
     swingsByIndex.set(point.confirmedIndex, list);
   }
 
+  let recentHigh: Swing | undefined;
+  let recentLow: Swing | undefined;
+
   for (let i = 0; i < candles.length; i += 1) {
     const candle = candles[i];
+    const confirmedNow = swingsByIndex.get(i) ?? [];
+    // The original origin-swing lookup includes swings confirmed on this
+    // candle, while break levels are updated only after evaluating the close.
+    for (const point of confirmedNow) {
+      if (point.kind === 'high') recentHigh = point;
+      else recentLow = point;
+    }
+
     if (lastHigh && candle.close > lastHigh.price && i > lastHigh.index) {
       const type: StructureType = trend === 'bearish' ? 'CHoCH' : 'BOS';
-      const recentLow = [...points]
-        .reverse()
-        .find((p) => p.kind === 'low' && p.confirmedIndex <= i);
       const originLow =
         recentLow?.price ??
         Math.min(...candles.slice(lastHigh.index, i + 1).map((c) => c.low));
@@ -286,9 +294,6 @@ function findStructure(
       lastHigh = undefined;
     } else if (lastLow && candle.close < lastLow.price && i > lastLow.index) {
       const type: StructureType = trend === 'bullish' ? 'CHoCH' : 'BOS';
-      const recentHigh = [...points]
-        .reverse()
-        .find((p) => p.kind === 'high' && p.confirmedIndex <= i);
       const originHigh =
         recentHigh?.price ??
         Math.max(...candles.slice(lastLow.index, i + 1).map((c) => c.high));
@@ -305,7 +310,7 @@ function findStructure(
       lastLow = undefined;
     }
 
-    for (const point of swingsByIndex.get(i) ?? []) {
+    for (const point of confirmedNow) {
       if (point.kind === 'high') lastHigh = point;
       else lastLow = point;
     }
