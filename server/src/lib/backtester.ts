@@ -39,7 +39,7 @@ const TIMEFRAME_MINUTES: Record<string, number> = {
   '1m': 1, '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440,
 };
 
-function aggregateBacktestCandles(
+export function aggregateBacktestCandles(
   candles: EngineCandle[],
   sourceTimeframe: string,
   targetTimeframe: string,
@@ -72,7 +72,7 @@ function aggregateBacktestCandles(
   }).sort((a, b) => a.ts.getTime() - b.ts.getTime());
 }
 
-function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
+export function buildBacktestHtfContext(candles: EngineCandle[], timeframe: string): {
   parentTimeframe?: string;
   parentCandles: EngineCandle[];
   additional: Array<{ timeframe: string; candles: EngineCandle[] }>;
