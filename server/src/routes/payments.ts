@@ -9,6 +9,13 @@ import type { AuthenticatedRequest } from '../middleware/auth.js';
 export type UsdtNetwork = 'bep20' | 'erc20' | 'trc20';
 export type PaidTier = 'pro' | 'max';
 
+function toMicroUsdt(value: string): bigint | null {
+  if (!/^\\d+(?:\\.\\d+)?$/.test(value)) return null;
+  const [whole, fraction = ''] = value.split('.');
+  if (fraction.length > 6 && /[1-9]/.test(fraction.slice(6))) return null;
+  return BigInt(whole) * 1_000_000n + BigInt((fraction.slice(0, 6) + '000000').slice(0, 6));
+}
+
 const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const EVM_USDT: Record<'bep20' | 'erc20', { contract: string; decimals: number; confirmations: number }> = {
   bep20: { contract: '0x55d398326f99059ff775485246999027b3197955', decimals: 18, confirmations: 15 },
@@ -207,12 +214,12 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
     res.json({ payments: data ?? [] });
   });
 
-  router.post('/payments/verify', async (req: AuthenticatedRequest, res) => {
+  router.post('/payments/invoices', async (req: AuthenticatedRequest, res) => {
     if (!supabase || !req.user) {
       res.status(503).json({ error: 'payments_unavailable' });
       return;
     }
-    const { tier, network, txHash } = req.body as { tier?: unknown; network?: unknown; txHash?: unknown };
+    const { tier, network } = req.body as { tier?: unknown; network?: unknown };
     if (tier !== 'pro' && tier !== 'max') {
       res.status(400).json({ error: 'invalid_plan', message: 'Choose Pro or Max.' });
       return;
@@ -221,20 +228,83 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       res.status(400).json({ error: 'invalid_network', message: 'Choose BEP20, ERC20 or TRC20.' });
       return;
     }
-    if (typeof txHash !== 'string' || txHash.length > 100) {
-      res.status(400).json({ error: 'invalid_transaction', message: 'Enter a valid transaction hash.' });
-      return;
-    }
-
     const wallet = walletFor(network);
     if (!wallet) {
       res.status(503).json({ error: 'wallet_not_configured', message: 'Payments on this network are not configured yet.' });
       return;
     }
 
+    const baseUnits = BigInt(Math.round((tier === 'pro' ? env.priceProUsd : env.priceMaxUsd) * 1_000_000));
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const amount = formatUnits(baseUnits + BigInt(crypto.randomInt(1, 999_999)), 6);
+      const expiresAt = new Date(now().getTime() + 30 * 60 * 1000).toISOString();
+      const { data, error } = await supabase
+        .from('crypto_payment_invoices')
+        .insert({
+          user_id: req.user.id,
+          tier,
+          network,
+          amount_usdt: amount,
+          wallet,
+          status: 'pending',
+          expires_at: expiresAt,
+        })
+        .select('id, tier, network, amount_usdt, wallet, expires_at')
+        .single();
+      if (!error && data) {
+        res.status(201).json({ invoice: data });
+        return;
+      }
+      if (error?.code !== '23505') {
+        res.status(500).json({ error: 'invoice_create_failed', message: 'Unable to create a payment request.' });
+        return;
+      }
+    }
+    res.status(503).json({ error: 'invoice_amount_unavailable', message: 'Unable to reserve a unique payment amount. Please retry.' });
+  });
+
+  router.post('/payments/verify', async (req: AuthenticatedRequest, res) => {
+    if (!supabase || !req.user) {
+      res.status(503).json({ error: 'payments_unavailable' });
+      return;
+    }
+    const { invoiceId, txHash } = req.body as { invoiceId?: unknown; txHash?: unknown };
+    if (typeof invoiceId !== 'string' || invoiceId.length > 64) {
+      res.status(400).json({ error: 'invalid_invoice', message: 'Create a payment request first.' });
+      return;
+    }
+    if (typeof txHash !== 'string' || txHash.length > 100) {
+      res.status(400).json({ error: 'invalid_transaction', message: 'Enter a valid transaction hash.' });
+      return;
+    }
+
+    const { data: invoice, error: invoiceReadError } = await supabase
+      .from('crypto_payment_invoices')
+      .select('id, tier, network, amount_usdt, wallet, status, expires_at')
+      .eq('id', invoiceId)
+      .eq('user_id', req.user.id)
+      .maybeSingle<{ id: string; tier: PaidTier; network: UsdtNetwork; amount_usdt: string; wallet: string; status: string; expires_at: string }>();
+    if (invoiceReadError) {
+      res.status(500).json({ error: 'invoice_lookup_failed' });
+      return;
+    }
+    if (!invoice) {
+      res.status(404).json({ error: 'invoice_not_found', message: 'Payment request not found.' });
+      return;
+    }
+    if (invoice.status !== 'pending') {
+      res.status(409).json({ error: 'invoice_not_pending', message: 'This payment request has already been used.' });
+      return;
+    }
+    if (Date.parse(invoice.expires_at) <= now().getTime()) {
+      await supabase.from('crypto_payment_invoices').update({ status: 'expired' }).eq('id', invoice.id).eq('status', 'pending');
+      res.status(410).json({ error: 'invoice_expired', message: 'This payment request expired. Create a new one.' });
+      return;
+    }
+
     let verified: ChainPayment;
     try {
-      verified = await verifyUsdtTransaction(network, txHash.trim(), wallet, fetcher);
+      verified = await verifyUsdtTransaction(invoice.network, txHash.trim(), invoice.wallet, fetcher);
     } catch (error) {
       res.status(422).json({
         error: 'payment_not_verified',
@@ -243,11 +313,12 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       return;
     }
 
-    const price = tier === 'pro' ? env.priceProUsd : env.priceMaxUsd;
-    if (Number(verified.amount) + 1e-8 < price) {
+    const receivedUnits = toMicroUsdt(verified.amount);
+    const invoiceUnits = toMicroUsdt(String(invoice.amount_usdt));
+    if (receivedUnits === null || invoiceUnits === null || receivedUnits !== invoiceUnits) {
       res.status(422).json({
-        error: 'insufficient_payment',
-        message: `Verified transfer is ${verified.amount} USDT; ${tier.toUpperCase()} requires ${price} USDT.`,
+        error: 'amount_mismatch',
+        message: `This transaction transferred ${verified.amount} USDT; this request requires exactly ${invoice.amount_usdt} USDT.`,
       });
       return;
     }
@@ -256,9 +327,10 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       .from('crypto_payments')
       .insert({
         user_id: req.user.id,
+        invoice_id: invoice.id,
         user_email: req.user.email,
-        tier,
-        network,
+        tier: invoice.tier,
+        network: invoice.network,
         tx_hash: txHash.trim().toLowerCase(),
         amount_usdt: verified.amount,
         recipient_wallet: verified.recipient,
@@ -270,12 +342,14 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
 
     if (paymentError || !payment) {
       if (paymentError?.code === '23505') {
-        res.status(409).json({ error: 'transaction_already_used', message: 'This transaction has already been submitted.' });
+        res.status(409).json({ error: 'transaction_already_used', message: 'This transaction or payment request has already been used.' });
         return;
       }
       res.status(500).json({ error: 'payment_record_failed', message: 'The transfer was verified but could not be recorded. Contact support before submitting it again.' });
       return;
     }
+
+    await supabase.from('crypto_payment_invoices').update({ status: 'paid' }).eq('id', invoice.id).eq('status', 'pending');
 
     const { data: profile, error: profileReadError } = await supabase
       .from('profiles')
@@ -289,13 +363,13 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
     }
 
     const currentExpiry = profile?.plan_expires_at ? Date.parse(profile.plan_expires_at) : NaN;
-    const startsAt = profile?.plan === tier && Number.isFinite(currentExpiry) && currentExpiry > now().getTime()
+    const startsAt = profile?.plan === invoice.tier && Number.isFinite(currentExpiry) && currentExpiry > now().getTime()
       ? new Date(currentExpiry)
       : now();
     const expiresAt = new Date(startsAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
     const { error: updateError } = await supabase
       .from('profiles')
-      .update({ plan: tier, plan_expires_at: expiresAt })
+      .update({ plan: invoice.tier, plan_expires_at: expiresAt })
       .eq('id', req.user.id);
     if (updateError) {
       await supabase.from('crypto_payments').update({ status: 'activation_pending' }).eq('id', payment.id);
@@ -307,16 +381,16 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       user_id: req.user.id,
       user_email: req.user.email,
       event_type: 'crypto_subscription_payment',
-      plan: tier,
+      plan: invoice.tier,
       amount_minor: Math.round(Number(verified.amount) * 100),
       currency: 'USDT',
       payment_id: txHash.trim().toLowerCase(),
       subscription_id: payment.id,
       status: 'confirmed',
-      metadata: { network, confirmations: verified.confirmations, recipient: verified.recipient },
+      metadata: { network: invoice.network, confirmations: verified.confirmations, recipient: verified.recipient, invoice_id: invoice.id },
     });
     clearProfileCache(req.user.id);
-    res.json({ ok: true, tier, expiresAt, amount: verified.amount, network });
+    res.json({ ok: true, tier: invoice.tier, expiresAt, amount: verified.amount, network: invoice.network });
   });
 
   return router;
