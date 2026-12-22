@@ -2,6 +2,7 @@ import type {
   EngineCandle,
   EngineLevel,
   EngineOutput,
+  IncrementalIctReplayContext,
   EngineSetup,
   EngineZone,
 } from './ictSmc.js';
@@ -108,6 +109,7 @@ export function analyzeIctSmcWithHtfBias(
   now?: Date | string,
   filterByHtfTrend = false,
   htfAnalysisCache?: Map<string, EngineOutput>,
+  ltfReplayContext?: IncrementalIctReplayContext,
 ): EngineOutput {
   const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
   const intervalMs: Record<string, number> = {
@@ -142,6 +144,7 @@ export function analyzeIctSmcWithHtfBias(
   }
   const ltfOutput = analyzeIctSmc(
     symbol, timeframe, candles, swingSize, newsEvents, now, htfOutput?.liquidity ?? [],
+    ltfReplayContext,
   );
 
   // No sufficient HTF history → no bias filter, but any confirmed pools can still inform targets.
