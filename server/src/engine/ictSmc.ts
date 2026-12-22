@@ -739,7 +739,18 @@ function computePeriodHighLow(
 /**
  * Detects equal highs/lows, previous day/week high & low, and liquidity sweeps.
  */
-function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: number): InternalLiquidity[] {
+interface IncrementalLiquidityOptions {
+  previousDay: { prevHigh: number; prevLow: number; currentStartIndex: number } | null;
+  previousWeek: { prevHigh: number; prevLow: number; currentStartIndex: number } | null;
+  sweepState: Map<string, InternalLiquidity>;
+  currentIndex: number;
+  currentCandle: EngineCandle;
+}
+
+function findLiquidity(
+  candles: EngineCandle[], points: Swing[], tolerance: number,
+  incremental?: IncrementalLiquidityOptions,
+): InternalLiquidity[] {
   const candidates: InternalLiquidity[] = [];
 
   const clusters = clusterSwings(points, tolerance);
@@ -756,7 +767,9 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  const prevDay = computePeriodHighLow(candles, (ts) => ts.toISOString().slice(0, 10));
+  const prevDay = incremental
+    ? incremental.previousDay
+    : computePeriodHighLow(candles, (ts) => ts.toISOString().slice(0, 10));
   if (prevDay) {
     candidates.push(
       {
@@ -778,7 +791,9 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     );
   }
 
-  const prevWeek = computePeriodHighLow(candles, getIsoWeekKey);
+  const prevWeek = incremental
+    ? incremental.previousWeek
+    : computePeriodHighLow(candles, getIsoWeekKey);
   if (prevWeek) {
     candidates.push(
       {
@@ -842,16 +857,46 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
   // candle histories. This preserves the exact returned liquidity and the
   // existing "last sweep wins" semantics for every retained candidate.
   const visibleCandidates = candidates.slice(-20);
-  for (const level of visibleCandidates) {
-    for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
-      const c = candles[i];
-      const isSweep =
-        level.side === 'high'
+  if (incremental) {
+    for (const level of visibleCandidates) {
+      const key = `${level.source}:${level.side}:${level.price}`;
+      const previous = incremental.sweepState.get(key);
+      if (previous?.swept) {
+        level.swept = true;
+        level.sweptIndex = previous.sweptIndex;
+      }
+      if (incremental.currentIndex > level.formedIndex) {
+        const c = incremental.currentCandle;
+        const isSweep = level.side === 'high'
           ? c.high > level.price && c.close < level.price
           : c.low < level.price && c.close > level.price;
-      if (isSweep) {
-        level.swept = true;
-        level.sweptIndex = i;
+        if (isSweep) {
+          level.swept = true;
+          level.sweptIndex = incremental.currentIndex;
+        }
+      }
+      incremental.sweepState.set(key, { ...level });
+    }
+    // Keep the caller-owned state bounded to avoid retaining every historical
+    // candidate after it has fallen outside the returned liquidity window.
+    if (incremental.sweepState.size > 256) {
+      const keep = new Set(visibleCandidates.map((level) => `${level.source}:${level.side}:${level.price}`));
+      for (const key of incremental.sweepState.keys()) {
+        if (!keep.has(key)) incremental.sweepState.delete(key);
+      }
+    }
+  } else {
+    for (const level of visibleCandidates) {
+      for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
+        const c = candles[i];
+        const isSweep =
+          level.side === 'high'
+            ? c.high > level.price && c.close < level.price
+            : c.low < level.price && c.close > level.price;
+        if (isSweep) {
+          level.swept = true;
+          level.sweptIndex = i;
+        }
       }
     }
   }
