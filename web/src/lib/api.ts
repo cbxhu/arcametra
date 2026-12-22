@@ -1,5 +1,5 @@
 import { webEnv } from '../config/env.ts';
-import { ClientTtlCache, clientCacheKey } from './cache.ts';
+import { ClientTtlCache, clientCacheKey, dedupeRequest } from './cache.ts';
 
 export type PlanTier = 'free' | 'pro' | 'max';
 
@@ -487,21 +487,21 @@ export class ApiError extends Error {
   }
 }
 
-export async function fetchMe(accessToken: string): Promise<MeResponse> {
-  // Quota changes after every successful analysis. Always fetch the latest
-  // server value instead of reusing a client-side account/quota snapshot.
-  const res = await fetch(`${webEnv.apiUrl}/api/me`, {
-    cache: 'no-store',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Cache-Control': 'no-cache',
-    },
+export function fetchMe(accessToken: string): Promise<MeResponse> {
+  // Keep the response fresh (quota changes after analysis), but coalesce
+  // simultaneous account loads from React effects/routes into one request.
+  return dedupeRequest(clientCacheKey('me-in-flight', accessToken), async () => {
+    const res = await fetch(`${webEnv.apiUrl}/api/me`, {
+      cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Cache-Control': 'no-cache',
+      },
+    });
+    const data = (await res.json()) as MeResponse & ApiErrorPayload;
+    if (!res.ok) throw new ApiError(res.status, data);
+    return data;
   });
-  const data = (await res.json()) as MeResponse & ApiErrorPayload;
-  if (!res.ok) {
-    throw new ApiError(res.status, data);
-  }
-  return data;
 }
 
 export async function fetchCandles(
@@ -516,22 +516,23 @@ export async function fetchCandles(
     if (cached) return cached;
   }
 
-  const params = new URLSearchParams({ symbol, timeframe });
-  if (options?.forceFresh) params.set('force', '1');
-  const res = await fetch(`${webEnv.apiUrl}/api/candles?${params.toString()}`, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Cache-Control': 'no-cache',
-    },
-  });
-  const data = (await res.json()) as CandlesResponse & ApiErrorPayload;
-  if (!res.ok) {
-    throw new ApiError(res.status, data);
-  }
-  if (!(options?.forceFresh)) {
-    candlesCache.set(key, data);
-  }
-  return data;
+  const request = async (): Promise<CandlesResponse> => {
+    const params = new URLSearchParams({ symbol, timeframe });
+    if (options?.forceFresh) params.set('force', '1');
+    const res = await fetch(`${webEnv.apiUrl}/api/candles?${params.toString()}`, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Cache-Control': 'no-cache',
+      },
+    });
+    const data = (await res.json()) as CandlesResponse & ApiErrorPayload;
+    if (!res.ok) throw new ApiError(res.status, data);
+    if (!(options?.forceFresh)) candlesCache.set(key, data);
+    return data;
+  };
+
+  // Forced refreshes are deliberately never coalesced or served from cache.
+  return options?.forceFresh ? request() : dedupeRequest(key, request);
 }
 
 export interface LiveSetupRefreshResponse {
