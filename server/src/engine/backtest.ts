@@ -328,6 +328,9 @@ export function runPrimaryIctBacktest(
   const htfAnalysisCache = new Map<string, EngineOutput>();
   // Exact full-history mode can reuse causally confirmed swings and structure.
   const incrementalLtfState = analysisWindow === 0 ? new IncrementalIctReplayState(3) : null;
+  if (incrementalLtfState) {
+    for (let i = 0; i < warmup; i += 1) incrementalLtfState.update(candles[i]);
+  }
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const windowStart = analysisWindow > 0 ? Math.max(0, i + 1 - analysisWindow) : 0;
     const prefix = candles.slice(windowStart, i + 1);
