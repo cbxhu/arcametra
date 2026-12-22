@@ -329,6 +329,9 @@ export function runPrimaryIctBacktest(
   const htfAnalysisCache = new Map<string, EngineOutput>();
   // Exact full-history mode can reuse causally confirmed swings and structure.
   const incrementalLtfState = analysisWindow === 0 ? new IncrementalIctReplayState(3) : null;
+  const incrementalHtfState = analysisWindow === 0 ? new IncrementalIctReplayState(3) : null;
+  let processedHtfCandles = 0;
+  let incrementalHtfContext = undefined as ReturnType<IncrementalIctReplayState['update']> | undefined;
   if (incrementalLtfState) {
     for (let i = 0; i < warmup; i += 1) incrementalLtfState.update(candles[i]);
   }
@@ -358,9 +361,19 @@ export function runPrimaryIctBacktest(
     const htfWindow = analysisWindow > 0
       ? htfCandles.slice(htfWindowStart, htfEnd)
       : htfCandles;
+    if (incrementalHtfState) {
+      while (processedHtfCandles < htfEnd) {
+        incrementalHtfContext = incrementalHtfState.update(htfCandles[processedHtfCandles]);
+        processedHtfCandles += 1;
+      }
+      if (incrementalHtfContext) {
+        incrementalHtfContext.skipSetups = true;
+        incrementalHtfContext.includeLiquidityOutput = true;
+      }
+    }
     const analysis = analyzeIctSmcWithHtfBias(
       symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
-      htfAnalysisCache, incrementalContext, htfEnd,
+      htfAnalysisCache, incrementalContext, htfEnd, incrementalHtfContext,
     );
     for (const setup of analysis.setups ?? []) {
       const entry = round(setup.entry);
