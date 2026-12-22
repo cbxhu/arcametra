@@ -122,6 +122,13 @@ test('detects bullish and bearish FVGs and accurately tracks filled status', () 
   assert.equal(bearFilledFvg.mitigated, true);
 });
 
+test('keeps analysis identical for chronological and out-of-order candle inputs', () => {
+  const candles = setupSequence();
+  const chronological = analyzeIctSmc('XAUUSD', '15m', candles, 1);
+  const outOfOrder = analyzeIctSmc('XAUUSD', '15m', [...candles].reverse(), 1);
+  assert.deepEqual(outOfOrder, chronological);
+});
+
 test('recognizes a bullish FVG from the three-candle wick gap regardless of the third candle close', () => {
   const candles = [
     candle(0, 100, 101, 99, 100),
