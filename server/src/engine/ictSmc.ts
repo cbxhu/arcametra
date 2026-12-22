@@ -556,7 +556,12 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  for (const level of candidates) {
+  // Only the final 20 candidates are returned to callers. Sweeping older
+  // candidates cannot affect any downstream setup, so avoid replaying their
+  // candle histories. This preserves the exact returned liquidity and the
+  // existing "last sweep wins" semantics for every retained candidate.
+  const visibleCandidates = candidates.slice(-20);
+  for (const level of visibleCandidates) {
     for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
       const c = candles[i];
       const isSweep =
@@ -570,7 +575,7 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  return candidates.slice(-20);
+  return visibleCandidates;
 }
 
 function computeDealingRange(
