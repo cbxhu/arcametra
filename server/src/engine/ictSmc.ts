@@ -28,6 +28,9 @@ export interface EngineLiquidity {
   price: number;
   swept: boolean;
   side?: 'high' | 'low';
+  /** Origin of the pool, retained so higher-timeframe objectives can outrank minor swings. */
+  source?: 'equal' | 'pdh' | 'pdl' | 'pwh' | 'pwl' | 'swing';
+  timeframe?: string;
 }
 
 export interface EngineStructure {
@@ -617,6 +620,7 @@ function buildSetup(
   liquidity: InternalLiquidity[],
   structure: InternalStructure[],
   equilibrium: number | null,
+  externalLiquidity: EngineLiquidity[] = [],
 ): EngineSetup[] {
   const last = candles.at(-1);
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
@@ -681,28 +685,50 @@ function buildSetup(
   if (!Number.isFinite(risk) || risk <= 0) return [];
 
   const opposingSide: 'high' | 'low' = direction === 'long' ? 'high' : 'low';
-  const allOpposing = liquidity.filter((level) => {
-    if (level.side !== opposingSide) return false;
-    if (level.formedIndex > choch.eventIndex) return false;
+  const localOpposing = liquidity.filter((level) => {
+    if (level.side !== opposingSide || level.formedIndex > choch.eventIndex) return false;
     return direction === 'long' ? level.price > entry : level.price < entry;
   });
-
+  const higherTimeframeOpposing = externalLiquidity
+    .filter((level) => level.side === opposingSide && Number.isFinite(level.price) &&
+      (direction === 'long' ? level.price > entry : level.price < entry))
+    .map((level): InternalLiquidity => ({
+      price: roundPrice(level.price), swept: level.swept, side: opposingSide,
+      formedIndex: -1, sweptIndex: null, source: level.source ?? 'swing',
+    }));
+  const allOpposing = [...localOpposing, ...higherTimeframeOpposing]
+    .filter((level) => !level.swept);
   const poolOpposing = allOpposing.filter((level) => level.source !== 'swing');
   const opposingCandidates = poolOpposing.length > 0 ? poolOpposing : allOpposing;
 
-  const opposingTargets = opposingCandidates.sort((a, b) => {
-    if (a.swept !== b.swept) return a.swept ? 1 : -1;
-    return direction === 'long' ? a.price - b.price : b.price - a.price;
+  // Require a volatility-aware minimum excursion. The historical fixed floor
+  // remains the baseline; ATR can raise it in active regimes, capped at 2x so
+  // volatility spikes do not silently make every setup impossible.
+  const atr = averageTrueRange(candles, 14);
+  const baseMinimum = getMinimumTargetDistance(symbol, timeframe) ?? 0;
+  const minimumTargetDistance = baseMinimum > 0 && atr > 0
+    ? Math.max(baseMinimum, Math.min(baseMinimum * 2, atr * 6))
+    : baseMinimum;
+  const validTargets = opposingCandidates.filter((level) => {
+    const distance = Math.abs(level.price - entry);
+    return distance >= minimumTargetDistance && distance / risk >= 2;
   });
+  if (validTargets.length === 0) return [];
 
-  // Use the nearest opposing liquidity pool that meets both the timeframe's
-  // minimum target distance and the structural 2R requirement. Never stretch
-  // a target through empty price space; if no real pool qualifies, reject it.
-  const minimumTargetDistance = getMinimumTargetDistance(symbol, timeframe) ?? 0;
-  const nextTarget = opposingTargets.find((level) => {
-    const rewardDistance = Math.abs(level.price - entry);
-    return rewardDistance >= minimumTargetDistance && rewardDistance / risk >= 2;
-  });
+  // Start with the nearest valid pool, then prefer a more significant
+  // external objective (PWH/PWL > PDH/PDL > equal highs/lows > swing) when
+  // it lies within 1.75x that distance. This avoids both tiny targets and
+  // unjustified jumps through large areas of unmarked price.
+  const distance = (level: InternalLiquidity) => Math.abs(level.price - entry);
+  const nearest = [...validTargets].sort((a, b) => distance(a) - distance(b))[0];
+  const priority = (source: InternalLiquidity['source']) =>
+    source === 'pwh' || source === 'pwl' ? 4 :
+    source === 'pdh' || source === 'pdl' ? 3 :
+    source === 'equal' ? 2 : 1;
+  const preferredTargets = validTargets.filter((level) => distance(level) <= distance(nearest) * 1.75);
+  const nextTarget = preferredTargets.sort((a, b) =>
+    priority(b.source) - priority(a.source) || distance(a) - distance(b),
+  )[0];
   if (!nextTarget) return [];
 
   const reward = Math.abs(nextTarget.price - entry);
@@ -821,6 +847,7 @@ export function analyzeIctSmc(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
+  externalLiquidity: EngineLiquidity[] = [],
 ): EngineOutput {
   const candles = [...input]
     .filter(
@@ -881,6 +908,7 @@ export function analyzeIctSmc(
     internalLiquidity,
     internalStructure,
     dealingRange?.equilibrium ?? null,
+    externalLiquidity,
   );
 
   // ---- News layer ----
@@ -921,7 +949,7 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept, side }) => ({ price, swept, side })),
+    liquidity: internalLiquidity.map(({ price, swept, side, source }) => ({ price, swept, side, source, timeframe })),
     structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
     volumeAnalysis: analyzeVolume(candles),
