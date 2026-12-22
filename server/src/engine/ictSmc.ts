@@ -717,8 +717,8 @@ function buildSetup(
   const atr = averageTrueRange(candles, 14);
   // Keep invalidation beyond the actual structural extreme and prevent
   // microscopic stops when the selected POI/swing is unusually tight.
-  const minimumRisk = Math.max(atr * 0.35, Math.abs(entry) * 0.00005);
-  const stopBuffer = Math.max(atr * 0.1, Math.abs(entry) * 1e-7);
+  const minimumRisk = Math.max(atr * 0.15, Math.abs(entry) * 0.00005);
+  const stopBuffer = Math.max(atr * 0.03, Math.abs(entry) * 1e-7);
   const stop = direction === 'long'
     ? Math.min(structuralStop, entry - minimumRisk) - stopBuffer
     : Math.max(structuralStop, entry + minimumRisk) + stopBuffer;
