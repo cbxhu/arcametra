@@ -706,6 +706,12 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       };
       const parentTf = parentByTimeframe[timeframe];
       const extraTf = extraByTimeframe[timeframe];
+      let refreshCalendarEvents: CalendarEvent[] = [];
+      try {
+        refreshCalendarEvents = (await getCalendarSnapshotWithSupabaseFallback()).events;
+      } catch (calendarError) {
+        console.warn('[analyze/refresh] calendar snapshot unavailable:', calendarError instanceof Error ? calendarError.message : calendarError);
+      }
       const [parentCandles, extraCandles] = await Promise.all([
         parentTf ? fetchContextCandles(parentTf) : Promise.resolve([]),
         extraTf ? fetchContextCandles(extraTf) : Promise.resolve([]),
@@ -714,7 +720,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         ? deps.runEngine(symbol, timeframe, candles)
         : parentTf
           ? analyzeIctSmcWithHtfBias(
-              symbol, timeframe, candles, parentCandles, 3, undefined,
+              symbol, timeframe, candles, parentCandles, 3, refreshCalendarEvents,
               candles.at(-1)?.ts, false,
               extraTf ? [{ timeframe: extraTf, candles: extraCandles }] : [],
             )
@@ -730,7 +736,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // selected-timeframe entry zone. A zone touch by itself is insufficient.
       const candidates = currentOutput.entryModelCandidates ?? [];
       const latest = candles.at(-1);
-      const promotable = candidates.find((candidate) => {
+      const promotable = currentOutput.news?.blocked ? undefined : candidates.find((candidate) => {
         if (candidate.status !== 'confirmed' || !candidate.entryZone ||
             candidate.invalidation === null || candidate.target === null || !latest) return false;
         const { top, bottom } = candidate.entryZone;
@@ -787,7 +793,7 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       // Signal logging is tied to an actual POI touch, not merely a projected
       // zone or a pending setup. The existing signal-outcome service then
       // tracks TP/SL from stored market candles.
-      if (quote && scan.setups.length === 1 && scan.lifecycle[0]?.status === 'poi_touched' &&
+      if (!currentOutput.news?.blocked && quote && scan.setups.length === 1 && scan.lifecycle[0]?.status === 'poi_touched' &&
           isActionableTradeIdea(scan.setups, quote)) {
         signalCreated = await saveSignalsFromEngine(supabase, { ...currentOutput, setups: scan.setups });
       }
