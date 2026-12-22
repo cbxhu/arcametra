@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, averageTrueRange, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, averageTrueRange, getMinimumStopDistance, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -442,6 +442,14 @@ test('qualified setups expose absolute, percentage, and ATR-normalized target di
   assert.ok(metrics.percent > 0);
   assert.ok(metrics.atrMultiple !== null && metrics.atrMultiple > 0);
   assert.equal(metrics.absolute, Number(Math.abs(result.setups[0].targets[0] - result.setups[0].entry).toFixed(8)));
+});
+
+test('XAUUSD stop floors scale by timeframe while other symbols remain ATR/structure-driven', () => {
+  assert.equal(getMinimumStopDistance('XAUUSD', '1m'), 3.5);
+  assert.equal(getMinimumStopDistance('XAUUSD', '15m'), 12.5);
+  assert.equal(getMinimumStopDistance('XAUUSD', '1h'), 12.5);
+  assert.equal(getMinimumStopDistance('BTCUSD', '1m'), null);
+  assert.equal(getMinimumStopDistance('EURUSD', '15m'), null);
 });
 
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
