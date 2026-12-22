@@ -348,7 +348,13 @@ export function runPrimaryIctBacktest(
       timeframe === '15m' ? 900_000 : timeframe === '1h' ? 3_600_000 :
       timeframe === '4h' ? 14_400_000 : 86_400_000
     );
-    const htfEnd = upperBoundTimestamp(htfCandles, ltfCloseTime);
+    const htfIntervalMs = timeframe === '1m' || timeframe === '5m' ? 15 * 60_000
+      : timeframe === '15m' ? 60 * 60_000
+      : timeframe === '1h' ? 4 * 60 * 60_000
+      : timeframe === '4h' ? 24 * 60 * 60_000
+      : 24 * 60 * 60_000;
+    // HTF candle starts must be at or before (LTF close - HTF duration).
+    const htfEnd = upperBoundTimestamp(htfCandles, ltfCloseTime - htfIntervalMs);
     const htfWindow = analysisWindow > 0
       ? htfCandles.slice(htfWindowStart, htfEnd)
       : htfCandles;
