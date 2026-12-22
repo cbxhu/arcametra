@@ -355,6 +355,10 @@ function findStructure(
 export interface IncrementalIctReplayContext {
   swings: Swing[];
   structure: InternalStructure[];
+  latestChochLong?: InternalStructure;
+  latestChochShort?: InternalStructure;
+  highSwings: Swing[];
+  lowSwings: Swing[];
   zones: InternalZone[];
   liquidity: InternalLiquidity[];
   dealingRange: { high: number; low: number; equilibrium: number } | null;
@@ -399,7 +403,11 @@ function advancePeriodState(
 export class IncrementalIctReplayState {
   private readonly candles: EngineCandle[] = [];
   private readonly swings: Swing[] = [];
+  private readonly highSwings: Swing[] = [];
+  private readonly lowSwings: Swing[] = [];
   private readonly events: InternalStructure[] = [];
+  private latestChochLong: InternalStructure | undefined;
+  private latestChochShort: InternalStructure | undefined;
   private readonly zones: InternalZone[] = [];
   private readonly seenObKeys = new Set<string>();
   private readonly sweepState = new Map<string, InternalLiquidity>();
@@ -446,6 +454,10 @@ export class IncrementalIctReplayState {
       }
     }
     this.swings.push(...confirmed);
+    for (const point of confirmed) {
+      if (point.kind === 'high') this.highSwings.push(point);
+      else this.lowSwings.push(point);
+    }
 
     // Match findStructure's ordering: newly confirmed origin swings are
     // visible to the break on this candle; break levels update afterwards.
@@ -466,27 +478,31 @@ export class IncrementalIctReplayState {
     if (highBroken && this.lastHigh) {
       const originLow = this.recentLow?.price ??
         Math.min(...this.candles.slice(this.lastHigh.index, i + 1).map((item) => item.low));
-      this.events.push({
+      const event: InternalStructure = {
         type: this.trend === 'bearish' ? 'CHoCH' : 'BOS',
         price: roundPrice(this.lastHigh.price),
         ts: candle.ts.toISOString(),
         eventIndex: i,
         direction: 'long',
         originSwingPrice: originLow,
-      });
+      };
+      this.events.push(event);
+      if (event.type === 'CHoCH') this.latestChochLong = event;
       this.trend = 'bullish';
       this.lastHigh = undefined;
     } else if (lowBroken && this.lastLow) {
       const originHigh = this.recentHigh?.price ??
         Math.max(...this.candles.slice(this.lastLow.index, i + 1).map((item) => item.high));
-      this.events.push({
+      const event: InternalStructure = {
         type: this.trend === 'bullish' ? 'CHoCH' : 'BOS',
         price: roundPrice(this.lastLow.price),
         ts: candle.ts.toISOString(),
         eventIndex: i,
         direction: 'short',
         originSwingPrice: originHigh,
-      });
+      };
+      this.events.push(event);
+      if (event.type === 'CHoCH') this.latestChochShort = event;
       this.trend = 'bearish';
       this.lastLow = undefined;
     }
@@ -576,7 +592,9 @@ export class IncrementalIctReplayState {
     dealingRange: { high: number; low: number; equilibrium: number } | null = null,
   ): IncrementalIctReplayContext {
     return {
-      swings: this.swings, structure: this.events, zones: this.zones,
+      swings: this.swings, structure: this.events,
+      latestChochLong: this.latestChochLong, latestChochShort: this.latestChochShort,
+      highSwings: this.highSwings, lowSwings: this.lowSwings, zones: this.zones,
       liquidity, dealingRange, trustedChronologicalInput: true, skipAuxiliary: true,
       skipSetups: false,
       currentIndex: this.candles.length - 1,
@@ -1006,6 +1024,20 @@ export function getVolatilityAdjustedMinimumTargetDistance(
   return Math.max(base, Math.min(base * 2, atr * 6));
 }
 
+function latestSwingAtOrBefore(
+  swings: Swing[],
+  confirmedIndex: number,
+): Swing | undefined {
+  let low = 0;
+  let high = swings.length;
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2);
+    if (swings[middle].confirmedIndex <= confirmedIndex) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 ? swings[low - 1] : undefined;
+}
+
 function buildSetup(
   symbol: string,
   timeframe: string,
@@ -1018,17 +1050,22 @@ function buildSetup(
   equilibrium: number | null,
   externalLiquidity: EngineLiquidity[] = [],
   currentIndex = candles.length - 1,
+  incrementalContext?: IncrementalIctReplayContext,
 ): EngineSetup[] {
   const last = candles[currentIndex];
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
 
   const direction: Direction = trend === 'bullish' ? 'long' : 'short';
-  let choch: InternalStructure | undefined;
-  for (let i = structure.length - 1; i >= 0; i -= 1) {
-    const event = structure[i];
-    if (event.type === 'CHoCH' && event.direction === direction) {
-      choch = event;
-      break;
+  let choch: InternalStructure | undefined = incrementalContext
+    ? (direction === 'long' ? incrementalContext.latestChochLong : incrementalContext.latestChochShort)
+    : undefined;
+  if (!incrementalContext) {
+    for (let i = structure.length - 1; i >= 0; i -= 1) {
+      const event = structure[i];
+      if (event.type === 'CHoCH' && event.direction === direction) {
+        choch = event;
+        break;
+      }
     }
   }
   if (!choch || currentIndex - choch.eventIndex > 12) return [];
@@ -1070,12 +1107,19 @@ function buildSetup(
         : zone.bottom;
 
   let recentStopSwing: Swing | undefined;
-  for (let i = points.length - 1; i >= 0; i -= 1) {
-    const point = points[i];
-    if (point.kind === (direction === 'long' ? 'low' : 'high') &&
-        point.confirmedIndex <= choch.eventIndex) {
-      recentStopSwing = point;
-      break;
+  if (incrementalContext) {
+    recentStopSwing = latestSwingAtOrBefore(
+      direction === 'long' ? incrementalContext.lowSwings : incrementalContext.highSwings,
+      choch.eventIndex,
+    );
+  } else {
+    for (let i = points.length - 1; i >= 0; i -= 1) {
+      const point = points[i];
+      if (point.kind === (direction === 'long' ? 'low' : 'high') &&
+          point.confirmedIndex <= choch.eventIndex) {
+        recentStopSwing = point;
+        break;
+      }
     }
   }
 
@@ -1338,6 +1382,7 @@ export function analyzeIctSmc(
     dealingRange?.equilibrium ?? null,
     externalLiquidity,
     currentIndex,
+    incrementalContext,
   );
 
   // ---- News layer ----
