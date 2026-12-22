@@ -200,7 +200,12 @@ export function analyzeIctSmcWithHtfBias(
   };
   // Re-run the deterministic model scan with the complete selected + HTF
   // liquidity map so projected targets use the same real pools as setup logic.
-  enrichedOutput.entryModelCandidates = scanEntryModels(candles, enrichedOutput);
+  const candidates = scanEntryModels(candles, enrichedOutput);
+  // When strict fractal alignment is enabled, candidate cards obey the same
+  // parent-timeframe direction filter as validated engine setups.
+  enrichedOutput.entryModelCandidates = filterByHtfTrend && htfTrend !== 'range'
+    ? candidates.filter((candidate) => candidate.direction === (htfTrend === 'bullish' ? 'long' : 'short'))
+    : candidates;
   return enrichedOutput;
 }
 
