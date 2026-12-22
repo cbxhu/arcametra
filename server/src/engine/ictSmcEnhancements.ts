@@ -107,6 +107,7 @@ export function analyzeIctSmcWithHtfBias(
   newsEvents?: NewsEventLike[],
   now?: Date | string,
   filterByHtfTrend = false,
+  htfAnalysisCache?: Map<string, EngineOutput>,
 ): EngineOutput {
   const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
   const intervalMs: Record<string, number> = {
@@ -120,9 +121,25 @@ export function analyzeIctSmcWithHtfBias(
   const closedHtfCandles = (htfCandles ?? []).filter((c) =>
     c.ts.getTime() + (intervalMs[htfTimeframe] ?? 0) <= latestLtfClose,
   );
-  const htfOutput = closedHtfCandles.length > 0
-    ? analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize)
-    : null;
+  // Reuse analysis while the closed HTF prefix is unchanged across LTF bars.
+  // The caller owns this cache, preventing state leakage across datasets.
+  const lastClosedHtf = closedHtfCandles.at(-1);
+  const htfCacheKey = lastClosedHtf
+    ? [symbol, htfTimeframe, swingSize, closedHtfCandles.length,
+      closedHtfCandles[0].ts.getTime(), lastClosedHtf.ts.getTime(),
+      lastClosedHtf.open, lastClosedHtf.high, lastClosedHtf.low, lastClosedHtf.close].join(':')
+    : '';
+  let htfOutput = htfCacheKey ? htfAnalysisCache?.get(htfCacheKey) ?? null : null;
+  if (!htfOutput && closedHtfCandles.length > 0) {
+    htfOutput = analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize);
+    if (htfCacheKey && htfAnalysisCache) {
+      htfAnalysisCache.set(htfCacheKey, htfOutput);
+      if (htfAnalysisCache.size > 128) {
+        const oldestKey = htfAnalysisCache.keys().next().value;
+        if (oldestKey !== undefined) htfAnalysisCache.delete(oldestKey);
+      }
+    }
+  }
   const ltfOutput = analyzeIctSmc(
     symbol, timeframe, candles, swingSize, newsEvents, now, htfOutput?.liquidity ?? [],
   );
