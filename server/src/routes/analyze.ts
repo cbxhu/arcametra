@@ -769,7 +769,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
       } : undefined;
 
       const currentSetup = currentOutput.setups?.[0];
-      const activeSetup = currentSetup ?? savedSetup ?? promotedSetup;
+      // The setup selected by the user's original Analyze click is the primary
+      // trade idea for this analysis. Refresh is lifecycle monitoring only:
+      // never replace it with a newly recalculated opposite-direction setup
+      // just because another candle or quote arrived. A new setup is eligible
+      // only when the saved analysis has no setup yet (e.g. a developing idea
+      // is promoted for the first time).
+      const activeSetup = savedSetup ?? currentSetup ?? promotedSetup;
       const setupList = activeSetup ? [activeSetup] : [];
       const scan = quote
         ? filterLiveSetups(setupList, candidates, quote, timeframe, candles)
