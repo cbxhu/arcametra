@@ -242,11 +242,11 @@ test('setup confidence rewards aligned high-volume displacement', () => {
   assert.equal(confirmed, Math.min(100, baseline + 8));
 });
 
-test('M15 setup can target a completed 4h liquidity pool when it is the valid HTF objective', () => {
+test('M15 ranks a nearer 4h liquidity pool against selected-timeframe liquidity', () => {
   const day2 = Date.UTC(2024, 0, 9, 0, 0);
   const fourHourBase = day2 - 60 * 4 * 60 * 60_000;
   const fourHourLiquidity: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
-    candle(index, 120, index === 50 ? 150 : 130, 110, 120, fourHourBase, 240),
+    candle(index, 112, index === 50 ? 120 : 115, 110, 113, fourHourBase, 240),
   );
 
   const output = analyzeIctSmcWithHtfBias(
@@ -262,5 +262,5 @@ test('M15 setup can target a completed 4h liquidity pool when it is the valid HT
   );
 
   assert.equal(output.setups.length, 1);
-  assert.equal(output.setups[0].targets[0], 150);
+  assert.equal(output.setups[0].targets[0], 120);
 });
