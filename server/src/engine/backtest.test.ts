@@ -57,3 +57,18 @@ test('primary ICT backtest keeps primary trade-card statistics separate', () => 
   assert.equal(result.candlesTested, 80);
   assert.ok(result.warnings.some((warning) => warning.includes('analysis.setups')));
 });
+
+test('primary ICT replay bounds analysis history and reports the approximation', () => {
+  const candles: EngineCandle[] = Array.from({ length: 220 }, (_, index) => {
+    const close = 100 + Math.sin(index / 3) * 2 + index * 0.01;
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1, 0, index)),
+      open: close - 0.2, high: close + 0.8, low: close - 0.8, close, volume: 100,
+    };
+  });
+  const result = runPrimaryIctBacktest('XAUUSD', '1m', candles, [], {
+    warmupCandles: 100, maxSignals: 100, analysisWindowCandles: 120,
+  });
+  assert.equal(result.candlesTested, 120);
+  assert.ok(result.warnings.some((warning) => warning.includes('Approximate bounded-history replay')));
+});
