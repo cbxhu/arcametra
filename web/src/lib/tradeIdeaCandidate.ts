@@ -43,6 +43,7 @@ export function selectPrimaryTradeCandidate(
       entryZone: setup.entryZone ?? { top: setup.entry, bottom: setup.entry },
       invalidation: setup.stop,
       target: setup.targets.find(isFiniteNumber) ?? null,
+      targetSource: setup.targetSource,
       reasons: ['One selected-timeframe setup passed server validation.'],
     };
   }
