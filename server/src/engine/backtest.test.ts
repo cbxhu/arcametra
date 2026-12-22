@@ -71,4 +71,9 @@ test('primary ICT replay bounds analysis history and reports the approximation',
   });
   assert.equal(result.candlesTested, 120);
   assert.ok(result.warnings.some((warning) => warning.includes('Approximate bounded-history replay')));
+  assert.equal(result.signals.length, result.signalsRecorded);
+  for (const signal of result.signals) {
+    assert.ok(Number.isFinite(Date.parse(signal.timestamp)));
+    assert.ok(signal.entry > 0 && signal.stop > 0 && signal.target > 0);
+  }
 });
