@@ -555,7 +555,18 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  return candidates.slice(-20);
+  // Keep the key external reference pools even when the lookback contains
+  // many internal swing points. Otherwise the old tail-only cap could silently
+  // discard PDH/PDL/PWH/PWL and leave the target scan with internal pools only.
+  const externalReferences = candidates.filter((level) =>
+    level.source === 'pdh' || level.source === 'pdl' ||
+    level.source === 'pwh' || level.source === 'pwl',
+  );
+  const internalPools = candidates.filter((level) =>
+    level.source === 'equal' || level.source === 'swing',
+  );
+  const internalCapacity = Math.max(0, 20 - externalReferences.length);
+  return [...externalReferences, ...internalPools.slice(-internalCapacity)];
 }
 
 function computeDealingRange(
