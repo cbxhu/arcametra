@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { analyzeIctSmc, getMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
+import { analyzeIctSmc, getMinimumTargetDistance, getVolatilityAdjustedMinimumTargetDistance, type EngineCandle } from './ictSmc.js';
 import type { NewsEventLike } from './news.js';
 
 function newsEvent(nowMs: number, offsetMinutes: number): NewsEventLike {
@@ -445,7 +445,7 @@ test('qualified setups expose absolute, percentage, and ATR-normalized target di
 });
 
 test('minimum target distances are enforced only for XAUUSD and crypto pairs on 1m and 15m', () => {
-  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 4.5);
+  assert.equal(getMinimumTargetDistance('XAUUSD', '1m'), 6.5);
   assert.equal(getMinimumTargetDistance('XAUUSD', '15m'), 9.5);
   assert.equal(getMinimumTargetDistance('BTCUSD', '1m'), 4.5);
   assert.equal(getMinimumTargetDistance('ETHUSDT', '15m'), 9.5);
@@ -453,4 +453,44 @@ test('minimum target distances are enforced only for XAUUSD and crypto pairs on 
   assert.equal(getMinimumTargetDistance('EURUSD', '1m'), null);
   assert.equal(getMinimumTargetDistance('USOIL', '15m'), null);
   assert.equal(getMinimumTargetDistance('BTCUSD', '1h'), null);
+});
+
+
+test('Gold target distance expands with the selected timeframe ATR', () => {
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '1m', 2), 8);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('XAUUSD', '15m', 30), 60);
+  assert.equal(getVolatilityAdjustedMinimumTargetDistance('BTCUSDT', '1m', 2), 9);
+});
+
+test('1m uses its intraday pool while 15m uses the completed 1h liquidity objective', () => {
+  const external = [{
+    price: 135, swept: false, side: 'high' as const,
+    source: 'pwh' as const, timeframe: '1h',
+  }];
+  const oneMinuteCandles = setupSequence();
+  oneMinuteCandles[0] = { ...oneMinuteCandles[0], high: 150 };
+
+  const oneMinute = analyzeIctSmc(
+    'XAUUSD', '1m', oneMinuteCandles, 1, undefined, undefined, external,
+  );
+  const fifteenMinute = analyzeIctSmc(
+    'XAUUSD', '15m', setupSequence(), 1, undefined, undefined, external,
+  );
+
+  assert.equal(oneMinute.setups.length, 1);
+  assert.equal(fifteenMinute.setups.length, 1);
+  assert.deepEqual(oneMinute.setups[0].targets, [150]);
+  assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
+});
+
+test('15m ignores swept higher-timeframe liquidity and falls back to its own valid pool', () => {
+  const sweptExternal = [{
+    price: 135, swept: true, side: 'high' as const,
+    source: 'pwh' as const, timeframe: '1h',
+  }];
+  const result = analyzeIctSmc(
+    'XAUUSD', '15m', setupSequence(), 1, undefined, undefined, sweptExternal,
+  );
+  assert.equal(result.setups.length, 1);
+  assert.deepEqual(result.setups[0].targets, [125]);
 });
