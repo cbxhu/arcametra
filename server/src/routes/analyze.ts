@@ -747,7 +747,13 @@ export function createAnalyzeRouter(deps: AnalyzeRouteDeps = {}) {
         direction: promotable.direction,
         entry: (promotable.entryZone!.top + promotable.entryZone!.bottom) / 2,
         entryZone: promotable.entryZone!,
-        formedAt: latest.ts.toISOString(),
+        // The zone predates the retest candle. Replaying that just-closed
+        // candle is necessary to distinguish a real POI touch from a price
+        // that merely remains somewhere beyond the zone.
+        formedAt: new Date(latest.ts.getTime() - ({
+          '1m': 60_000, '5m': 300_000, '15m': 900_000,
+          '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
+        }[timeframe] ?? 60_000)).toISOString(),
         stop: promotable.invalidation!,
         targets: [promotable.target!],
         rr: Math.abs(promotable.target! - (promotable.entryZone!.top + promotable.entryZone!.bottom) / 2) /
