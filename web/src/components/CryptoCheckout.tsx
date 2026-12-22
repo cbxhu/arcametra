@@ -31,6 +31,7 @@ export function CryptoCheckout() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [rulesAccepted, setRulesAccepted] = useState(false);
 
   async function loadData() {
     if (!session?.access_token) return;
@@ -80,6 +81,7 @@ export function CryptoCheckout() {
       if (!response.ok || !result.invoice) throw new Error(result.message ?? result.error ?? 'Unable to create payment request.');
       setInvoice(result.invoice);
       setTxHash('');
+      setRulesAccepted(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create payment request.');
     } finally {
@@ -107,6 +109,7 @@ export function CryptoCheckout() {
       setMessage(`Payment verified. Your ${tier.toUpperCase()} plan is active until ${new Date(result.expiresAt ?? '').toLocaleDateString()}.`);
       setTxHash('');
       setInvoice(null);
+      setRulesAccepted(false);
       await refreshAccount();
       await loadData();
     } catch (err) {
@@ -163,7 +166,7 @@ export function CryptoCheckout() {
         </div>
 
         {!invoice ? (
-          <button type="button" onClick={() => void createInvoice()} disabled={busy || !selectedNetwork?.wallet} className="w-full rounded-xl border border-cyan-400/40 px-4 py-3 font-semibold text-cyan-300 disabled:opacity-50">
+          <button type="button" onClick={() => void createInvoice()} disabled={busy || !selectedNetwork?.wallet || !rulesAccepted} className="w-full rounded-xl border border-cyan-400/40 px-4 py-3 font-semibold text-cyan-300 disabled:opacity-50">
             {busy ? 'Creating request…' : 'Create payment request'}
           </button>
         ) : (
@@ -173,8 +176,23 @@ export function CryptoCheckout() {
         </label>
         )}
 
-        <p className="text-xs text-amber-300/90">Only send USDT on the selected network. Transfers on the wrong network or to another address cannot be recovered. Never share your wallet recovery phrase or private key.</p>
-        {invoice && <button type="submit" disabled={busy || !txHash.trim()} className="w-full rounded-xl bg-cyan-400 px-4 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
+        <div className="rounded-xl border border-amber-400/25 bg-amber-400/5 p-4 space-y-2 text-xs text-slate-300">
+          <h3 className="font-semibold text-amber-300">Important — read before sending</h3>
+          <ul className="list-disc space-y-1 pl-4">
+            <li>Send <strong>USDT only</strong>, using the exact selected network: BEP20, ERC20 or TRC20. These networks are not interchangeable.</li>
+            <li>Verify the network and full receiving address in your wallet before confirming. Do not use a different token, chain or address.</li>
+            <li>Send the <strong>exact invoice amount in one transfer</strong>. Do not split it, underpay, overpay or reuse a transaction.</li>
+            <li>Network fees are separate. Make sure you have the chain's native token to pay gas/transaction fees; do not subtract fees from the USDT amount.</li>
+            <li>Blockchain transfers are irreversible. Wrong-network, wrong-token, wrong-address, duplicate, late or incorrectly sized transfers may not be recoverable or credited.</li>
+            <li>Wait for the required on-chain confirmations, then submit the transaction hash/ID here. Never share your seed phrase or private key.</li>
+          </ul>
+          <p className="pt-1 text-amber-200"><strong>Refund policy:</strong> All completed subscription payments are final and non-refundable, except where a refund is required by applicable law. Check your plan, network, amount and wallet address carefully before sending.</p>
+        </div>
+        <label className="flex items-start gap-2 text-xs text-slate-300">
+          <input type="checkbox" checked={rulesAccepted} onChange={(event) => setRulesAccepted(event.target.checked)} className="mt-0.5 accent-cyan-400" />
+          <span>I have read and agree to the crypto transfer rules and refund policy above.</span>
+        </label>
+        {invoice && <button type="submit" disabled={busy || !txHash.trim() || !rulesAccepted} className="w-full rounded-xl bg-cyan-400 px-4 py-3 font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">
           {busy ? 'Verifying on blockchain…' : `Verify ${tier.toUpperCase()} payment`}
         </button>}
       </form>
