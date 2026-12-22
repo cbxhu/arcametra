@@ -30,6 +30,9 @@ export interface EngineLiquidity {
   side?: 'high' | 'low';
   /** Time this liquidity pool became knowable on its source timeframe. */
   formedAt?: string;
+  timeframe?: string;
+  source?: 'equal' | 'pdh' | 'pdl' | 'pwh' | 'pwl' | 'swing';
+  classification?: 'internal' | 'external';
 }
 
 export interface EngineStructure {
@@ -101,6 +104,8 @@ export interface EngineOutput {
   liquidity: EngineLiquidity[];
   structure: EngineStructure[];
   setups: EngineSetup[];
+  /** Liquidity targets from the selected and higher timeframes, with provenance. */
+  targetLiquidity?: EngineLiquidity[];
   /** Independent ICT/SMC model candidates for the selected timeframe. */
   entryModelCandidates?: EntryModelCandidate[];
   /** Fibonacci, candlestick, liquidity, structure and FVG confluence evidence. */
@@ -973,8 +978,10 @@ export function analyzeIctSmc(
     trend,
     levels,
     zones: internalZones.map(({ formedIndex: _formedIndex, ...zone }) => zone),
-    liquidity: internalLiquidity.map(({ price, swept, side, formedIndex }) => ({
-      price, swept, side, formedAt: candles[formedIndex]?.ts.toISOString(),
+    liquidity: internalLiquidity.map(({ price, swept, side, formedIndex, source }) => ({
+      price, swept, side, source, timeframe,
+      classification: source === 'pdh' || source === 'pdl' || source === 'pwh' || source === 'pwl' ? 'external' : 'internal',
+      formedAt: candles[formedIndex]?.ts.toISOString(),
     })),
     structure: internalStructure.map(({ type, price, ts, direction }) => ({ type, price, ts, direction })),
     setups,
