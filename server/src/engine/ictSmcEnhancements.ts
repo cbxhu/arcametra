@@ -108,10 +108,30 @@ export function analyzeIctSmcWithHtfBias(
   now?: Date | string,
   filterByHtfTrend = false,
 ): EngineOutput {
-  const ltfOutput = analyzeIctSmc(symbol, timeframe, candles, swingSize, newsEvents, now);
+  const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
+  const intervalMs: Record<string, number> = {
+    '1m': 60_000, '5m': 300_000, '15m': 900_000,
+    '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000,
+  };
+  const lastCandle = candles.at(-1);
+  const ltfCloseTime = lastCandle
+    ? lastCandle.ts.getTime() + (intervalMs[timeframe] ?? 0)
+    : 0;
+  const closedHtfCandles = (htfCandles ?? []).filter((candle) =>
+    candle.ts.getTime() + (intervalMs[htfTimeframe] ?? 0) <= ltfCloseTime,
+  );
+  const htfOutput = closedHtfCandles.length >= 50
+    ? analyzeIctSmc(symbol, htfTimeframe, closedHtfCandles, swingSize)
+    : null;
 
-  // No HTF candles → no bias filter, but still attach confidence scores
-  if (!htfCandles || htfCandles.length < 50) {
+  // Pass only completed higher-timeframe liquidity into the selected-timeframe
+  // engine. This changes target objectives, not the LTF entry/stop model.
+  const ltfOutput = analyzeIctSmc(
+    symbol, timeframe, candles, swingSize, newsEvents, now,
+    htfOutput?.liquidity ?? [],
+  );
+
+  if (!htfOutput) {
     let setupsWithConfidence = ltfOutput.setups.map((setup) => ({
       ...setup,
       confidence: computeSetupConfidence(setup, candles, ltfOutput),
@@ -120,30 +140,21 @@ export function analyzeIctSmcWithHtfBias(
     return { ...ltfOutput, setups: setupsWithConfidence, htfTrend: 'range' };
   }
 
-  const htfTimeframe = HTF_MAP[timeframe] ?? '1d';
-  const htfOutput = analyzeIctSmc(symbol, htfTimeframe, htfCandles, swingSize);
   const htfTrend = htfOutput.trend;
-
   let filteredSetups = ltfOutput.setups;
   if (filterByHtfTrend && htfTrend === 'bullish') {
-    filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'long');
+    filteredSetups = filteredSetups.filter((setup) => setup.direction === 'long');
   } else if (filterByHtfTrend && htfTrend === 'bearish') {
-    filteredSetups = ltfOutput.setups.filter((s) => s.direction === 'short');
+    filteredSetups = filteredSetups.filter((setup) => setup.direction === 'short');
   }
-  // 'range' → no filter
 
-  // Attach confidence scores to each setup
   let setupsWithConfidence = filteredSetups.map((setup) => ({
     ...setup,
     confidence: computeSetupConfidence(setup, candles, ltfOutput),
   }));
   setupsWithConfidence = applyNewsConfidence(setupsWithConfidence, newsEvents, now);
 
-  return {
-    ...ltfOutput,
-    setups: setupsWithConfidence,
-    htfTrend,
-  };
+  return { ...ltfOutput, setups: setupsWithConfidence, htfTrend };
 }
 
 /**
