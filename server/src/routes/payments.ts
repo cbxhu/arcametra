@@ -84,6 +84,7 @@ async function verifyEvmPayment(
     { jsonrpc: '2.0', id: 2, method: 'eth_blockNumber', params: [] },
     fetcher,
   );
+  if (latestResult.error) throw new Error(latestResult.error.message ?? 'Latest block lookup failed');
   if (!latestResult.result) throw new Error('Unable to read latest block height');
   const confirmations = Number(BigInt(latestResult.result) - BigInt(receipt.blockNumber) + 1n);
   if (confirmations < config.confirmations) {
@@ -91,16 +92,19 @@ async function verifyEvmPayment(
   }
 
   const expectedRecipient = wallet.slice(2).toLowerCase().padStart(64, '0');
-  let total = 0n;
-  for (const log of receipt.logs ?? []) {
-    if (String(log.address).toLowerCase() !== config.contract.toLowerCase()) continue;
+  const matchingLogs = (receipt.logs ?? []).filter((log: any) => {
+    if (String(log.address).toLowerCase() !== config.contract.toLowerCase()) return false;
     const topics: string[] = log.topics ?? [];
-    if (String(topics[0]).toLowerCase() !== TRANSFER_TOPIC) continue;
-    if (String(topics[2] ?? '').slice(-64).toLowerCase() !== expectedRecipient) continue;
-    if (typeof log.data === 'string' && /^0x[0-9a-f]+$/i.test(log.data)) total += BigInt(log.data);
-  }
-  if (total <= 0n) throw new Error('No USDT transfer to the configured receiving wallet was found in this transaction.');
-  return { amount: formatUnits(total, config.decimals), confirmations, recipient: wallet };
+    return String(topics[0] ?? '').toLowerCase() === TRANSFER_TOPIC
+      && String(topics[2] ?? '').slice(-64).toLowerCase() === expectedRecipient;
+  });
+  if (matchingLogs.length === 0) throw new Error('No USDT transfer to the configured receiving wallet was found in this transaction.');
+  if (matchingLogs.length !== 1) throw new Error('This transaction contains multiple USDT transfers to the receiving wallet. Send the exact invoice amount in one transfer.');
+  const transferData = matchingLogs[0].data;
+  if (typeof transferData !== 'string' || !/^0x[0-9a-f]+$/i.test(transferData)) throw new Error('The USDT transfer amount could not be read.');
+  const amount = formatUnits(BigInt(transferData), config.decimals);
+  if (toMicroUsdt(amount) === null) throw new Error('The USDT transfer amount has unsupported precision.');
+  return { amount, confirmations, recipient: wallet };
 }
 
 function base58Decode(value: string): Buffer {
@@ -146,16 +150,19 @@ async function verifyTronPayment(txHash: string, wallet: string, fetcher: typeof
   if (!info?.id) throw new Error('Transaction not found in TRON solidified blocks yet.');
   if (info.result === 'FAILED' || info.receipt?.result === 'REVERT') throw new Error('Transaction failed on-chain.');
 
-  let total = 0n;
-  for (const log of info.log ?? []) {
+  const matchingLogs = (info.log ?? []).filter((log: any) => {
     const contract = String(log.address ?? '').replace(/^41/i, '').toLowerCase();
     const topics: string[] = log.topics ?? [];
-    if (contract !== TRON_USDT_CONTRACT || String(topics[0] ?? '').toLowerCase() !== TRANSFER_TOPIC.slice(2)) continue;
-    if (String(topics[2] ?? '').slice(-40).toLowerCase() !== recipientHex) continue;
-    if (typeof log.data === 'string' && /^[0-9a-f]+$/i.test(log.data)) total += BigInt(`0x${log.data}`);
-  }
-  if (total <= 0n) throw new Error('No USDT TRC20 transfer to the configured receiving wallet was found.');
-  return { amount: formatUnits(total, 6), confirmations: 1, recipient: wallet };
+    return contract === TRON_USDT_CONTRACT
+      && String(topics[0] ?? '').toLowerCase() === TRANSFER_TOPIC.slice(2)
+      && String(topics[2] ?? '').slice(-40).toLowerCase() === recipientHex;
+  });
+  if (matchingLogs.length === 0) throw new Error('No USDT TRC20 transfer to the configured receiving wallet was found.');
+  if (matchingLogs.length !== 1) throw new Error('This transaction contains multiple USDT transfers to the receiving wallet. Send the exact invoice amount in one transfer.');
+  const transferData = matchingLogs[0].data;
+  if (typeof transferData !== 'string' || !/^[0-9a-f]+$/i.test(transferData)) throw new Error('The TRC20 transfer amount could not be read.');
+  const amount = formatUnits(BigInt(`0x${transferData}`), 6);
+  return { amount, confirmations: 1, recipient: wallet };
 }
 
 export async function verifyUsdtTransaction(
