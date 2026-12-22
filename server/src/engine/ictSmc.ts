@@ -170,7 +170,7 @@ export function analyzeVolume(candles: EngineCandle[]): EngineVolumeAnalysis {
   const candleDirection = !latest || latest.close === latest.open
     ? 'neutral'
     : latest.close > latest.open ? 'bullish' : 'bearish';
-  const atr = averageTrueRangeAt(candles, currentIndex, 14);
+  const atr = averageTrueRange(candles, 14);
   const range = latest ? latest.high - latest.low : 0;
   const body = latest ? Math.abs(latest.close - latest.open) : 0;
   const confirmsDisplacement = relativeVolume !== null &&
@@ -1107,7 +1107,7 @@ function buildSetup(
 
   // Use the selected timeframe's own ATR so volatile Gold regimes do not
   // get flattened by a fixed 2x-baseline cap.
-  const atr = averageTrueRange(candles, 14);
+  const atr = averageTrueRangeAt(candles, currentIndex, 14);
   const minimumTargetDistance = getVolatilityAdjustedMinimumTargetDistance(symbol, timeframe, atr) ?? 0;
   const isValidTarget = (level: InternalLiquidity) => {
     const distance = Math.abs(level.price - entry);
