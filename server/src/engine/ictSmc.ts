@@ -616,6 +616,15 @@ function computeDealingRange(
  * 4) Stop beyond the swing that started the move
  * 5) Take profit at the next opposing liquidity; reject if RR < 2
  */
+/** Minimum structural stop distance for XAUUSD, in quote dollars. */
+export function getMinimumStopDistance(symbol: string, timeframe: string): number | null {
+  const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
+  if (normalized !== 'XAUUSD') return null;
+  if (timeframe === '1m') return 3.5;
+  if (timeframe === '15m' || timeframe === '1h') return 12.5;
+  return null;
+}
+
 /** Minimum opposing-liquidity distance for short-term Gold and crypto setups. */
 export function getMinimumTargetDistance(symbol: string, timeframe: string): number | null {
   const normalized = symbol.toUpperCase().split(':').at(-1)!.replace(/[^A-Z0-9]/g, '');
@@ -715,9 +724,13 @@ function buildSetup(
       ? Math.min(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepLow, zone.bottom)
       : Math.max(choch.originSwingPrice, recentStopSwing?.price ?? choch.originSwingPrice, sweepHigh, zone.top);
   const atr = averageTrueRange(candles, 14);
-  // Keep invalidation beyond the actual structural extreme and prevent
-  // microscopic stops when the selected POI/swing is unusually tight.
-  const minimumRisk = Math.max(atr * 0.15, Math.abs(entry) * 0.00005);
+  // Gold stop floors are timeframe-specific: M1 gets $3.50; M15/H1 get $12.50.
+  // ATR may widen these floors further, but never shrink them.
+  const minimumRisk = Math.max(
+    atr * 0.15,
+    getMinimumStopDistance(symbol, timeframe) ?? 0,
+    Math.abs(entry) * 0.00005,
+  );
   const stopBuffer = Math.max(atr * 0.03, Math.abs(entry) * 1e-7);
   const stop = direction === 'long'
     ? Math.min(structuralStop, entry - minimumRisk) - stopBuffer
