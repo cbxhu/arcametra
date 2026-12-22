@@ -555,7 +555,18 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  return candidates.slice(-20);
+  // Keep the key external reference pools even when the lookback contains
+  // many internal swing points. Otherwise the old tail-only cap could silently
+  // discard PDH/PDL/PWH/PWL and leave the target scan with internal pools only.
+  const externalReferences = candidates.filter((level) =>
+    level.source === 'pdh' || level.source === 'pdl' ||
+    level.source === 'pwh' || level.source === 'pwl',
+  );
+  const internalPools = candidates.filter((level) =>
+    level.source === 'equal' || level.source === 'swing',
+  );
+  const internalCapacity = Math.max(0, 20 - externalReferences.length);
+  return [...externalReferences, ...internalPools.slice(-internalCapacity)];
 }
 
 function computeDealingRange(
@@ -637,7 +648,7 @@ function buildSetup(
   liquidity: InternalLiquidity[],
   structure: InternalStructure[],
   equilibrium: number | null,
-  externalLiquidity: EngineLiquidity[] = [],
+  higherTimeframeLiquidity: EngineLiquidity[] = [],
 ): EngineSetup[] {
   const last = candles.at(-1);
   if (!last || equilibrium === null || zones.length === 0 || trend === 'range') return [];
@@ -712,7 +723,10 @@ function buildSetup(
     isBeyondEntry(level.price),
   );
   const chochTime = new Date(choch.ts).getTime();
-  const htfCandidates = externalLiquidity.filter((level) =>
+  // The higher-timeframe input contains every detected pool on that
+  // timeframe: internal-range swings/equal highs-lows and external-range
+  // reference levels (for example prior day/week highs and lows).
+  const htfCandidates = higherTimeframeLiquidity.filter((level) =>
     level.side === opposingSide &&
     !level.swept &&
     Number.isFinite(level.price) &&
@@ -732,15 +746,14 @@ function buildSetup(
   const validLocal = localCandidates.filter(qualifies);
   const validHtf = htfCandidates.filter(qualifies);
 
-  // M1 targets its own intraday pools first; M15 targets confirmed 1h pools
-  // first. The other timeframe is only a fallback when its preferred pool
-  // has no valid 2R objective.
-  const preferredCandidates = timeframe === '1m'
-    ? (validLocal.length ? validLocal : validHtf)
-    : timeframe === '15m'
-      ? (validHtf.length ? validHtf : validLocal)
-      : [...validLocal, ...validHtf];
-  const nextTarget = preferredCandidates
+  // Treat every valid pool as a candidate: selected-TF internal liquidity
+  // plus internal and external liquidity from every supplied HTF. A timeframe
+  // is never a mandatory target source. Select the nearest genuine opposing
+  // pool only after minimum-distance and structural-RR checks pass.
+  const nextTarget = [...validLocal, ...validHtf]
+    .filter((level, index, all) => all.findIndex((candidate) =>
+      candidate.side === level.side && Math.abs(candidate.price - level.price) <= 1e-8,
+    ) === index)
     .sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry))[0];
   if (!nextTarget) return [];
 
@@ -858,7 +871,7 @@ export function analyzeIctSmc(
   swingSize = 3,
   newsEvents?: NewsEventLike[],
   now?: Date | string,
-  externalLiquidity: EngineLiquidity[] = [],
+  higherTimeframeLiquidity: EngineLiquidity[] = [],
 ): EngineOutput {
   const candles = [...input]
     .filter(
@@ -919,7 +932,7 @@ export function analyzeIctSmc(
     internalLiquidity,
     internalStructure,
     dealingRange?.equilibrium ?? null,
-    externalLiquidity,
+    higherTimeframeLiquidity,
   );
 
   // ---- News layer ----

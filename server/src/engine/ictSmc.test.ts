@@ -462,7 +462,7 @@ test('Gold target distance expands with the selected timeframe ATR', () => {
   assert.equal(getVolatilityAdjustedMinimumTargetDistance('BTCUSDT', '1m', 2), 9);
 });
 
-test('1m uses its intraday pool while 15m uses the completed 1h liquidity objective', () => {
+test('1m and 15m both consider valid higher-timeframe liquidity objectives', () => {
   const external = [{
     price: 135, swept: false, side: 'high' as const,
     source: 'pwh' as const, timeframe: '1h',
@@ -479,8 +479,8 @@ test('1m uses its intraday pool while 15m uses the completed 1h liquidity object
 
   assert.equal(oneMinute.setups.length, 1);
   assert.equal(fifteenMinute.setups.length, 1);
-  assert.deepEqual(oneMinute.setups[0].targets, [150]);
-  assert.deepEqual(fifteenMinute.setups[0].targets, [135]);
+  assert.deepEqual(oneMinute.setups[0].targets, [135]);
+  assert.deepEqual(fifteenMinute.setups[0].targets, [125]);
 });
 
 test('15m ignores higher-timeframe liquidity formed after the setup CHoCH', () => {

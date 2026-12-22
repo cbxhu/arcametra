@@ -241,3 +241,55 @@ test('setup confidence rewards aligned high-volume displacement', () => {
   const confirmed = computeSetupConfidence(setup, longSetupSequence, output);
   assert.equal(confirmed, Math.min(100, baseline + 8));
 });
+
+test('M15 ranks a nearer 4h liquidity pool against selected-timeframe liquidity', () => {
+  const day2 = Date.UTC(2024, 0, 9, 0, 0);
+  const fourHourBase = day2 - 60 * 4 * 60 * 60_000;
+  const fourHourLiquidity: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 112, [20, 24, 28].includes(index) ? 123.5 : 115, 110, 113, fourHourBase, 240),
+  );
+  const detectedFourHourLiquidity = analyzeIctSmc('BTCUSDT', '4h', fourHourLiquidity, 1).liquidity;
+  assert.ok(detectedFourHourLiquidity.some((level) => level.price === 123.5 && level.side === 'high' && !level.swept));
+
+  const output = analyzeIctSmcWithHtfBias(
+    'BTCUSDT',
+    '15m',
+    longSetupSequence,
+    undefined,
+    1,
+    undefined,
+    undefined,
+    false,
+    [{ timeframe: '4h', candles: fourHourLiquidity }],
+  );
+
+  assert.equal(output.setups.length, 1);
+  assert.equal(output.setups[0].targets[0], 123.5);
+});
+
+test('M1 ranks internal and external liquidity from both 15m and 1h contexts', () => {
+  const day2 = Date.UTC(2024, 0, 9, 0, 0);
+  const fifteenMinuteBase = day2 - 60 * 15 * 60_000;
+  const oneHourBase = day2 - 60 * 60 * 60_000;
+  const fifteenMinutePools: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 116, index === 50 ? 125 : 118, 110, 116, fifteenMinuteBase, 15),
+  );
+  const oneHourPools: EngineCandle[] = Array.from({ length: 60 }, (_, index) =>
+    candle(index, 112, index === 50 ? 120 : 115, 108, 112, oneHourBase, 60),
+  );
+
+  const output = analyzeIctSmcWithHtfBias(
+    'BTCUSDT',
+    '1m',
+    longSetupSequence,
+    fifteenMinutePools,
+    1,
+    undefined,
+    undefined,
+    false,
+    [{ timeframe: '1h', candles: oneHourPools }],
+  );
+
+  assert.equal(output.setups.length, 1);
+  assert.equal(output.setups[0].targets[0], 120);
+});
