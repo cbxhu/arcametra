@@ -292,13 +292,19 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       res.status(404).json({ error: 'invoice_not_found', message: 'Payment request not found.' });
       return;
     }
-    if (invoice.status !== 'pending') {
-      res.status(409).json({ error: 'invoice_not_pending', message: 'This payment request has already been used.' });
+    if (invoice.status === 'paid') {
+      res.status(409).json({ error: 'invoice_already_paid', message: 'This payment request has already been used.' });
       return;
     }
-    if (Date.parse(invoice.expires_at) <= now().getTime()) {
-      await supabase.from('crypto_payment_invoices').update({ status: 'expired' }).eq('id', invoice.id).eq('status', 'pending');
-      res.status(410).json({ error: 'invoice_expired', message: 'This payment request expired. Create a new one.' });
+    // Keep expired invoices matchable for 24 hours so a transfer delayed by
+    // network congestion can still be credited when the customer submits its TXID.
+    const invoiceExpiry = Date.parse(invoice.expires_at);
+    const latePaymentDeadline = invoiceExpiry + 24 * 60 * 60 * 1000;
+    if (!Number.isFinite(invoiceExpiry) || now().getTime() > latePaymentDeadline) {
+      if (invoice.status === 'pending') {
+        await supabase.from('crypto_payment_invoices').update({ status: 'expired' }).eq('id', invoice.id).eq('status', 'pending');
+      }
+      res.status(410).json({ error: 'invoice_expired', message: 'The 24-hour late-payment matching window has passed. Contact support with your transaction ID.' });
       return;
     }
 
@@ -349,7 +355,7 @@ export function createPaymentsRouter(deps: PaymentsRouteDeps = {}) {
       return;
     }
 
-    await supabase.from('crypto_payment_invoices').update({ status: 'paid' }).eq('id', invoice.id).eq('status', 'pending');
+    await supabase.from('crypto_payment_invoices').update({ status: 'paid' }).eq('id', invoice.id).in('status', ['pending', 'expired']);
 
     const { data: profile, error: profileReadError } = await supabase
       .from('profiles')
