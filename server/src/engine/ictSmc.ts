@@ -58,6 +58,7 @@ export interface EngineSetup {
     percent: number;
     atrMultiple: number | null;
   };
+  targetSource?: { timeframe: string; classification: 'internal' | 'external'; source?: string };
   rr: number;
   /** Confidence score 0-100. Reduced for setups near high-impact news. */
   confidence: number;
@@ -726,7 +727,12 @@ function buildSetup(
     level.formedIndex <= choch.eventIndex &&
     !level.swept &&
     isBeyondEntry(level.price),
-  );
+  ).map((level) => ({
+    ...level,
+    timeframe,
+    classification: level.source === 'pdh' || level.source === 'pdl' || level.source === 'pwh' || level.source === 'pwl'
+      ? 'external' as const : 'internal' as const,
+  }));
   const chochTime = new Date(choch.ts).getTime();
   // The higher-timeframe input contains every detected pool on that
   // timeframe: internal-range swings/equal highs-lows and external-range
@@ -778,6 +784,11 @@ function buildSetup(
         absolute: roundPrice(reward),
         percent: roundPrice((reward / Math.abs(entry)) * 100),
         atrMultiple: atr > 0 ? roundPrice(reward / atr) : null,
+      },
+      targetSource: {
+        timeframe: nextTarget.timeframe ?? timeframe,
+        classification: nextTarget.classification ?? 'internal',
+        ...(nextTarget.source ? { source: nextTarget.source } : {}),
       },
       rr,
       confidence: 80,
