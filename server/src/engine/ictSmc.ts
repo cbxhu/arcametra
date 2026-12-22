@@ -469,44 +469,37 @@ function computePeriodHighLow(
 /**
  * Detects equal highs/lows, previous day/week high & low, and liquidity sweeps.
  */
-const LIQUIDITY_LOOKBACK_CANDLES = 1000;
-
+/**
+ * Detects liquidity across the full supplied candle history.
+ *
+ * Historical swing highs/lows remain valid external liquidity references until
+ * price sweeps them. Recent-candle limits must not erase older, unmitigated pools.
+ */
 function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: number): InternalLiquidity[] {
   const candidates: InternalLiquidity[] = [];
-  // Restrict liquidity pools and sweep checks to the most recent 1,000 bars.
-  // Keep swing indices in the full-candle coordinate system for setup building.
-  const offset = Math.max(0, candles.length - LIQUIDITY_LOOKBACK_CANDLES);
-  const lookbackCandles = candles.slice(offset);
-  const lookbackPoints = points
-    .filter((point) => point.index >= offset)
-    .map((point) => ({
-      ...point,
-      index: point.index - offset,
-      confirmedIndex: point.confirmedIndex - offset,
-    }));
 
-  const clusters = clusterSwings(lookbackPoints, tolerance);
+  const clusters = clusterSwings(points, tolerance);
   for (const cluster of clusters) {
     if (cluster.count >= 2) {
       candidates.push({
         price: cluster.price,
         swept: false,
         side: cluster.kind,
-        formedIndex: offset + cluster.lastIndex,
+        formedIndex: cluster.lastIndex,
         sweptIndex: null,
         source: 'equal',
       });
     }
   }
 
-  const prevDay = computePeriodHighLow(lookbackCandles, (ts) => ts.toISOString().slice(0, 10));
+  const prevDay = computePeriodHighLow(candles, (ts) => ts.toISOString().slice(0, 10));
   if (prevDay) {
     candidates.push(
       {
         price: prevDay.prevHigh,
         swept: false,
         side: 'high',
-        formedIndex: offset + prevDay.currentStartIndex - 1,
+        formedIndex: prevDay.currentStartIndex - 1,
         sweptIndex: null,
         source: 'pdh',
       },
@@ -514,21 +507,21 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         price: prevDay.prevLow,
         swept: false,
         side: 'low',
-        formedIndex: offset + prevDay.currentStartIndex - 1,
+        formedIndex: prevDay.currentStartIndex - 1,
         sweptIndex: null,
         source: 'pdl',
       },
     );
   }
 
-  const prevWeek = computePeriodHighLow(lookbackCandles, getIsoWeekKey);
+  const prevWeek = computePeriodHighLow(candles, getIsoWeekKey);
   if (prevWeek) {
     candidates.push(
       {
         price: prevWeek.prevHigh,
         swept: false,
         side: 'high',
-        formedIndex: offset + prevWeek.currentStartIndex - 1,
+        formedIndex: prevWeek.currentStartIndex - 1,
         sweptIndex: null,
         source: 'pwh',
       },
@@ -536,15 +529,15 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         price: prevWeek.prevLow,
         swept: false,
         side: 'low',
-        formedIndex: offset + prevWeek.currentStartIndex - 1,
+        formedIndex: prevWeek.currentStartIndex - 1,
         sweptIndex: null,
         source: 'pwl',
       },
     );
   }
 
-  // Include distinct swing highs/lows so short series or single swings remain represented
-  for (const point of lookbackPoints) {
+  // Preserve distinct historical swing pools, not just recent/equal swings.
+  for (const point of points) {
     const exists = candidates.some(
       (level) => level.side === point.kind && Math.abs(level.price - point.price) <= tolerance,
     );
@@ -553,20 +546,22 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
         price: roundPrice(point.price),
         swept: false,
         side: point.kind,
-        formedIndex: offset + point.confirmedIndex,
+        formedIndex: point.confirmedIndex,
         sweptIndex: null,
         source: 'swing',
       });
     }
   }
 
+  // Evaluate every candle after each pool became knowable. A historical level
+  // is retained only if no later candle has swept it.
   for (const level of candidates) {
-    for (let i = Math.max(offset, level.formedIndex + 1); i < candles.length; i += 1) {
-      const c = candles[i];
+    for (let i = Math.max(0, level.formedIndex + 1); i < candles.length; i += 1) {
+      const candle = candles[i];
       const isSweep =
         level.side === 'high'
-          ? c.high > level.price && c.close < level.price
-          : c.low < level.price && c.close > level.price;
+          ? candle.high > level.price && candle.close < level.price
+          : candle.low < level.price && candle.close > level.price;
       if (isSweep) {
         level.swept = true;
         level.sweptIndex = i;
@@ -574,18 +569,9 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  // Keep the key external reference pools even when the lookback contains
-  // many internal swing points. Otherwise the old tail-only cap could silently
-  // discard PDH/PDL/PWH/PWL and leave the target scan with internal pools only.
-  const externalReferences = candidates.filter((level) =>
-    level.source === 'pdh' || level.source === 'pdl' ||
-    level.source === 'pwh' || level.source === 'pwl',
-  );
-  const internalPools = candidates.filter((level) =>
-    level.source === 'equal' || level.source === 'swing',
-  );
-  const internalCapacity = Math.max(0, 20 - externalReferences.length);
-  return [...externalReferences, ...internalPools.slice(-internalCapacity)];
+  // Keep all unswept historical swing pools available to target selection.
+  // No tail-only cap: a major external level may be months old.
+  return candidates;
 }
 
 function computeDealingRange(
