@@ -25,7 +25,8 @@ export function CryptoCheckout() {
   const [config, setConfig] = useState<PaymentConfig | null>(null);
   const [history, setHistory] = useState<PaymentHistoryItem[]>([]);
   const [invoice, setInvoice] = useState<PaymentInvoice | null>(null);
-  const [tier, setTier] = useState<Tier>(searchParams.get('upgrade') === 'max' ? 'max' : 'pro');
+  const initialTier = searchParams.get('plan') ?? searchParams.get('upgrade');
+  const [tier, setTier] = useState<Tier>(initialTier === 'max' ? 'max' : 'pro');
   const [network, setNetwork] = useState<Network>('trc20');
   const [txHash, setTxHash] = useState('');
   const [busy, setBusy] = useState(false);
@@ -81,7 +82,6 @@ export function CryptoCheckout() {
       if (!response.ok || !result.invoice) throw new Error(result.message ?? result.error ?? 'Unable to create payment request.');
       setInvoice(result.invoice);
       setTxHash('');
-      setRulesAccepted(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to create payment request.');
     } finally {
@@ -152,8 +152,11 @@ export function CryptoCheckout() {
             <strong className="text-xl text-cyan-300">{invoice ? `${invoice.amount_usdt} USDT` : `${price} USDT base`}</strong>
           </div>
           <p className="text-xs text-slate-500">{networkNames[network]} · USDT contract is checked automatically.</p>
-          {!invoice && <p className="text-xs text-cyan-300">Create a payment request to receive a unique amount valid for 30 minutes.</p>}
-          {invoice && <p className="text-xs text-amber-300">Pay the exact amount before {new Date(invoice.expires_at).toLocaleTimeString()}.</p>}
+          {!invoice && <p className="text-xs text-cyan-300">Create a payment request to receive a unique amount reserved for 30 minutes.</p>}
+          {invoice && <div className="space-y-1">
+            <p className="text-xs text-amber-300">Invoice reservation expires at {new Date(invoice.expires_at).toLocaleString()}.</p>
+            <p className="text-xs text-slate-400">If your transfer is delayed, you can still submit its transaction ID for matching for up to 24 hours after the invoice expiry. This does not extend the reserved payment amount beyond that window.</p>
+          </div>}
           <div className="text-xs text-slate-400">Receiving wallet</div>
           {(invoice?.wallet ?? selectedNetwork?.wallet) ? (
             <div className="flex items-start gap-2">
