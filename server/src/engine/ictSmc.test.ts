@@ -539,11 +539,12 @@ test('incremental swing and structure state matches full-history analysis at eve
     const context = state.update(candles[index]);
     const prefix = candles.slice(0, index + 1);
     const expected = analyzeIctSmc('XAUUSD', '1m', prefix, 3);
-    const actual = analyzeIctSmc('XAUUSD', '1m', prefix, 3, undefined, undefined, [], context);
+    const actual = analyzeIctSmc('XAUUSD', '1m', prefix, 3, undefined, undefined, [], { ...context, skipAuxiliary: false });
     assert.deepEqual(actual.structure, expected.structure, `structure mismatch at candle ${index}`);
     assert.equal(actual.trend, expected.trend, `trend mismatch at candle ${index}`);
     assert.deepEqual(actual.zones, expected.zones, `zones mismatch at candle ${index}`);
     assert.deepEqual(actual.liquidity, expected.liquidity, `liquidity mismatch at candle ${index}`);
+    assert.deepEqual(actual.setups, expected.setups, `setup mismatch at candle ${index}`);
     assert.deepEqual(actual.setups, expected.setups, `setup mismatch at candle ${index}`);
     assert.deepEqual(
       actual.levels.filter((level) => level.type === 'equilibrium'),
