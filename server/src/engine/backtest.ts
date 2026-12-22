@@ -1,4 +1,4 @@
-import { analyzeIctSmc, type EngineCandle, type EngineOutput } from './ictSmc.js';
+import { analyzeIctSmc, IncrementalIctReplayState, type EngineCandle, type EngineOutput } from './ictSmc.js';
 import { analyzeIctSmcWithHtfBias } from './ictSmcEnhancements.js';
 import type { EntryModelCandidate } from './entryModelScanner.js';
 
@@ -326,9 +326,14 @@ export function runPrimaryIctBacktest(
   const seen = new Map<string, number>();
   // HTF analysis is identical across LTF bars until the next HTF candle closes.
   const htfAnalysisCache = new Map<string, EngineOutput>();
+  // Exact full-history mode can reuse causally confirmed swings and structure.
+  const incrementalLtfState = analysisWindow === 0 ? new IncrementalIctReplayState(3) : null;
   for (let i = warmup; i < candles.length - 1 && signals.length < maxSignals; i += 1) {
     const windowStart = analysisWindow > 0 ? Math.max(0, i + 1 - analysisWindow) : 0;
     const prefix = candles.slice(windowStart, i + 1);
+    const incrementalContext = incrementalLtfState
+      ? incrementalLtfState.update(candles[i])
+      : undefined;
     // Keep the complete causal HTF prefix. Truncating this window on every
     // LTF bar defeated cache reuse and could discard older liquidity context.
     const htfWindowStart = 0;
@@ -347,7 +352,7 @@ export function runPrimaryIctBacktest(
       : htfCandles;
     const analysis = analyzeIctSmcWithHtfBias(
       symbol, timeframe, prefix, htfWindow, 3, [], candles[i].ts, false,
-      htfAnalysisCache,
+      htfAnalysisCache, incrementalContext,
     );
     for (const setup of analysis.setups ?? []) {
       const entry = round(setup.entry);
