@@ -104,3 +104,35 @@ test('primary ICT parity comparator matches same-candle signals within price tol
   assert.equal(result.extraInBounded, 1);
   assert.equal(result.matchRatePercent, 50);
 });
+
+
+test('stateful full-history primary replay matches untruncated reference replay', () => {
+  const candles: EngineCandle[] = Array.from({ length: 260 }, (_, index) => {
+    const close = 4320 + Math.sin(index / 4) * 11 + Math.sin(index / 17) * 19 + index * 0.035;
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1) + index * 60_000),
+      open: close - Math.sin(index) * 1.8,
+      high: close + 1.2 + Math.abs(Math.sin(index / 2)) * 2.4,
+      low: close - 1.2 - Math.abs(Math.cos(index / 3)) * 2.4,
+      close,
+      volume: 100 + index % 29,
+    };
+  });
+  const htfCandles: EngineCandle[] = Array.from({ length: 20 }, (_, index) => {
+    const close = 4320 + Math.sin(index / 2) * 15 + index * 0.4;
+    return {
+      ts: new Date(Date.UTC(2026, 0, 1) + index * 15 * 60_000),
+      open: close - 1, high: close + 5, low: close - 5, close, volume: 1000,
+    };
+  });
+  const common = { warmupCandles: 100, maxSignals: 1000, maxHoldingBars: 24 };
+  const stateful = runPrimaryIctBacktest('XAUUSD', '1m', candles, htfCandles, {
+    ...common, analysisWindowCandles: 0,
+  });
+  const reference = runPrimaryIctBacktest('XAUUSD', '1m', candles, htfCandles, {
+    ...common, analysisWindowCandles: 1000,
+  });
+  assert.deepEqual(stateful.signals, reference.signals);
+  assert.deepEqual(stateful.stats, reference.stats);
+  assert.ok(!stateful.warnings.some((warning) => warning.includes('Approximate bounded-history replay')));
+});
