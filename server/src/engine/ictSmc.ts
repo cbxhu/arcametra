@@ -585,9 +585,9 @@ function findLiquidity(candles: EngineCandle[], points: Swing[], tolerance: numb
     }
   }
 
-  // Keep all unswept historical swing pools available to target selection.
-  // No tail-only cap: a major external level may be months old.
-  return candidates;
+  // Keep every unswept historical pool, plus only recent swept pools needed
+  // to activate a current setup. Old consumed levels add payload without value.
+  return candidates.filter((level) => !level.swept || level.sweptIndex !== null);
 }
 
 function computeDealingRange(
