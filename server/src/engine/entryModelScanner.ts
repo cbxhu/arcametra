@@ -63,8 +63,10 @@ function isHammer(c: EngineCandle, direction: Direction): boolean {
 
 function nearestTarget(output: EngineOutput, direction: Direction, entry: number): EngineLiquidity | null {
   const pools = output.targetLiquidity ?? output.liquidity;
+  const opposingSide = direction === 'long' ? 'high' : 'low';
   const candidates = pools.filter((pool) =>
     !pool.swept && Number.isFinite(pool.price) &&
+    (pool.side === undefined || pool.side === opposingSide) &&
     (direction === 'long' ? pool.price > entry : pool.price < entry),
   );
   if (!candidates.length) return null;
@@ -394,8 +396,10 @@ export function scanEntryModels(
     const risk = candidate.direction === 'long'
       ? entry - candidate.invalidation
       : candidate.invalidation - entry;
+    const opposingSide = candidate.direction === 'long' ? 'high' : 'low';
     const pools = (output.targetLiquidity ?? output.liquidity)
       .filter((pool) => !pool.swept && Number.isFinite(pool.price) &&
+        (pool.side === undefined || pool.side === opposingSide) &&
         (candidate.direction === 'long' ? pool.price > entry : pool.price < entry))
       .sort((a, b) => Math.abs(a.price - entry) - Math.abs(b.price - entry));
     // Do not let the nearest pool suppress a farther genuine pool that meets
