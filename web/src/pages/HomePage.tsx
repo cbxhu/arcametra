@@ -107,7 +107,6 @@ export function HomePage() {
             </div>
           </nav>
         )}
-        </div>
       </header>
 
       <main className="flex-1 flex flex-col">
