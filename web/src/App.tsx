@@ -26,6 +26,7 @@ import { LearnIctSmcBasicsPage } from './pages/LearnIctSmcBasicsPage';
 import { LearnHowArcametraAnalysesPage } from './pages/LearnHowArcametraAnalysesPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { BottomNav } from './components/BottomNav';
+import { Navbar } from './components/Navbar';
 import { webEnv } from './config/env';
 import {
   ApiError,
@@ -56,6 +57,7 @@ interface AuthContextType {
 function PrivateLayout({ children }: { children: React.ReactElement }) {
   return (
     <div className="min-h-screen flex flex-col lg:pb-0 pb-20">
+      <Navbar />
       {children}
       <BottomNav />
     </div>
