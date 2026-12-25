@@ -57,13 +57,14 @@ export function ContactPage() {
 
       {/* Header */}
       <header className="sticky top-0 z-30 bg-dark-surface/95 backdrop-blur-md border-b border-dark-outline-variant">
-        <div className="max-w-7xl mx-auto px-gutter-md md:px-page-margin h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto w-full px-gutter-md md:px-page-margin min-h-16 py-2 flex flex-wrap items-center justify-between gap-2">
           <Link to="/" className="flex items-center gap-gutter-sm">
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
 
-          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant hidden lg:flex">
+          <nav className="flex flex-wrap items-center justify-end gap-2 sm:gap-gutter-lg font-label text-label-sm sm:text-label-lg text-dark-on-surface-variant">
             <Link to="/workspace" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Workspace</Link>
+            <Link to="/about" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">About Us</Link>
             <Link to="/plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</Link>
             <Link to="/profile" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Profile</Link>
             <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>

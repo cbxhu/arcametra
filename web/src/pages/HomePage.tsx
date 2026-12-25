@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Head } from '../components/Head';
 import { Button, Card, Badge } from '../components/ui';
@@ -50,6 +51,7 @@ const FAQ = [
 
 export function HomePage() {
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const goToLogin = () => void navigate('/login');
   const goToPlans = () => void navigate('/plans');
 
@@ -76,15 +78,35 @@ export function HomePage() {
             <a href="#markets" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Markets</a>
             <a href="#how-it-works" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">How it works</a>
             <a href="#plans" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Plans</a>
-            <a href="#contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</a>
+            <Link to="/about" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">About</Link>
+            <Link to="/contact" className="hover:text-dark-primary transition-colors duration-state-change ease-state-change">Contact</Link>
             <Link to="/login" className="neon-gradient-btn px-5 py-2 rounded-full text-dark-on-primary font-label text-label-lg">Get started</Link>
           </nav>
           <div className="md:hidden">
-            <button className="p-2 text-dark-on-surface-variant hover:text-dark-primary transition-colors" aria-label="Menu">
-              <span className="material-symbols-outlined text-title-md">menu</span>
+            <button
+              type="button"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-dark-outline-variant bg-dark-surface-container-low px-3 text-dark-on-surface hover:border-dark-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-dark-primary"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              aria-controls="home-mobile-menu"
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              <span className="material-symbols-outlined text-title-md" aria-hidden="true">{mobileMenuOpen ? 'close' : 'menu'}</span>
             </button>
           </div>
         </div>
+        {mobileMenuOpen && (
+          <nav id="home-mobile-menu" aria-label="Mobile navigation" className="md:hidden border-t border-dark-outline-variant bg-dark-surface/95 px-gutter-md py-3 shadow-xl">
+            <div className="mx-auto flex max-w-7xl flex-col gap-1">
+              <a href="#markets" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm text-dark-on-surface hover:bg-dark-surface-container-high">Markets</a>
+              <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm text-dark-on-surface hover:bg-dark-surface-container-high">How it works</a>
+              <a href="#plans" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm text-dark-on-surface hover:bg-dark-surface-container-high">Plans</a>
+              <Link to="/about" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm text-dark-on-surface hover:bg-dark-surface-container-high">About Us</Link>
+              <Link to="/contact" onClick={() => setMobileMenuOpen(false)} className="rounded-lg px-3 py-3 text-sm text-dark-on-surface hover:bg-dark-surface-container-high">Contact</Link>
+              <Link to="/login" onClick={() => setMobileMenuOpen(false)} className="mt-2 rounded-full neon-gradient-btn px-4 py-3 text-center text-sm font-semibold text-dark-on-primary">Sign in / Get started</Link>
+            </div>
+          </nav>
+        )}
       </header>
 
       <main className="flex-1 flex flex-col">
