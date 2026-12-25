@@ -1,13 +1,14 @@
 import { Link } from 'react-router-dom';
+import { ArrowUpRight, Instagram, Sparkles } from 'lucide-react';
 import { Head } from '../components/Head';
-import { Button, Card } from '../components/ui';
+import { Card } from '../components/ui';
 
 export function AboutPage() {
   return (
     <div className="min-h-screen flex flex-col neon-mesh-bg-legal">
       <Head
         title="About"
-        description="Learn about Arcametra — rule-based ICT/SMC chart analysis for 7 markets with TradingView charts, entry models, and market news."
+        description="Learn about Arcametra — structured ICT/SMC market analysis, and meet the person behind the platform."
         path="/about"
       />
 
@@ -26,8 +27,9 @@ export function AboutPage() {
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-gutter-md md:px-gutter-lg py-gutter-xl flex flex-col gap-gutter-lg">
         <div className="flex flex-col gap-gutter-sm">
+          <span className="font-mono text-label-sm uppercase tracking-[0.22em] text-dark-primary">The platform & the people behind it</span>
           <h1 className="font-headline text-headline-lg text-dark-on-surface">About Arcametra</h1>
-          <p className="font-body text-body-md text-dark-on-surface-variant">Technical market-structure analysis for traders.</p>
+          <p className="font-body text-body-md text-dark-on-surface-variant">Technical market-structure analysis, built around clarity and process.</p>
         </div>
 
         <Card variant="elevated" className="neon-card-glow-sm">
@@ -37,7 +39,7 @@ export function AboutPage() {
               Arcametra is a trading analysis platform that combines candlestick charts with ICT/SMC
               (Inner Circle Trader / Smart Money Concepts) market-structure detection. It identifies
               order blocks, fair value gaps, liquidity sweeps, BOS/CHoCH structure breaks, and
-              risk/reward setups — all rendered on a TradingView-style dark canvas.
+              risk/reward setups — all rendered on an interactive chart.
             </p>
           </div>
         </Card>
@@ -46,14 +48,72 @@ export function AboutPage() {
           <div className="p-6 flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-title-md text-dark-on-surface">Features</h2>
             <ul className="font-body text-body-md text-dark-on-surface-variant space-y-gutter-xs list-disc list-inside">
-              <li>TradingView charts for XAUUSD, USOIL, BTCUSD, ETHUSD, EURUSD, GBPUSD, USDJPY</li>
-              <li>Rule-based ICT/SMC analysis: FVG, OB, liquidity, BOS/CHoCH, entry/SL/TP with RR filtering</li>
-              <li>Brief explanation and Deep Analysis for each trade idea</li>
-              <li>Economic calendar and market news feed</li>
-              <li>Market data from third-party providers</li>
+              <li>Multi-market charting for supported forex, commodities, and crypto instruments</li>
+              <li>Rule-based ICT/SMC analysis: FVG, OB, liquidity, BOS/CHoCH, and trade levels</li>
+              <li>Concise setup explanations and deeper technical analysis</li>
+              <li>Economic calendar and market news context</li>
+              <li>Market data supplied by third-party providers</li>
             </ul>
           </div>
         </Card>
+
+        <section aria-labelledby="founder-social-heading" className="relative overflow-hidden rounded-2xl border border-dark-primary/30 bg-dark-surface-container-low shadow-[0_0_48px_rgba(0,240,255,0.09)]">
+          <div aria-hidden="true" className="absolute inset-0 pointer-events-none">
+            <div className="absolute -top-28 -right-16 h-72 w-72 rounded-full bg-dark-primary/10 blur-3xl" />
+            <div className="absolute -bottom-32 -left-10 h-72 w-72 rounded-full bg-purple-500/10 blur-3xl" />
+            <div className="absolute right-8 top-8 h-36 w-36 rounded-full border border-dark-primary/10" />
+            <div className="absolute right-14 top-14 h-24 w-24 rounded-full border border-purple-400/15" />
+          </div>
+          <div className="relative grid gap-7 p-6 sm:p-8 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+            <div className="flex flex-col gap-gutter-md">
+              <div className="inline-flex w-fit items-center gap-2 rounded-full border border-dark-primary/30 bg-dark-primary/10 px-3 py-1.5 font-mono text-label-sm text-dark-primary">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                BEHIND THE PLATFORM
+              </div>
+              <div>
+                <h2 id="founder-social-heading" className="font-headline text-headline-md text-dark-on-surface">Connect with the person behind Arcametra.</h2>
+                <p className="mt-3 max-w-2xl font-body text-body-md leading-relaxed text-dark-on-surface-variant">
+                  Follow my personal page for perspectives on the markets, the ideas shaping Arcametra,
+                  and updates from the journey of building a more structured trading-analysis experience.
+                  A closer look at the thinking and work behind the platform — beyond the charts.
+                </p>
+              </div>
+              <a
+                href="https://www.instagram.com/cbx_chaudhary_/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group inline-flex min-h-12 w-fit items-center justify-center gap-2 rounded-full border border-dark-primary/50 bg-dark-surface-container-high px-5 py-3 font-label text-label-lg text-dark-on-surface transition-all hover:-translate-y-0.5 hover:border-dark-primary hover:shadow-[0_0_24px_rgba(0,240,255,0.18)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary"
+                aria-label="Visit CBX Chaudhary on Instagram"
+              >
+                <Instagram className="h-5 w-5 text-dark-primary" aria-hidden="true" />
+                @cbx_chaudhary_
+                <ArrowUpRight className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" />
+              </a>
+            </div>
+
+            <a
+              href="https://www.instagram.com/cbx_chaudhary_/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group mx-auto flex w-full max-w-[250px] flex-col items-center rounded-2xl border border-white/10 bg-black/25 p-5 text-center transition-transform hover:-translate-y-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-dark-primary md:mx-0"
+              aria-label="Open the Instagram profile @cbx_chaudhary_"
+            >
+              <div className="relative mb-4 flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 via-blue-500 to-fuchsia-500 p-[3px] shadow-[0_0_32px_rgba(0,240,255,0.2)]">
+                <div className="flex h-full w-full items-center justify-center rounded-full border-4 border-dark-surface-container-low bg-[#0b1019]">
+                  <span className="font-headline text-3xl font-bold tracking-tight text-white">CBX</span>
+                </div>
+                <span className="absolute -bottom-1 -right-1 flex h-10 w-10 items-center justify-center rounded-full border-4 border-dark-surface-container-low bg-gradient-to-br from-fuchsia-500 to-orange-400 text-white">
+                  <Instagram className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
+              <span className="font-headline text-title-md text-dark-on-surface">@cbx_chaudhary_</span>
+              <span className="mt-1 font-body text-body-sm text-dark-on-surface-variant">Personal profile · Instagram</span>
+              <span className="mt-4 inline-flex items-center gap-1 font-label text-label-sm text-dark-primary">
+                View profile <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            </a>
+          </div>
+        </section>
 
         <Card variant="elevated" className="neon-card-glow-sm">
           <div className="p-6 flex flex-col gap-gutter-xs">
