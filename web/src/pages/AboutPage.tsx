@@ -96,9 +96,12 @@ export function AboutPage() {
               aria-label="Open Cbx Dynamo Instagram profile @cbx_chaudhary_"
             >
               <div className="relative mb-5 flex h-36 w-36 items-center justify-center rounded-full bg-gradient-to-br from-fuchsia-500 via-blue-500 to-cyan-300 p-[4px] shadow-[0_0_36px_rgba(0,190,255,0.24)]">
-                <div className="flex h-full w-full items-center justify-center rounded-full border-4 border-[#07101d] bg-[#0b1019]">
-                  <span className="font-headline text-3xl font-bold tracking-tight text-white">CBX</span>
-                </div>
+                <img
+                  src="https://instagram.fdel65-3.fna.fbcdn.net/v/t51.82787-19/656745477_18429500830185925_8150719824860798369_n.jpg?_nc_cat=107&_nc_map=urlgen_bucketless&ig_cache_key=GAUkJSfF_V6KiHlBAKHdjxB-LB1xbmNDAQAB0j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=6dIDw0pLDvEQ7kNvwHlagfC&_nc_oc=AdqYh8nRB28AQg2oqCbIQIWU7YC2lBvdx0GgjcycrPE4l2-V_CWzm4C6U-Ku1jWdB41SqRMXJiZwoIbmMWIIGEKf&_nc_zt=24&_nc_ht=instagram.fdel65-3.fna&_nc_gid=k1uZPbYterdfNBkgbVM7cw&_nc_ss=7b7a8&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQX3hNGN-hbYNuQXaQzGZsMpDmgS-fPP6zLpjtu7Ae6sgw&oe=6B34A28D"
+                  alt="Cbx Dynamo Instagram profile photo"
+                  className="h-full w-full rounded-full border-4 border-[#07101d] object-cover"
+                  referrerPolicy="no-referrer"
+                />
                 <span className="absolute -bottom-1 -right-1 flex h-11 w-11 items-center justify-center rounded-full border-4 border-[#07101d] bg-gradient-to-br from-fuchsia-500 to-orange-400 text-white">
                   <Instagram className="h-5 w-5" aria-hidden="true" />
                 </span>
