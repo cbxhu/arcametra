@@ -13,11 +13,11 @@ export function AboutPage() {
       />
 
       <header className="sticky top-0 z-30 border-b border-dark-outline-variant bg-dark-surface/90">
-        <div className="max-w-4xl mx-auto px-gutter-md md:px-gutter-lg h-16 flex items-center justify-between">
+        <div className="max-w-4xl mx-auto w-full px-gutter-md md:px-gutter-lg min-h-16 py-2 flex flex-wrap items-center justify-between gap-2">
           <Link to="/" className="flex items-center gap-gutter-sm">
             <span className="font-headline text-title-md text-dark-on-surface">Arcametra</span>
           </Link>
-          <nav className="flex items-center gap-gutter-lg font-label text-label-lg text-dark-on-surface-variant">
+          <nav className="flex flex-wrap items-center justify-end gap-2 sm:gap-gutter-lg font-label text-label-sm sm:text-label-lg text-dark-on-surface-variant">
             <Link to="/" className="hover:text-dark-primary">Home</Link>
             <Link to="/plans" className="hover:text-dark-primary">Plans</Link>
             <Link to="/contact" className="hover:text-dark-primary">Contact</Link>
