@@ -80,7 +80,7 @@ export function AboutPage() {
                 Arcametra is more than just a trading platform — it’s a vision to make smart, data-driven and structured analysis accessible to every trader.
               </p>
               <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-                I’m <strong className="text-white">Chaitanya Chaudhary</strong>, known as <strong className="text-white">Cbx Dynamo</strong>, and I’m the founder of Arcametra. Through this platform, I aim to share powerful insights, advanced ICT/SMC analysis and a deeper understanding of the markets.
+                <strong className="text-white">Chaitanya Chaudhary</strong>, known as <strong className="text-white">Cbx Dynamo</strong>, is the founder of Arcametra. Through the platform, he aims to make structured, data-driven market analysis more accessible and share insights into ICT/SMC concepts. He also shares his work and market perspectives on Instagram at <strong className="text-white">@cbx_chaudhary_</strong>.
               </p>
               <p className="mt-6 text-lg font-semibold italic text-white sm:text-xl">
                 Trade Smarter. Analyze Better. Grow Together.
