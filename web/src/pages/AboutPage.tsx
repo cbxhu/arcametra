@@ -71,11 +71,12 @@ export function AboutPage() {
                 BEHIND THE PLATFORM
               </div>
               <div>
-                <h2 id="founder-social-heading" className="font-headline text-headline-md text-dark-on-surface">Connect with the person behind Arcametra.</h2>
+                <h2 id="founder-social-heading" className="font-headline text-headline-md text-dark-on-surface">Meet the mind behind Arcametra.</h2>
                 <p className="mt-3 max-w-2xl font-body text-body-md leading-relaxed text-dark-on-surface-variant">
-                  Follow my personal page for perspectives on the markets, the ideas shaping Arcametra,
-                  and updates from the journey of building a more structured trading-analysis experience.
-                  A closer look at the thinking and work behind the platform — beyond the charts.
+                  I’m Chaitanya Chaudhary, known as Cbx Dynamo — the creator behind Arcametra.
+                  I’m building a more structured way to read the markets through ICT/SMC concepts,
+                  disciplined analysis, and technology. Follow my journey for market perspectives,
+                  ideas behind the platform, and updates on what I’m building.
                 </p>
               </div>
               <a
@@ -83,7 +84,7 @@ export function AboutPage() {
                 target="_blank"
                 rel="noopener noreferrer"
                 className="group inline-flex min-h-12 w-fit items-center justify-center gap-2 rounded-full border border-dark-primary/50 bg-dark-surface-container-high px-5 py-3 font-label text-label-lg text-dark-on-surface transition-all hover:-translate-y-0.5 hover:border-dark-primary hover:shadow-[0_0_24px_rgba(0,240,255,0.18)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dark-primary"
-                aria-label="Visit CBX Chaudhary on Instagram"
+                aria-label="Visit Cbx Dynamo on Instagram"
               >
                 <Instagram className="h-5 w-5 text-dark-primary" aria-hidden="true" />
                 @cbx_chaudhary_
@@ -96,7 +97,7 @@ export function AboutPage() {
               target="_blank"
               rel="noopener noreferrer"
               className="group mx-auto flex w-full max-w-[250px] flex-col items-center rounded-2xl border border-white/10 bg-black/25 p-5 text-center transition-transform hover:-translate-y-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-dark-primary md:mx-0"
-              aria-label="Open the Instagram profile @cbx_chaudhary_"
+              aria-label="Open Cbx Dynamo Instagram profile @cbx_chaudhary_"
             >
               <div className="relative mb-4 flex h-32 w-32 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 via-blue-500 to-fuchsia-500 p-[3px] shadow-[0_0_32px_rgba(0,240,255,0.2)]">
                 <div className="flex h-full w-full items-center justify-center rounded-full border-4 border-dark-surface-container-low bg-[#0b1019]">
@@ -106,8 +107,19 @@ export function AboutPage() {
                   <Instagram className="h-4 w-4" aria-hidden="true" />
                 </span>
               </div>
-              <span className="font-headline text-title-md text-dark-on-surface">@cbx_chaudhary_</span>
-              <span className="mt-1 font-body text-body-sm text-dark-on-surface-variant">Personal profile · Instagram</span>
+              <span className="font-headline text-title-md text-dark-on-surface">Chaitanya Chaudhary</span>
+              <span className="font-label text-label-md text-dark-primary">Cbx Dynamo</span>
+              <span className="mt-1 font-body text-body-sm text-dark-on-surface-variant">@cbx_chaudhary_ · Instagram</span>
+              <div className="mt-4 flex items-center gap-5">
+                <div className="text-center">
+                  <span className="block font-headline text-title-lg text-dark-on-surface">2.9K</span>
+                  <span className="font-body text-body-xs text-dark-on-surface-variant">Followers</span>
+                </div>
+                <div className="text-center">
+                  <span className="block font-headline text-title-lg text-dark-on-surface">139</span>
+                  <span className="font-body text-body-xs text-dark-on-surface-variant">Following</span>
+                </div>
+              </div>
               <span className="mt-4 inline-flex items-center gap-1 font-label text-label-sm text-dark-primary">
                 View profile <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
